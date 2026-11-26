@@ -187,7 +187,7 @@ function loadSavedConfig() {
     baseURL: fileCfg.baseURL || envBaseURL || 'https://api.deepseek.com/v1',
     apiKey: fileCfg.apiKey || envApiKey || '',
     temperature: typeof fileCfg.temperature === 'number' ? fileCfg.temperature : 0.7,
-    timeoutMs: typeof fileCfg.timeoutMs === 'number' ? fileCfg.timeoutMs : 30000,
+    timeoutMs: typeof fileCfg.timeoutMs === 'number' ? Math.max(fileCfg.timeoutMs, 90000) : 90000,
     // A timed-out request may already have been billed upstream. Avoid automatic paid retries.
     maxRetries: 0,
     structuredRetryLimit: Math.min(10, Math.max(3, Number.parseInt(fileCfg.structuredRetryLimit, 10) || 3)),
@@ -353,8 +353,13 @@ function createTrackedChatModel(operation, config = currentConfig) {
     'exam.question-explain': 4096
   };
   const requestedMaxTokens = Number(config.maxTokens) || 4096;
+  const heavyBatchOps = new Set(['exam.chunk-parse', 'exam.batch-parse', 'exam.submission-diagnosis', 'exam.full-analysis']);
+  const effectiveTimeoutMs = heavyBatchOps.has(operation)
+    ? Math.max(Number(config.timeoutMs) || 30000, 120000)
+    : (Number(config.timeoutMs) || 45000);
   const model = createChatModel({
     ...config,
+    timeoutMs: effectiveTimeoutMs,
     maxRetries: 0,
     // Parsing was repeatedly truncated at the app's old 4096-token fallback.
     // Give each bounded question batch enough room; actual usage is still billed by output generated.
@@ -508,7 +513,21 @@ export function sanitizeQuestion(q) {
   if (q.analysis) {
     q.analysis = q.analysis.replace(/<\/?details>|<\/?summary>/gi, '').trim();
   }
-  if (q.standardAnswer) q.standardAnswer = q.standardAnswer.trim().replace(/\*/g, '');
+  if (q.standardAnswer) {
+    q.standardAnswer = q.standardAnswer.trim().replace(/\*/g, '');
+    const hasDelimiters = /\$|\\\[|\\\(/.test(q.standardAnswer);
+    const hasTexCommand = /\\(?:frac|dfrac|tfrac|sqrt|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|ln|log|exp|pi|theta|alpha|beta|gamma|lambda|mu|sigma|omega|Delta|Sigma|int|iint|oint|sum|prod|lim|infty|partial|nabla|cdot|times|div|pm|mp|le|leq|ge|geq|ne|neq|approx|equiv|in|notin|subset|cup|cap|vec|hat|bar|overline|underline|mathrm|mathbf|text|left|right)\b/.test(q.standardAnswer);
+    if (!hasDelimiters && hasTexCommand) {
+      if (!/[\u4e00-\u9fa5]/.test(q.standardAnswer)) {
+        q.standardAnswer = `$${q.standardAnswer}$`;
+      } else {
+        q.standardAnswer = q.standardAnswer.replace(/([^\u4e00-\u9fa5，。；：、（）！？\n]*\\[A-Za-z]+[^\u4e00-\u9fa5，。；：、（）！？\n]*)/g, (seg) => {
+          const inner = seg.trim();
+          return inner ? ` $${inner}$ ` : seg;
+        }).replace(/\s{2,}/g, ' ').trim();
+      }
+    }
+  }
 
   // 4.0 Extract options from prompt if options array is missing or incomplete (< 2)
   if ((!Array.isArray(q.options) || q.options.length < 2) && typeof q.prompt === 'string') {
@@ -750,6 +769,22 @@ export function parseExamMarkdown(mdText) {
   let state = 'prompt'; // 'prompt' | 'options' | 'analysis'
   let isHeaderReset = true;
 
+  let inCallout = false;
+  const rangeScoreRules = [];
+
+  // Pre-collect explicit per-question score rules like "`1~10` 小题，每小题 `5` 分"
+  for (const rawLine of lines) {
+    const trimmedRule = rawLine.trim();
+    const rangeMatch = trimmedRule.match(/`?(\d+)\s*[~～\-至到]\s*(\d+)`?\s*(?:道)?小题[\s\S]*?每(?:小)?题\s*`?(\d+(?:\.\d+)?)`?\s*分/);
+    if (rangeMatch) {
+      rangeScoreRules.push({
+        start: Number(rangeMatch[1]),
+        end: Number(rangeMatch[2]),
+        score: Number(rangeMatch[3])
+      });
+    }
+  }
+
   const flushPassage = () => {
     if (passageBuffer.length > 0) {
       const candidate = passageBuffer.join('\n').trim();
@@ -796,6 +831,19 @@ export function parseExamMarkdown(mdText) {
         passageBuffer.push('');
       }
       continue;
+    }
+
+    if (line.startsWith(':::')) {
+      if (line === ':::') {
+        inCallout = false;
+      } else {
+        inCallout = /^:::\s*(?:info|tip|warning)/i.test(line);
+      }
+      continue;
+    }
+    if (inCallout) {
+      // Skip external promo links inside ::: info blocks (e.g. :bulb:深度讲解)
+      if (/深度讲解|点击这里|https?:\/\//.test(line)) continue;
     }
 
     if (line.includes('<details>')) {
@@ -905,10 +953,6 @@ export function parseExamMarkdown(mdText) {
             isQHeader = true;
             qNum = candidateNum;
             rest = mNum[2];
-          } else if (candidateNum === 1 && state !== 'analysis') {
-            isQHeader = true;
-            qNum = candidateNum;
-            rest = mNum[2];
           }
         }
       }
@@ -930,17 +974,24 @@ export function parseExamMarkdown(mdText) {
       const isTrans = currentSection.includes('Translation') || qNum === 46;
       const isSolution = currentSection.includes('解答') || currentSection.includes('证明') || currentSection.includes('计算') || isWriting || isTrans;
 
+      const matchedRangeRule = rangeScoreRules.find((r) => qNum >= r.start && qNum <= r.end);
       let score = 5;
-      if (currentSection.includes('Use of English') || (qNum >= 1 && qNum <= 20)) {
-        score = 0.5;
-      } else if (currentSection.includes('Reading') || (qNum >= 21 && qNum <= 45)) {
-        score = 2;
-      } else if (qNum === 46) {
-        score = 15;
-      } else if (qNum === 47) {
-        score = 10;
-      } else if (qNum === 48) {
-        score = 15;
+      if (matchedRangeRule) {
+        score = matchedRangeRule.score;
+      } else if (isEnglishExam) {
+        if (currentSection.includes('Use of English') || (qNum >= 1 && qNum <= 20)) {
+          score = 0.5;
+        } else if (currentSection.includes('Reading') || (qNum >= 21 && qNum <= 45)) {
+          score = 2;
+        } else if (qNum === 46) {
+          score = 15;
+        } else if (qNum === 47) {
+          score = 10;
+        } else if (qNum === 48) {
+          score = 15;
+        }
+      } else if (isMathExam) {
+        score = qNum >= 17 ? 10 : 5;
       } else if (isBlank) {
         score = 5;
       } else if (isSolution) {
@@ -1766,6 +1817,7 @@ apiRouter.post('/model/parse-chunk', async (req, res) => {
 【排版纪律】：
 1. prompt 字段必须且只能包含纯题目描述（含公式 LaTeX），严禁将“解：”、“证明：”或任何解答推导混入 prompt！
 2. 若题目中含有（本题满分 X 分）或类似分值说明，必须将其数值提取至 score 字段，并从 prompt 中彻底清除！
+2.1 若大题、解答题或计算题内部包含（1）、（2）或 1.、2. 小问，这些小问属于当前题号的完整题干！必须原样保留在 prompt 中，严禁把题目材料写进 passage 字段，也严禁把小问拆分成独立的“第 1 题 / 第 2 题”！
 3. 若存在关联篇章，请保留 passage 字段。
 3.1 若一篇材料对应多个小题，将材料作为共享父题组、每个独立题号作为子题分别输出；所有子题的 passage、passageTitle、passageGroupId 必须一致，不得把整组拼成一道题。passageGroupId 可用材料标题生成简短稳定标识。
 4. 优先依据【分值规则】填写 score；若题目本身未标分值，不得遗漏已知的按题号区间计分规则。
@@ -1896,9 +1948,15 @@ ${JSON.stringify([{
         }
 
         const sanitized = parsed.map(q => {
-          if (cleanPassage) q.passage = cleanPassage;
-          if (cleanPassageTitle) q.passageTitle = cleanPassageTitle;
-          if (cleanPassage) q.passageGroupId = getPassageGroupId(q.passageTitle || cleanPassageTitle, q.passage || cleanPassage);
+          if (cleanPassage) {
+            q.passage = cleanPassage;
+            if (cleanPassageTitle) q.passageTitle = cleanPassageTitle;
+            q.passageGroupId = getPassageGroupId(q.passageTitle || cleanPassageTitle, q.passage || cleanPassage);
+          } else {
+            delete q.passage;
+            delete q.passageTitle;
+            delete q.passageGroupId;
+          }
           if (!q.section && section) q.section = section;
           sanitizeQuestion(q);
           q.type = normalizeQuestionType(q, examTitle);

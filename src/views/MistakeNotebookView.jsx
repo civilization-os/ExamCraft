@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import MathMarkdown from '../components/MathMarkdown';
+import { showAppToast } from '../utils/toast';
 
 const DEFAULT_COLLECTIONS = [{
   id: 'col-default',
@@ -117,16 +118,28 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
         );
         setIsImportMistakeModalOpen(false);
         setMistakeRawText('');
-        alert('🎉 错题已由 model_core 完成深度归因解析并录入本集！');
+        showAppToast({ type: 'success', title: '错题归因录入成功', message: `已自动解析并存入「${activeCol?.title || '专项题集'}」。` });
       } else {
-        alert(data.error || 'AI 错题解析失败，请检查 API Key 配置。');
+        showAppToast({ type: 'error', title: 'AI 错题解析失败', message: data.error || '请检查系统设置中的 API Key 配置。' });
       }
     } catch (err) {
-      alert(`AI 错题解析异常: ${err.message}`);
+      showAppToast({ type: 'error', title: 'AI 错题解析异常', message: err.message });
     } finally {
       setIsAiParsingMistake(false);
     }
   };
+
+  useEffect(() => {
+    if (!variantModal && !isImportMistakeModalOpen && !isNewFolderModalOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (variantModal) setVariantModal(null);
+      else if (isImportMistakeModalOpen) setIsImportMistakeModalOpen(false);
+      else if (isNewFolderModalOpen) setIsNewFolderModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [variantModal, isImportMistakeModalOpen, isNewFolderModalOpen]);
 
   const handleCreateFolder = () => {
     if (!newFolderName.trim()) return;
@@ -332,17 +345,18 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
               {collections.map((col) => {
                 const isActive = activeColId === col.id;
                 return (
-                  <div
+                  <button
                     key={col.id}
+                    type="button"
                     onClick={() => setActiveColId(col.id)}
-                    className={`group flex items-center justify-between px-space-md py-space-sm rounded-lg cursor-pointer transition-colors ${
+                    className={`w-full text-left group flex items-center justify-between px-space-md py-space-sm rounded-lg cursor-pointer transition-colors ${
                       isActive
                         ? 'bg-surface-container text-primary font-semibold shadow-xs'
                         : 'hover:bg-surface-container-low text-on-surface'
                     }`}
                   >
                     <div className="flex items-center gap-space-sm min-w-0">
-                      <span className={`material-symbols-outlined text-[18px] ${isActive ? 'text-primary' : 'text-on-surface-variant'}`}>
+                      <span className={`material-symbols-outlined text-[18px] ${isActive ? 'text-primary' : 'text-on-surface-variant'}`} aria-hidden="true">
                         {isActive ? 'folder_open' : 'folder'}
                       </span>
                       <span className="font-body-md text-body-md truncate">{col.title}</span>
@@ -354,7 +368,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                     >
                       {getCollectionCount(col.id)}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -375,7 +389,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 className="w-full h-8 px-space-md rounded-lg bg-surface-tint/10 hover:bg-surface-tint/20 text-primary font-label-md text-label-md flex items-center justify-center gap-space-xs transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[16px]">auto_read_pause</span>
-                智能导入错题 (model_core AI 分析)
+                AI 智能导入错题分析
               </button>
             </div>
           </div>
@@ -455,9 +469,9 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
               if (displayItems.length === 0) {
                 return (
                   <div className="bg-surface-container-lowest rounded-xl p-12 text-center text-on-surface-variant border border-outline-variant/30">
-                    <span className="material-symbols-outlined text-[40px] text-outline mb-2">folder_open</span>
+                    <span className="material-symbols-outlined text-[40px] text-outline mb-2" aria-hidden="true">folder_open</span>
                     <p className="text-body-md font-medium">当前分类下暂无试题收录。</p>
-                    <p className="text-body-sm text-outline mt-1">您可以在交卷复盘报告页点击「📥 结果转题集」，勾选对题或错题一键沉淀至本集。</p>
+                    <p className="text-body-sm text-outline mt-1">您可以在交卷复盘报告页点击「结果转题集」，勾选对题或错题一键沉淀至本集。</p>
                   </div>
                 );
               }
@@ -488,10 +502,11 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                         {item.type} · 满分 {item.score} 分
                       </span>
                       <span className="text-outline-variant">/</span>
-                      <span className={`font-label-mono font-bold text-label-md ${
+                      <span className={`inline-flex items-center gap-1 font-label-mono font-bold text-label-md ${
                         statusColor
                       }`}>
-                        {isCorrect ? '状态: ✅ 做对保留' : (isManualReview ? '待人工复核' : (isUnanswered ? '未作答' : `失分: ${item.myDeduction}`))}
+                        {isCorrect && <span className="material-symbols-outlined text-[15px]" aria-hidden="true">check_circle</span>}
+                        {isCorrect ? '状态: 做对保留' : (isManualReview ? '待人工复核' : (isUnanswered ? '未作答' : `失分: ${item.myDeduction}`))}
                       </span>
                     </div>
                     <span className="font-label-mono text-code-sm text-on-surface-variant">
@@ -517,12 +532,15 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   {/* Visual Diff: Answer Comparison Strip */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 p-3 bg-surface-container-low/60 rounded-xl border border-outline-variant/30 text-code-sm">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
                         isCorrect
                           ? 'bg-secondary-container text-secondary'
                           : (isManualReview ? 'bg-primary-fixed text-primary' : 'bg-error-container text-error')
                       }`}>
-                        {isCorrect ? '✅ 考生作答' : (isManualReview ? '⏳ 待复核' : (isUnanswered ? '⚪ 未作答' : '❌ 考生错解'))}
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+                          {isCorrect ? 'check_circle' : (isManualReview ? 'hourglass_top' : (isUnanswered ? 'radio_button_unchecked' : 'cancel'))}
+                        </span>
+                        <span>{isCorrect ? '考生作答' : (isManualReview ? '待复核' : (isUnanswered ? '未作答' : '考生错解'))}</span>
                       </span>
                       <span className="font-mono text-on-surface truncate font-medium">
                         {item.userWrongAnswer || '未填写'}
@@ -530,8 +548,9 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                     </div>
 
                     <div className="flex items-center gap-2 min-w-0 sm:border-l sm:border-surface-container sm:pl-3">
-                      <span className="px-2 py-0.5 rounded bg-secondary-container text-secondary text-[11px] font-bold shrink-0">
-                        🎯 标准标答
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container text-secondary text-[11px] font-bold shrink-0">
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">flag</span>
+                        <span>标准标答</span>
                       </span>
                       <span className="font-mono text-secondary font-bold truncate">
                         {item.standardAnswer || '详见解析'}
@@ -560,7 +579,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                         <span className="material-symbols-outlined text-[18px]">psychology</span>
                         <span>AI 名师深度诊断与提分点拨</span>
                       </div>
-                      <span className="text-[11px] font-label-mono text-on-surface-variant">model_core 阅卷会诊</span>
+                      <span className="text-[11px] font-label-mono text-on-surface-variant">AI 智能阅卷会诊</span>
                     </div>
 
                     <div className="text-body-sm text-on-surface leading-relaxed">
@@ -597,12 +616,15 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
       {/* AI Variant Modal */}
       {variantModal && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setVariantModal(null); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container">
               <div>
                 <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary font-label-mono text-label-mono font-semibold">
-                  AI 同构变式练习 · model_core 驱动
+                  AI 同构变式练习 · 智能出题引擎驱动
                 </span>
                 <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold mt-1">
                   针对「{variantModal.item.title}」的同考点巩固题
@@ -623,7 +645,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   progress_activity
                 </span>
                 <p className="font-label-md text-on-surface-variant">
-                  底层正在通过 <code>model_core</code> 生成同构考点变式题与详细解答...
+                  正在通过 AI 引擎生成同构考点变式题与详细解答...
                 </p>
               </div>
             ) : variantModal.data?.variants ? (
@@ -671,12 +693,15 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
       {/* AI Import Mistake Modal */}
       {isImportMistakeModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) { setIsImportMistakeModalOpen(false); setMistakeRawText(''); } }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-150">
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container">
               <div>
                 <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-mono text-label-mono font-semibold">
-                  model_core 错因深度诊断
+                  AI 错因深度诊断
                 </span>
                 <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface mt-1">
                   AI 智能错题录入并归因
@@ -734,10 +759,10 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 onClick={handleAiImportMistake}
                 className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md shadow-sm transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <span className={`material-symbols-outlined text-[18px] ${isAiParsingMistake ? 'animate-spin' : ''}`}>
+                <span className={`material-symbols-outlined text-[18px] ${isAiParsingMistake ? 'animate-spin' : ''}`} aria-hidden="true">
                   {isAiParsingMistake ? 'progress_activity' : 'auto_fix_high'}
                 </span>
-                <span>{isAiParsingMistake ? '大模型诊断归因中...' : '⚡ 启动 AI 深度诊断并录入'}</span>
+                <span>{isAiParsingMistake ? '大模型诊断归因中...' : '启动 AI 深度诊断并录入'}</span>
               </button>
             </div>
           </div>
@@ -746,17 +771,27 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
       {/* New Folder Modal */}
       {isNewFolderModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsNewFolderModalOpen(false); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md">
             <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
               新建题集文件夹
             </h3>
             <div>
-              <label className="block text-label-sm font-label-sm text-on-surface-variant mb-1">文件夹名称</label>
+              <label htmlFor="mistake-new-folder-name" className="block text-label-sm font-label-sm text-on-surface-variant mb-1">文件夹名称</label>
               <input
+                id="mistake-new-folder-name"
                 type="text"
                 value={newFolderName}
                 onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleCreateFolder();
+                  }
+                }}
                 placeholder="例如：线性代数二次型典型错题"
                 className="w-full px-3 py-2 bg-surface-container-low rounded-lg text-body-md border border-outline-variant/30 focus:outline-none focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary"
                 autoFocus

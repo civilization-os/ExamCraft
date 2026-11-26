@@ -153,6 +153,19 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   const [activeMenuPaperId, setActiveMenuPaperId] = useState(null);
   const [toastMessage, setToastMessage] = useState('');
   const [paperToDelete, setPaperToDelete] = useState(null);
+  const searchInputRef = React.useRef(null);
+
+  React.useEffect(() => {
+    const handleGlobalKeyDown = (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -197,6 +210,85 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   const [selectedReportPaper, setSelectedReportPaper] = useState(null);
   const [editingNoteId, setEditingNoteId] = useState(null);
   const [noteText, setNoteText] = useState('');
+
+  React.useEffect(() => {
+    const hasOverlay =
+      activeMenuPaperId !== null ||
+      Boolean(submissionToDelete) ||
+      Boolean(paperToDelete) ||
+      Boolean(subjectEditingPaper) ||
+      Boolean(selectedPreviewPaper) ||
+      Boolean(selectedReportPaper) ||
+      Boolean(selectedHistoryPaper) ||
+      isAddSubjectModalOpen;
+    if (!hasOverlay) return undefined;
+
+    const handlePointerDown = () => {
+      if (activeMenuPaperId !== null) setActiveMenuPaperId(null);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (activeMenuPaperId !== null) { setActiveMenuPaperId(null); return; }
+      if (submissionToDelete) { setSubmissionToDelete(null); return; }
+      if (paperToDelete) { setPaperToDelete(null); return; }
+      if (isAddSubjectModalOpen) { setIsAddSubjectModalOpen(false); return; }
+      if (subjectEditingPaper) { setSubjectEditingPaper(null); return; }
+      if (selectedPreviewPaper) { setSelectedPreviewPaper(null); return; }
+      if (selectedReportPaper) { setSelectedReportPaper(null); return; }
+      if (selectedHistoryPaper) { setSelectedHistoryPaper(null); }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [
+    activeMenuPaperId,
+    submissionToDelete,
+    paperToDelete,
+    isAddSubjectModalOpen,
+    subjectEditingPaper,
+    selectedPreviewPaper,
+    selectedReportPaper,
+    selectedHistoryPaper
+  ]);
+
+  const handleExportPaperMarkdown = (paper) => {
+    if (!paper) return;
+    const lines = [
+      `# ${paper.title || '未命名试卷'}`,
+      '',
+      `- 科目：${getPaperSubject(paper)}`,
+      `- 总题数：${paper.questionCount || paper.questions?.length || 0} 题`,
+      `- 满分：${paper.totalScore || 0} 分`,
+      `- 建议时长：${paper.duration || 120} 分钟`,
+      ''
+    ];
+    (paper.questions || []).forEach((q, idx) => {
+      lines.push(`### ${q.num || idx + 1}. [${q.type || '试题'} · ${q.score || 0}分]`);
+      if (q.passage && !isPseudoPassage(q.passage)) {
+        lines.push('', q.passage, '');
+      }
+      lines.push(q.prompt || q.stem || q.question || '');
+      if (Array.isArray(q.options) && q.options.length > 0) {
+        q.options.forEach((opt) => lines.push(`- ${opt.key}. ${opt.text || opt.content || ''}`));
+      }
+      if (q.standardAnswer) lines.push('', `**标准答案**：${q.standardAnswer}`);
+      if (q.analysis) lines.push(`**解析**：${q.analysis}`);
+      lines.push('');
+    });
+    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(paper.title || 'exam-paper').replace(/[\\/:*?"<>|]/g, '_')}.md`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`已导出《${paper.title}》Markdown 试卷文件`);
+  };
 
   // Toggle star
   const handleToggleStar = (id) => {
@@ -313,14 +405,14 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-3 sm:gap-space-lg bg-surface-container-lowest p-4 sm:p-space-xl rounded-xl shadow-sm border border-outline-variant/30">
           <div className="flex flex-col gap-space-xs max-w-3xl">
             <div className="flex items-center gap-space-sm">
-              <span className="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed-variant font-label-mono text-label-mono uppercase tracking-wider font-semibold">
-                Repository Node
+              <span className="px-2 py-0.5 rounded bg-primary-fixed text-on-primary-fixed-variant font-label-mono text-label-mono tracking-wider font-semibold">
+                试卷库管理
               </span>
-              <span className="text-outline-variant font-label-mono text-label-mono">/</span>
-              <span className="text-on-surface-variant font-label-mono text-label-mono">STORAGE OCCUPANCY: {paperList.length} ARTIFACTS</span>
+              <span className="text-outline-variant font-label-mono text-label-mono" aria-hidden="true">/</span>
+              <span className="text-on-surface-variant font-label-mono text-label-mono">共收录 {paperList.length} 份试卷</span>
             </div>
             <h1 className="font-headline-xl text-[25px] leading-8 sm:text-headline-xl text-on-surface font-semibold tracking-tight">
-              试卷库 (Exam Repository)
+              试卷库
             </h1>
             <p className="font-body-md text-body-md text-on-surface-variant leading-relaxed">
               集中管理导入与生成的试卷，支持搜索、筛选、预览、继续作答和查看交卷记录。
@@ -335,19 +427,41 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           <div className="flex min-w-0 flex-col lg:flex-row items-stretch lg:items-center justify-between gap-space-md">
             {/* Search Input with Scope Icon */}
             <div className="relative flex-1 min-w-0 w-full">
-              <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]">
+              <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant text-[18px]" aria-hidden="true">
                 search
               </span>
               <input
+                ref={searchInputRef}
                 type="text"
+                aria-label="搜索试卷"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="搜索试卷名称、知识点（例如：高数、特征值、多元微分）..."
-                className="w-full h-9 pl-9 pr-12 text-body-md font-body-md bg-surface-container-low text-on-surface placeholder:text-outline rounded focus:outline-none focus:bg-surface-container-lowest transition-all border border-outline-variant/30"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    if (searchTerm) setSearchTerm('');
+                    else e.currentTarget.blur();
+                  }
+                }}
+                placeholder="搜索试卷名称、科目或知识点（例如：高数、特征值、多元微分）..."
+                className="w-full h-9 pl-9 pr-16 text-body-md font-body-md bg-surface-container-low text-on-surface placeholder:text-outline rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:bg-surface-container-lowest transition-all border border-outline-variant/30"
               />
-              <kbd className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-surface-container-lowest font-label-mono text-[10px] text-on-surface-variant shadow-xs border border-outline-variant/30">
-                ⌘K
-              </kbd>
+              {searchTerm ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    searchInputRef.current?.focus();
+                  }}
+                  aria-label="清空搜索关键词"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]" aria-hidden="true">close</span>
+                </button>
+              ) : (
+                <kbd className="hidden sm:inline-block absolute right-2.5 top-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-surface-container-lowest font-label-mono text-[10px] text-on-surface-variant shadow-xs border border-outline-variant/30 pointer-events-none">
+                  Ctrl+K
+                </kbd>
+              )}
             </div>
 
             {/* Sorting & Views Controls */}
@@ -529,10 +643,12 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                     <button
                       type="button"
                       onClick={() => handleToggleStar(paper.id)}
-                      className="text-outline hover:text-on-surface p-1 rounded hover:bg-surface-container-low transition-colors cursor-pointer"
-                      title="星标试卷"
+                      aria-label={paper.starred ? `取消星标《${paper.title}》` : `星标《${paper.title}》`}
+                      aria-pressed={Boolean(paper.starred)}
+                      className="text-outline hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container-low transition-colors cursor-pointer"
+                      title={paper.starred ? '取消星标' : '星标试卷'}
                     >
-                      <span className={`material-symbols-outlined text-[18px] ${paper.starred ? 'text-tertiary-container material-symbols-fill' : 'text-outline-variant'}`}>
+                      <span className={`material-symbols-outlined text-[18px] ${paper.starred ? 'text-tertiary-container material-symbols-fill' : 'text-outline-variant'}`} aria-hidden="true">
                         star
                       </span>
                     </button>
@@ -576,55 +692,63 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                   </div>
 
                   {/* Candidate Note Editor Box */}
-                  <div
-                    onClick={() => {
-                      if (!isEditingNote) {
+                  {isEditingNote ? (
+                    <div className="bg-surface-container-low/70 rounded-lg p-space-sm flex items-start gap-space-sm border border-primary/40">
+                      <span className="material-symbols-outlined text-[16px] text-primary mt-1" aria-hidden="true">edit_note</span>
+                      <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                        <input
+                          type="text"
+                          aria-label="编辑复习备忘"
+                          value={noteText}
+                          onChange={(e) => setNoteText(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleSaveNote(paper.id);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              setEditingNoteId(null);
+                            }
+                          }}
+                          className="w-full px-2 py-1 bg-surface-container-lowest rounded text-body-sm border border-primary focus:outline-none focus:ring-2 focus:ring-primary/30"
+                          autoFocus
+                        />
+                        <div className="flex justify-end gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingNoteId(null)}
+                            className="px-2.5 py-1 text-label-sm text-on-surface-variant hover:bg-surface-container rounded cursor-pointer"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSaveNote(paper.id)}
+                            className="px-2.5 py-1 text-label-sm bg-primary text-on-primary rounded font-medium cursor-pointer"
+                          >
+                            保存
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
                         setEditingNoteId(paper.id);
                         setNoteText(paper.note || '');
-                      }
-                    }}
-                    className="bg-surface-container-low/70 rounded-lg p-space-sm flex items-start gap-space-sm group/note cursor-pointer hover:bg-surface-container-low transition-colors border border-outline-variant/20"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-on-surface-variant mt-0.5">edit_note</span>
-                    <div className="flex-1 min-w-0">
-                      {isEditingNote ? (
-                        <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="text"
-                            value={noteText}
-                            onChange={(e) => setNoteText(e.target.value)}
-                            className="w-full px-2 py-1 bg-surface-container-lowest rounded text-body-sm border border-primary focus:outline-none"
-                            autoFocus
-                          />
-                          <div className="flex justify-end gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setEditingNoteId(null)}
-                              className="px-2 py-0.5 text-label-sm text-on-surface-variant hover:bg-surface-container rounded"
-                            >
-                              取消
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleSaveNote(paper.id)}
-                              className="px-2 py-0.5 text-label-sm bg-primary text-on-primary rounded font-medium"
-                            >
-                              保存
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <p className="font-body-sm text-body-sm text-on-surface truncate">
-                          {paper.note || '点击添加复习备忘或知识点攻防要点...'}
-                        </p>
-                      )}
-                    </div>
-                    {!isEditingNote && (
-                      <span className="font-label-mono text-[10px] text-outline opacity-0 group-hover/note:opacity-100 transition-opacity">
+                      }}
+                      className="w-full text-left bg-surface-container-low/70 rounded-lg p-space-sm flex items-start gap-space-sm group/note cursor-pointer hover:bg-surface-container-low transition-colors border border-outline-variant/20"
+                    >
+                      <span className="material-symbols-outlined text-[16px] text-on-surface-variant mt-0.5 shrink-0" aria-hidden="true">edit_note</span>
+                      <span className="flex-1 min-w-0 font-body-sm text-body-sm text-on-surface truncate">
+                        {paper.note || '点击添加复习备忘或知识点攻防要点...'}
+                      </span>
+                      <span className="font-label-mono text-[10px] text-outline opacity-0 group-hover/note:opacity-100 group-focus-visible/note:opacity-100 transition-opacity shrink-0">
                         点击编辑
                       </span>
-                    )}
-                  </div>
+                    </button>
+                  )}
 
                   {/* Answer Telemetry Metric Strip */}
                   {(() => {
@@ -641,29 +765,29 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
 
                     if (realAttempts > 0) {
                       return (
-                        <div className="grid grid-cols-3 gap-space-xs bg-surface-container-lowest p-2 rounded-lg shadow-xs border border-outline-variant/20">
+                        <div className="grid grid-cols-3 gap-space-xs bg-surface-container-lowest p-2.5 rounded-lg shadow-xs border border-outline-variant/20">
                           <div className="flex flex-col">
-                            <span className="font-label-mono text-[10px] text-on-surface-variant uppercase">Highest Score</span>
+                            <span className="font-label-mono text-[10px] text-on-surface-variant">历史最高分</span>
                             <span className="font-label-mono text-label-md text-secondary font-semibold">
                               {realHighest} <span className="text-[11px] font-normal text-on-surface-variant">/ {paper.totalScore}</span>
                             </span>
                           </div>
                           <div className="flex flex-col">
-                            <span className="font-label-mono text-[10px] text-on-surface-variant uppercase">Attempts</span>
-                            <span className="font-label-mono text-label-md text-on-surface font-semibold">{realAttempts} 次作答</span>
+                            <span className="font-label-mono text-[10px] text-on-surface-variant">作答次数</span>
+                            <span className="font-label-mono text-label-md text-on-surface font-semibold">{realAttempts} 次</span>
                             {hasAttempts && (
                               <button
                                 type="button"
                                 onClick={() => setSelectedHistoryPaper({ paper, submissions: paperSubs })}
-                                className="text-primary hover:underline text-[10px] font-label-mono text-left cursor-pointer font-medium mt-0.5"
+                                className="text-primary hover:underline text-[11px] font-sans text-left cursor-pointer font-medium mt-0.5"
                               >
-                                回看历次记录 &gt;
+                                回看记录 &gt;
                               </button>
                             )}
                           </div>
                           <div className="flex flex-col">
-                            <span className="font-label-mono text-[10px] text-on-surface-variant uppercase">Identified Flaws</span>
-                            <span className="font-label-mono text-label-md text-tertiary font-semibold">{identifiedFlaws} 处典型错因</span>
+                            <span className="font-label-mono text-[10px] text-on-surface-variant">最近待攻克</span>
+                            <span className="font-label-mono text-label-md text-tertiary font-semibold">{identifiedFlaws} 题</span>
                           </div>
                         </div>
                       );
@@ -673,12 +797,13 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                     const isExamining = paper.status === '考试中';
 
                     return (
-                      <div className="flex items-center justify-between bg-surface-container-lowest p-2 rounded-lg shadow-xs border border-outline-variant/20">
+                      <div className="flex items-center justify-between bg-surface-container-lowest p-2.5 rounded-lg shadow-xs border border-outline-variant/20">
                         <div className="flex items-center gap-2">
                           <span className={`w-2 h-2 rounded-full ${isSealed ? 'bg-amber-500' : isExamining ? 'bg-primary' : 'bg-secondary'} animate-pulse`}></span>
                           <span className="font-sans text-[11px] text-on-surface-variant font-medium">状态:</span>
-                          <span className={`font-sans text-[12px] font-semibold ${isSealed ? 'text-amber-700 dark:text-amber-400' : isExamining ? 'text-primary' : 'text-secondary'}`}>
-                            {isSealed ? '🔏 已封卷 · 封盘暂停' : isExamining ? '● 考试中 (作答中)' : (paper.status || '未作答')}
+                          <span className={`inline-flex items-center gap-1 font-sans text-[12px] font-semibold ${isSealed ? 'text-amber-700' : isExamining ? 'text-primary' : 'text-secondary'}`}>
+                            {isSealed && <span className="material-symbols-outlined text-[14px]" aria-hidden="true">lock</span>}
+                            {isSealed ? '已封卷 · 封盘暂停' : isExamining ? '考试中 (作答中)' : (paper.status || '未作答')}
                           </span>
                         </div>
                         <span className="font-sans text-[11px] text-outline">
@@ -768,48 +893,54 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                         </button>
                       </div>
 
-                      {/* Modern Dropdown Popover Action instead of alert */}
-                      <div className="relative">
+                      {/* Modern Dropdown Popover Action */}
+                      <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
                         <button
                           type="button"
+                          aria-label={`打开《${paper.title}》更多操作`}
+                          aria-expanded={activeMenuPaperId === paper.id}
+                          aria-haspopup="menu"
                           onClick={(e) => {
                             e.stopPropagation();
                             setActiveMenuPaperId(activeMenuPaperId === paper.id ? null : paper.id);
                           }}
-                          className="text-on-surface-variant hover:text-on-surface p-1 rounded hover:bg-surface-container transition-colors cursor-pointer"
+                          className="text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
                           title="更多操作"
                         >
-                          <span className="material-symbols-outlined text-[18px]">more_horiz</span>
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
                         </button>
 
                         {activeMenuPaperId === paper.id && (
                           <div
+                            role="menu"
                             onClick={(e) => e.stopPropagation()}
                             className="absolute right-0 bottom-full mb-1 w-48 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150 text-body-sm text-on-surface"
                           >
                             {paperSubs.length > 0 && (
                               <button
                                 type="button"
+                                role="menuitem"
                                 onClick={() => {
                                   setActiveMenuPaperId(null);
                                   setSelectedHistoryPaper({ paper, submissions: paperSubs });
                                 }}
                                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
                               >
-                                <span className="material-symbols-outlined text-[16px] text-primary">history</span>
+                                <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">history</span>
                                 <span>历次作答记录 ({paperSubs.length})</span>
                               </button>
                             )}
                             <button
                               type="button"
+                              role="menuitem"
                               onClick={() => {
                                 setActiveMenuPaperId(null);
-                                showToast(`已将《${paper.title}》加入快速导出任务列表`);
+                                handleExportPaperMarkdown(paper);
                               }}
                               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
                             >
-                              <span className="material-symbols-outlined text-[16px] text-secondary">file_download</span>
-                              <span>导出本卷 PDF</span>
+                              <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">file_download</span>
+                              <span>导出本卷 Markdown</span>
                             </button>
                             <button
                               type="button"
@@ -875,8 +1006,11 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
 
       {/* Modal 1: 大试卷总览 Modal */}
       {selectedPreviewPaper && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedPreviewPaper(null); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200 max-h-[90vh] flex flex-col">
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container shrink-0">
               <div>
                 <span className="px-2 py-0.5 rounded bg-primary-fixed text-primary font-label-mono text-label-mono">
@@ -888,10 +1022,11 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
               </div>
               <button
                 type="button"
+                aria-label="关闭试卷结构预览"
                 onClick={() => setSelectedPreviewPaper(null)}
-                className="text-outline hover:text-on-surface p-1 rounded-full hover:bg-surface-container cursor-pointer"
+                className="text-outline hover:text-on-surface p-1.5 rounded-full hover:bg-surface-container cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
 
@@ -1024,8 +1159,11 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           : 0;
 
         return (
-          <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200">
+          <div
+            className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+            onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedReportPaper(null); }}
+          >
+            <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-xl border border-outline-variant/40 space-y-space-md animate-in fade-in zoom-in-95 duration-200">
               <div className="flex items-start justify-between pb-space-xs border-b border-surface-container">
                 <div>
                   <span className="px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label-mono text-label-mono">
@@ -1037,24 +1175,25 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                 </div>
                 <button
                   type="button"
+                  aria-label="关闭作答记录摘要"
                   onClick={() => setSelectedReportPaper(null)}
-                  className="text-outline hover:text-on-surface p-1 rounded-full hover:bg-surface-container cursor-pointer"
+                  className="text-outline hover:text-on-surface p-1.5 rounded-full hover:bg-surface-container cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[20px]">close</span>
+                  <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
                 </button>
               </div>
 
               <div className="space-y-space-md text-body-md">
                 <div className="flex items-center justify-between p-space-md bg-surface-container-low rounded-xl">
                   <div>
-                    <p className="text-label-mono text-on-surface-variant">HISTORIC HIGHEST</p>
+                    <p className="text-label-mono text-on-surface-variant">历史最高分</p>
                     <p className="text-headline-lg font-bold text-secondary font-label-mono">
                       {highestScore !== null && highestScore !== undefined ? highestScore : '--'}{' '}
                       <span className="text-body-md font-normal text-on-surface-variant">/ {selectedReportPaper.totalScore}</span>
                     </p>
                   </div>
                   <div className="text-right">
-                    <p className="text-label-mono text-on-surface-variant">ATTEMPTS</p>
+                    <p className="text-label-mono text-on-surface-variant">累计作答</p>
                     <p className="text-headline-lg font-bold text-on-surface font-label-mono">
                       {attemptsCount} 次
                     </p>
@@ -1145,8 +1284,11 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
 
       {/* Modal: 历史作答提交记录回溯抽屉/弹窗 */}
       {selectedHistoryPaper && (
-        <div className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-3xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setSelectedHistoryPaper(null); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-3xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[85vh]">
             {/* Header */}
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container shrink-0">
               <div>
@@ -1348,7 +1490,15 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
 
       {/* Modal 4: 添加科目分类 */}
       {isAddSubjectModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) {
+              setIsAddSubjectModalOpen(false);
+              setNewSubjectInput('');
+            }
+          }}
+        >
           <div
             role="dialog"
             aria-modal="true"
@@ -1443,7 +1593,10 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
 
       {/* Modal 5: 修改试卷科目分类 */}
       {subjectEditingPaper && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setSubjectEditingPaper(null); }}
+        >
           <div
             role="dialog"
             aria-modal="true"

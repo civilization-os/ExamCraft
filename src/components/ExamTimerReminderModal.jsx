@@ -87,7 +87,7 @@ export default function ExamTimerReminderModal({
             transition={{ type: 'spring', damping: 26, stiffness: 320, mass: 0.7 }}
             onMouseEnter={() => setIsPaused(true)}
             onMouseLeave={() => setIsPaused(false)}
-            className="pointer-events-auto relative rounded-2xl bg-white/94 dark:bg-slate-900/94 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 shadow-[0_16px_36px_-6px_rgba(15,23,42,0.14),0_0_0_1px_rgba(0,0,0,0.03)] p-4 overflow-hidden transition-all"
+            className="pointer-events-auto relative rounded-2xl bg-surface-container-lowest/95 backdrop-blur-2xl border border-outline-variant/40 shadow-[0_16px_36px_-6px_rgba(15,23,42,0.14),0_0_0_1px_rgba(0,0,0,0.03)] p-4 overflow-hidden transition-all"
           >
             {/* 顶部微细倒计时折叠指示条 */}
             <div className="absolute top-0 left-0 right-0 h-[2px] bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -139,22 +139,24 @@ export default function ExamTimerReminderModal({
               </div>
 
               {/* 右侧微型操作：收起 / 关闭 */}
-              <div className="flex items-center gap-0.5 text-slate-400">
+              <div className="flex items-center gap-1 text-on-surface-variant">
                 <button
                   type="button"
+                  aria-label="最小化为悬浮胶囊"
                   onClick={() => setIsMinimized(true)}
-                  className="w-6 h-6 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-container hover:text-on-surface transition cursor-pointer"
                   title="最小化为悬浮胶囊"
                 >
-                  <span className="material-symbols-outlined text-[15px]">remove</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">remove</span>
                 </button>
                 <button
                   type="button"
+                  aria-label="关闭考时提醒"
                   onClick={onClose}
-                  className="w-6 h-6 flex items-center justify-center rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-600 dark:hover:text-slate-200 transition cursor-pointer"
+                  className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-surface-container hover:text-on-surface transition cursor-pointer"
                   title="关闭 (Esc)"
                 >
-                  <span className="material-symbols-outlined text-[15px]">close</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
                 </button>
               </div>
             </div>
@@ -217,39 +219,36 @@ export default function ExamTimerReminderModal({
             transition={{ type: 'spring', damping: 24, stiffness: 340 }}
             className="flex justify-end"
           >
-            <motion.div
-              whileHover={{ scale: 1.03, y: -1 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setIsMinimized(false)}
-              className={`pointer-events-auto flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-full bg-white/94 dark:bg-slate-900/94 backdrop-blur-xl border border-slate-200/90 dark:border-slate-800/90 shadow-md cursor-pointer transition ${
-                isUrgent
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-slate-700 dark:text-slate-200'
-              }`}
-              title="点击展开时间提醒"
-            >
-              <span className={`material-symbols-outlined text-[15px] ${isUrgent ? 'animate-pulse' : ''}`}>
-                alarm
-              </span>
-              <span className="text-[12px] font-bold font-mono">
-                {formattedTime}
-              </span>
-              <span className="text-[11px] text-slate-400 font-normal">
-                {answeredCount}/{totalQuestions}
-              </span>
+            <div className="pointer-events-auto flex items-center gap-1 pl-1 pr-1 py-1 rounded-full bg-surface-container-lowest/95 backdrop-blur-xl border border-outline-variant/40 shadow-md">
+              <button
+                type="button"
+                onClick={() => setIsMinimized(false)}
+                className={`flex items-center gap-2 pl-2 pr-1.5 py-1 rounded-full hover:bg-surface-container transition cursor-pointer ${
+                  isUrgent ? 'text-rose-600' : 'text-on-surface'
+                }`}
+                title="点击展开时间提醒"
+              >
+                <span className={`material-symbols-outlined text-[15px] ${isUrgent ? 'animate-pulse' : ''}`} aria-hidden="true">
+                  alarm
+                </span>
+                <span className="text-[12px] font-bold font-mono">
+                  {formattedTime}
+                </span>
+                <span className="text-[11px] text-on-surface-variant font-normal">
+                  {answeredCount}/{totalQuestions}
+                </span>
+              </button>
 
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onClose();
-                }}
-                className="w-4.5 h-4.5 flex items-center justify-center rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 ml-0.5"
+                aria-label="关闭时间提醒胶囊"
+                onClick={onClose}
+                className="w-6 h-6 flex items-center justify-center rounded-full hover:bg-surface-container text-on-surface-variant hover:text-on-surface cursor-pointer"
                 title="关闭"
               >
-                <span className="material-symbols-outlined text-[13px]">close</span>
+                <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
               </button>
-            </motion.div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

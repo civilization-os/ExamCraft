@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Release-v1.5.0-blue.svg?logo=github" alt="Release v1.5.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/Release-v1.6.0-blue.svg?logo=github" alt="Release v1.6.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,16 @@
 
 ## 🌟 核心功能特色
 
-### 0. 考场英语 AI 智能划词、防剧透双层开关与单词本深度联动 (v1.5.0) 🆕
+### 0. 文件优先智能组卷重构、草稿防剧透推理升级与全站深浅双主题打磨 (v1.6.0) 🆕
+- **智能组卷文件优先统一工作台**：
+  - 移除割裂的「文件上传 / 编辑 Markdown 题稿」双 Tab，统一为拖拽/选择文件优先工作台（支持 `.pdf`、`.md`、`.txt`、`.tex`，最大 `25MB`），自动展示文件摘要卡与可折叠「查看 / 微调原文本源码」抽屉；
+  - 升级前端 UTF-8 / GB18030 自动编码识别、PDF 基于字高的动态分行与扫描页提醒，并优化后端按题号区间计分、`120s` 大批次超时控制与解答题小问防误拆；
+  - 支持 AI 分批并发解析（可控并发 `2`、单批重试、精确费用与 Token 遥测）及 0 Token 纯本地秒速解析，未配置 API Key 时自动引导走本地规则引擎，杜绝裸 LaTeX 标准答案漏渲染。
+- **草稿推理 Agent 与交互式演算画板重构**：
+  - 将草稿推演 Agent 收敛为受控单工具规划执行循环（SSE 流式推送工具轨迹、公式提取与反作弊思路引导，考试场景拦截直接索要答案并转为分步点拨）；
+  - 统一深浅双主题极性切换（`light` / `dark` / `system`）、全局 Toast 通知主机、错误边界兜底与桌面/移动端响应式打磨。
+
+### 0.1 考场英语 AI 智能划词、防剧透双层开关与单词本深度联动 (v1.5.0)
 - **防剧透双层开关体系 (Anti-Spoiler Dual-Switch Framework)**：
   - **顶层 Header 全局模式开关**：考场顶栏配置全局查词开关，控制划词时默认是“纯净防剧透只标不查（仅胶囊）”还是“划词默认解析”；
   - **单点卡片随手切换**：词卡支持随时点击 `[ 👁️ 看意思 / 🙈 收起 ]`，自主控制是否提前查看词义；

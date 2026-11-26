@@ -142,66 +142,67 @@ export default function MathDerivationDock({
   };
 
   return (
-    <div className={`flex flex-col rounded-xl bg-surface-container-lowest/95 border border-outline-variant/35 shadow-sm backdrop-blur-md overflow-hidden transition-all ${className}`}>
-      {/* 顶栏：分类标签与折叠开关 */}
-      <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-outline-variant/25 bg-surface-container-low/60 select-none">
-        <div className="flex items-center gap-1.5">
-          <div className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center">
+    <div className={`flex flex-col rounded-xl bg-surface-container-lowest border border-outline-variant/35 shadow-sm overflow-hidden transition-all ${className}`}>
+      {/* 顶栏 Row 1：标题与折叠开关 */}
+      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-outline-variant/20 bg-surface-container-low select-none">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div className="w-5 h-5 shrink-0 rounded-md bg-primary/10 text-primary flex items-center justify-center">
             <span className="material-symbols-outlined text-[13px]">calculate</span>
           </div>
-          <span className="text-[11px] font-bold text-on-surface tracking-tight">数学推导语言</span>
-          <span className="hidden sm:inline text-[10px] text-on-surface-variant font-mono">
+          <span className="text-[11px] font-bold text-on-surface tracking-tight whitespace-nowrap">数学推导语言</span>
+          <span className="hidden xl:inline text-[10px] text-on-surface-variant font-mono whitespace-nowrap truncate">
             (符号 · 设定 · 递进 · 论证)
           </span>
         </div>
 
-        {/* 类别切换胶囊 (带有 layoutId 的平滑水滴滑动) */}
-        <div className="flex items-center gap-0.5 bg-surface-container-high/60 p-0.5 rounded-lg">
-          {DERIVATION_CATEGORIES.map((cat) => {
-            const isActive = activeTab === cat.id;
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(cat.id);
-                  if (!isExpanded) setIsExpanded(true);
-                }}
-                className={`relative px-2 py-0.5 text-[10px] font-medium rounded-md transition-colors cursor-pointer flex items-center gap-1 ${
-                  isActive ? 'text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface'
-                }`}
-                title={cat.description}
-              >
-                {isActive && (
-                  <motion.div
-                    layoutId="derivationDockTab"
-                    className="absolute inset-0 bg-surface-container-lowest rounded-md shadow-2xs border border-primary/20"
-                    transition={{ type: 'spring', bounce: 0.18, duration: 0.35 }}
-                  />
-                )}
-                <span className="relative z-10 material-symbols-outlined text-[12px] opacity-80">{cat.icon}</span>
-                <span className="relative z-10">{cat.label}</span>
-              </button>
-            );
-          })}
-
-          {/* 展开/折叠按钮 */}
-          <button
-            type="button"
-            onClick={() => setIsExpanded((prev) => !prev)}
-            className="ml-1 p-0.5 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition cursor-pointer"
-            title={isExpanded ? '折叠推导工具坞' : '展开推导工具坞'}
-            aria-label={isExpanded ? '折叠推导工具坞' : '展开推导工具坞'}
+        {/* 展开/折叠按钮 */}
+        <button
+          type="button"
+          onClick={() => setIsExpanded((prev) => !prev)}
+          className="shrink-0 p-1 rounded text-on-surface-variant hover:text-on-surface hover:bg-surface-container-highest transition cursor-pointer"
+          title={isExpanded ? '折叠推导工具坞' : '展开推导工具坞'}
+          aria-label={isExpanded ? '折叠推导工具坞' : '展开推导工具坞'}
+          aria-expanded={isExpanded}
+        >
+          <motion.span
+            animate={{ rotate: isExpanded ? 0 : 180 }}
+            transition={{ duration: 0.2 }}
+            className="material-symbols-outlined text-[15px] block"
           >
-            <motion.span
-              animate={{ rotate: isExpanded ? 0 : 180 }}
-              transition={{ duration: 0.2 }}
-              className="material-symbols-outlined text-[15px] block"
+            expand_less
+          </motion.span>
+        </button>
+      </div>
+
+      {/* 顶栏 Row 2：独立横向分类标签带（窄屏均匀适配，绝不竖排折行或右侧裁切） */}
+      <div className="grid grid-cols-4 gap-0.5 px-1.5 py-1 border-b border-outline-variant/20 bg-surface-container-low/50 select-none">
+        {DERIVATION_CATEGORIES.map((cat) => {
+          const isActive = activeTab === cat.id;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(cat.id);
+                if (!isExpanded) setIsExpanded(true);
+              }}
+              className={`relative whitespace-nowrap px-1 sm:px-2 py-1 text-[10px] sm:text-[10.5px] font-medium rounded-md transition-colors cursor-pointer flex items-center justify-center gap-1 min-w-0 ${
+                isActive ? 'text-primary font-bold' : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+              title={cat.description}
             >
-              expand_less
-            </motion.span>
-          </button>
-        </div>
+              {isActive && (
+                <motion.div
+                  layoutId="derivationDockTab"
+                  className="absolute inset-0 bg-surface-container-lowest rounded-md shadow-2xs border border-primary/25"
+                  transition={{ type: 'spring', bounce: 0.18, duration: 0.35 }}
+                />
+              )}
+              <span className="relative z-10 hidden sm:inline material-symbols-outlined text-[12px] opacity-80 shrink-0">{cat.icon}</span>
+              <span className="relative z-10 truncate">{cat.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* 胶囊内容展示区（带有 spring 与 height 动画） */}
@@ -259,6 +260,7 @@ export default function MathDerivationDock({
                       {onWriteToBoard && (
                         <button
                           type="button"
+                          aria-label={`将「${item.label}」抄入草稿板书`}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleAction(item, 'board');
@@ -267,13 +269,14 @@ export default function MathDerivationDock({
                           title={`一键将「${item.label}」誊写到草稿板书`}
                         >
                           <span className="material-symbols-outlined text-[11px]">edit_note</span>
-                          <span className="text-[9px] hidden sm:inline">抄入</span>
+                          <span className="text-[10px] hidden sm:inline">抄入</span>
                         </button>
                       )}
 
                       {/* 动作 2：复制 LaTeX 符号 */}
                       <button
                         type="button"
+                        aria-label={`复制「${item.label}」LaTeX 表达式`}
                         onClick={(e) => {
                           e.stopPropagation();
                           handleAction(item, 'copy');

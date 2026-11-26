@@ -5,9 +5,10 @@ import { inferPaperSubject } from './paperSubject.js';
 // Breaks long exams (English reading passages, big math papers) into lightweight chunks
 // Prevents HTTP 413 (Payload Too Large) and LLM context/output token overflows.
 
-export function extractExamMeta(mdText) {
+export function extractExamMeta(mdText, fallbackTitle = '') {
   const lines = mdText.split('\n');
-  let title = '《智能生成与规整测评卷》';
+  const cleanedFallback = String(fallbackTitle || '').replace(/\.[^/.]+$/, '').trim();
+  let title = cleanedFallback || '《智能生成与规整测评卷》';
   let duration = 120;
   let totalScore = 100;
 
@@ -15,17 +16,23 @@ export function extractExamMeta(mdText) {
     const line = lines[i].trim();
     if (line.startsWith('# ') && !line.startsWith('### ')) {
       title = line.replace(/^#\s+/, '').trim();
-      if (/408|计算机/.test(title)) {
-        duration = 180;
-        totalScore = 150;
-      } else if (title.includes('数学') && (title.includes('硕士') || title.includes('考研') || title.includes('统考'))) {
-        duration = 180;
-        totalScore = 150;
-      } else if (title.includes('英语') && (title.includes('硕士') || title.includes('考研'))) {
-        duration = 180;
-        totalScore = 100;
-      }
+      break;
     }
+  }
+
+  if (/408|计算机/.test(title)) {
+    duration = 180;
+    totalScore = 150;
+  } else if (title.includes('数学') && (title.includes('硕士') || title.includes('考研') || title.includes('统考'))) {
+    duration = 180;
+    totalScore = 150;
+  } else if (title.includes('英语') && (title.includes('硕士') || title.includes('考研'))) {
+    duration = 180;
+    totalScore = 100;
+  }
+
+  for (let i = 0; i < Math.min(lines.length, 30); i++) {
+    const line = lines[i].trim();
     if (line.match(/^[-*]?\s*(建议时限|时限|时间)[:：]\s*(\d+)/)) {
       const m = line.match(/(\d+)/);
       if (m) duration = parseInt(m[1], 10);
@@ -187,14 +194,15 @@ export function sliceMarkdownIntoChunks(mdText) {
   flushPassage();
 
   if (questionBlocks.length === 0) {
-    // Unstructured sources (especially text extracted from PDFs) still need bounded
-    // requests. Keep line boundaries where possible so the model can parse each slice.
-    const maxChars = 5200;
+    // Unstructured sources (especially text extracted from PDFs): split along blank-line
+    // paragraph boundaries so individual questions aren't cut mid-statement.
+    const maxChars = 4800;
+    const paragraphs = mdText.split(/\n\s*\n/);
     const chunks = [];
     let buffer = [];
     let bufferLength = 0;
     const flush = () => {
-      const text = buffer.join('\n').trim();
+      const text = buffer.join('\n\n').trim();
       if (!text) return;
       chunks.push({
         chunkIndex: chunks.length,
@@ -203,25 +211,36 @@ export function sliceMarkdownIntoChunks(mdText) {
         passage: '',
         rawQuestionsText: text,
         qNums: [],
-        summary: chunks.length ? `未结构化文本（第 ${chunks.length + 1} 批）` : '未结构化文本（第 1 批）'
+        summary: chunks.length ? `文本切片（第 ${chunks.length + 1} 批）` : '文本切片（第 1 批）'
       });
       buffer = [];
       bufferLength = 0;
     };
 
-    for (const rawLine of lines) {
-      if (bufferLength && bufferLength + rawLine.length + 1 > maxChars) flush();
-      if (rawLine.length <= maxChars) {
-        buffer.push(rawLine);
-        bufferLength += rawLine.length + 1;
-        continue;
-      }
-      for (let offset = 0; offset < rawLine.length; offset += maxChars) {
-        const part = rawLine.slice(offset, offset + maxChars);
-        if (bufferLength && bufferLength + part.length > maxChars) flush();
-        buffer.push(part);
-        bufferLength += part.length;
-        if (offset + maxChars < rawLine.length) flush();
+    for (const para of paragraphs) {
+      const trimmedPara = para.trim();
+      if (!trimmedPara) continue;
+      if (bufferLength && bufferLength + trimmedPara.length + 2 > maxChars) flush();
+      if (trimmedPara.length <= maxChars) {
+        buffer.push(trimmedPara);
+        bufferLength += trimmedPara.length + 2;
+      } else {
+        // Oversized single paragraph: fall back to line boundaries
+        for (const rawLine of trimmedPara.split('\n')) {
+          if (bufferLength && bufferLength + rawLine.length + 1 > maxChars) flush();
+          if (rawLine.length <= maxChars) {
+            buffer.push(rawLine);
+            bufferLength += rawLine.length + 1;
+          } else {
+            for (let offset = 0; offset < rawLine.length; offset += maxChars) {
+              const part = rawLine.slice(offset, offset + maxChars);
+              if (bufferLength && bufferLength + part.length > maxChars) flush();
+              buffer.push(part);
+              bufferLength += part.length;
+              if (offset + maxChars < rawLine.length) flush();
+            }
+          }
+        }
       }
     }
     flush();

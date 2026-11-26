@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import MathMarkdown from '../components/MathMarkdown';
 import SelectMenu from '../components/SelectMenu';
 import { getQuestionTypeClass, isPseudoPassage } from '../utils/questionTypes';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
+import { showAppToast } from '../utils/toast';
 
 export default function ExamResultReportView({
   submission,
@@ -90,7 +91,7 @@ export default function ExamResultReportView({
 
   const handleConfirmSyncVocab = async () => {
     if (selectedWordIds.length === 0) {
-      alert('请至少勾选一个生词以同步至生词本。');
+      showAppToast({ type: 'warning', title: '未选择生词', message: '请至少勾选一个生词以同步至生词本。' });
       return;
     }
 
@@ -129,9 +130,9 @@ export default function ExamResultReportView({
       }
 
       useVocabularyStore.getState().addWords(payloadWords, finalTargetFolderId);
-      setVocabSyncSuccessMessage(`🎉 成功同步 ${payloadWords.length} 个考场生词至生词本！`);
+      setVocabSyncSuccessMessage(`已成功同步 ${payloadWords.length} 个考场生词至生词本！`);
     } catch (err) {
-      alert(`同步生词失败: ${err.message}`);
+      showAppToast({ type: 'error', title: '同步生词失败', message: err.message });
     } finally {
       setIsEnrichingVocab(false);
     }
@@ -337,7 +338,7 @@ export default function ExamResultReportView({
   // Perform export to localStorage notebook
   const handleConfirmExportToNotebook = () => {
     if (selectedQIds.length === 0) {
-      alert('请至少勾选一道题目以沉淀至题集。');
+      showAppToast({ type: 'warning', title: '未选择题目', message: '请至少勾选一道题目以沉淀至题集。' });
       return;
     }
 
@@ -422,9 +423,20 @@ export default function ExamResultReportView({
         setExportSuccessMessage('');
       }, 2500);
     } catch (e) {
-      alert(`保存题集失败: ${e.message}`);
+      showAppToast({ type: 'error', title: '保存题集失败', message: e.message });
     }
   };
+
+  useEffect(() => {
+    if (!isExportModalOpen && !isVocabModalOpen) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (isVocabModalOpen) setIsVocabModalOpen(false);
+      else if (isExportModalOpen) setIsExportModalOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isExportModalOpen, isVocabModalOpen]);
 
   const scrollToQuestion = (qId) => {
     const el = document.getElementById(`q-card-${qId}`);
@@ -438,17 +450,18 @@ export default function ExamResultReportView({
   };
 
   return (
-    <div className="w-full min-w-0 flex-1 flex flex-col bg-background min-h-screen pb-24">
+    <div className="w-full min-w-0 flex-1 flex flex-col bg-background min-h-dvh pb-24">
       {/* 1. Top Minimalist Telemetry & Action Navigation */}
       <header className="sticky top-0 z-40 w-full bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant/30 px-3 sm:px-margin-desktop py-2 sm:py-space-sm flex flex-wrap items-center justify-between gap-2 shadow-xs">
         <div className="flex flex-1 items-center space-x-2 sm:space-x-space-md min-w-0">
           <button
             type="button"
+            aria-label="返回试卷库"
             onClick={onBackToLibrary}
-            className="flex items-center text-outline hover:text-on-surface p-1 rounded-lg hover:bg-surface-container transition-colors cursor-pointer mr-1"
+            className="flex items-center text-outline hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer mr-1"
             title="返回试卷库"
           >
-            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
           </button>
           <div className="flex items-center space-x-1.5 min-w-0">
             <span className="material-symbols-outlined text-secondary text-[22px] material-symbols-fill">
@@ -483,10 +496,10 @@ export default function ExamResultReportView({
           <button
             type="button"
             onClick={() => setIsExportModalOpen(true)}
-            className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2 sm:px-3.5 py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer font-medium"
+            className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3.5 py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer font-medium"
           >
-            <span className="material-symbols-outlined text-[18px]">bookmark_add</span>
-            <span className="hidden min-[420px]:inline">📥 结果转题集</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">bookmark_add</span>
+            <span className="hidden min-[420px]:inline">结果转题集</span>
           </button>
           <button
             type="button"
@@ -603,8 +616,9 @@ export default function ExamResultReportView({
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {(aiOverallReview?.strengths || []).map((st, i) => (
-                    <span key={i} className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-label-mono text-secondary border border-secondary/20">
-                      ✓ {st}
+                    <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-label-mono text-secondary border border-secondary/20">
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">check</span>
+                      <span>{st}</span>
                     </span>
                   ))}
                   {!aiOverallReview?.strengths?.length && <span className="text-[12px] text-on-surface-variant">暂无诊断数据</span>}
@@ -613,13 +627,14 @@ export default function ExamResultReportView({
 
               <div className="p-space-sm rounded-xl bg-error-container/20 border border-error-container/40">
                 <span className="text-label-sm font-semibold text-error flex items-center gap-1 mb-1.5">
-                  <span className="material-symbols-outlined text-[16px]">warning</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">warning</span>
                   典型失分点与薄弱环节
                 </span>
                 <div className="flex flex-wrap gap-1.5">
                   {(aiOverallReview?.weaknesses || []).map((wt, i) => (
-                    <span key={i} className="px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-label-mono text-error border border-error/20">
-                      ⚠ {wt}
+                    <span key={i} className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-surface-container-lowest text-[11px] font-label-mono text-error border border-error/20">
+                      <span className="material-symbols-outlined text-[13px]" aria-hidden="true">error_outline</span>
+                      <span>{wt}</span>
                     </span>
                   ))}
                   {!aiOverallReview?.weaknesses?.length && <span className="text-[12px] text-on-surface-variant">暂无诊断数据</span>}
@@ -1408,12 +1423,15 @@ export default function ExamResultReportView({
 
       {/* 7. Modal: Sync Marked Vocabulary to Vocabulary Notebook */}
       {isVocabModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsVocabModalOpen(false); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
             {/* Modal Header */}
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container shrink-0">
               <div className="flex items-center space-x-2">
-                <span className="material-symbols-outlined text-[24px] text-secondary">menu_book</span>
+                <span className="material-symbols-outlined text-[24px] text-secondary" aria-hidden="true">menu_book</span>
                 <div>
                   <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
                     同步考场生词至生词本
@@ -1425,10 +1443,11 @@ export default function ExamResultReportView({
               </div>
               <button
                 type="button"
+                aria-label="关闭同步生词弹窗"
                 onClick={() => setIsVocabModalOpen(false)}
-                className="text-outline hover:text-on-surface p-1 rounded hover:bg-surface-container cursor-pointer"
+                className="text-outline hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
 
@@ -1459,9 +1478,8 @@ export default function ExamResultReportView({
                 markedVocabList.map((item) => {
                   const isChecked = selectedWordIds.includes(item.id);
                   return (
-                    <div
+                    <label
                       key={item.id}
-                      onClick={() => handleToggleWord(item.id)}
                       className={`flex items-start space-x-3 p-3 rounded-lg border transition-colors cursor-pointer ${
                         isChecked
                           ? 'bg-surface-container-lowest border-secondary/50 shadow-2xs'
@@ -1471,7 +1489,7 @@ export default function ExamResultReportView({
                       <input
                         type="checkbox"
                         checked={isChecked}
-                        onChange={() => {}}
+                        onChange={() => handleToggleWord(item.id)}
                         className="mt-1 rounded text-secondary focus:ring-secondary w-4 h-4 cursor-pointer shrink-0"
                       />
                       <div className="flex-1 min-w-0">
@@ -1489,7 +1507,7 @@ export default function ExamResultReportView({
                           </p>
                         )}
                       </div>
-                    </div>
+                    </label>
                   );
                 })
               )}
@@ -1554,7 +1572,7 @@ export default function ExamResultReportView({
                   onChange={(e) => setEnableAiEnrichVocab(e.target.checked)}
                   className="rounded text-secondary focus:ring-secondary w-3.5 h-3.5"
                 />
-                <span>开启 AI 深度补齐释义、音标、真题例句翻译与构词助记 (model_core)</span>
+                <span>开启 AI 深度补齐释义、音标、真题例句翻译与构词助记</span>
               </label>
             </div>
 

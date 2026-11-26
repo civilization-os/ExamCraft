@@ -26,10 +26,10 @@ export const DEFAULT_TEST_MATH_PAPER = {
       prompt: '设当 $x \\to 0$ 时，函数 $f(x) = \\sin x - x \\cos x$ 与 $c x^k$ 为等价无穷小，则常数 $c$ 与 $k$ 的值分别为（　　）。',
       mathExpression: '\\lim_{x \\to 0} \\frac{\\sin x - x \\cos x}{c x^k} = 1',
       options: [
-        { key: 'A', text: 'c = \\frac{1}{3}, \\ k = 3' },
-        { key: 'B', text: 'c = \\frac{1}{6}, \\ k = 3' },
-        { key: 'C', text: 'c = \\frac{1}{2}, \\ k = 2' },
-        { key: 'D', text: 'c = \\frac{1}{3}, \\ k = 2' }
+        { key: 'A', text: '$c = \\frac{1}{3},\\ k = 3$' },
+        { key: 'B', text: '$c = \\frac{1}{6},\\ k = 3$' },
+        { key: 'C', text: '$c = \\frac{1}{2},\\ k = 2$' },
+        { key: 'D', text: '$c = \\frac{1}{3},\\ k = 2$' }
       ],
       standardAnswer: 'A',
       analysis: '利用麦克劳林展开式：\n当 $x \\to 0$ 时，\n$$\\sin x = x - \\frac{x^3}{6} + o(x^3)$$\n$$\\cos x = 1 - \\frac{x^2}{2} + o(x^2) \\implies x \\cos x = x - \\frac{x^3}{2} + o(x^3)$$\n两式相减得：\n$$f(x) = \\left(x - \\frac{x^3}{6}\\right) - \\left(x - \\frac{x^3}{2}\\right) + o(x^3) = \\frac{x^3}{3} + o(x^3)$$\n因此 $f(x) \\sim \\frac{1}{3} x^3$，对比 $c x^k$ 可得 $c = \\frac{1}{3}, k = 3$。正确答案选 A。'

@@ -1,6 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import SelectMenu from '../components/SelectMenu';
 import ExamTimerReminderModal from '../components/ExamTimerReminderModal';
+import { showAppToast } from '../utils/toast';
+import {
+  getThemePreference,
+  setThemePreference,
+  subscribeThemeChange
+} from '../utils/theme';
 import { APP_VERSION, APP_RELEASE_NAME, APP_BUILD_DATE, APP_CODENAME } from '../config/version';
 import {
   getExamTimerSettings,
@@ -52,6 +58,17 @@ export default function SettingsView() {
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState(null); // { success: boolean, message: string, latencyMs?: number, provider?: string }
   const [saveMessage, setSaveMessage] = useState('');
+  const [themePreference, setThemePreferenceState] = useState(getThemePreference);
+  useEffect(() => {
+    return subscribeThemeChange(({ preference }) => {
+      if (preference) setThemePreferenceState(preference);
+    });
+  }, []);
+
+  const handleThemePreferenceChange = (pref) => {
+    setThemePreferenceState(pref);
+    setThemePreference(pref);
+  };
   const [defaultExamLayout, setDefaultExamLayout] = useState(() => {
     try { return localStorage.getItem('examcraft_exam_default_layout') || 'split'; }
     catch { return 'split'; }
@@ -332,6 +349,38 @@ export default function SettingsView() {
           <p className="font-body-md text-body-md text-on-surface-variant">
             可直连 DeepSeek 官方 API、配置其他云端模型，或接入自定义兼容接口。费用记录保存在本机，余额只向 DeepSeek 官方查询。
           </p>
+        </section>
+
+        <section className="bg-surface-container-lowest p-4 sm:p-space-xl rounded-xl shadow-sm border border-outline-variant/30 space-y-space-md">
+          <div>
+            <h2 className="font-headline-sm text-headline-sm text-on-surface font-semibold">界面外观主题</h2>
+            <p className="mt-1 text-body-sm text-on-surface-variant">选择舒适的阅读配色。深色模式适合夜间刷题与长时间审阅。</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl" role="radiogroup" aria-label="界面外观主题">
+            {[
+              { value: 'light', title: '浅色模式', detail: '明亮纸感，白天清晰通透', icon: 'light_mode' },
+              { value: 'dark', title: '深色模式', detail: '低眩光护眼，夜间沉浸作答', icon: 'dark_mode' },
+              { value: 'system', title: '跟随系统', detail: '自动同步操作系统外观', icon: 'contrast' }
+            ].map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={themePreference === option.value}
+                onClick={() => handleThemePreferenceChange(option.value)}
+                className={`flex items-start gap-3 rounded-xl border p-4 text-left transition cursor-pointer ${themePreference === option.value ? 'border-primary bg-primary/5 ring-2 ring-primary/20' : 'border-outline-variant/40 bg-surface-container-lowest hover:bg-surface-container-low'}`}
+              >
+                <span className={`material-symbols-outlined mt-0.5 ${themePreference === option.value ? 'text-primary' : 'text-on-surface-variant'}`} aria-hidden="true">{option.icon}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-label-md font-semibold text-on-surface">{option.title}</span>
+                  <span className="mt-0.5 block text-label-sm text-on-surface-variant">{option.detail}</span>
+                </span>
+                <span className={`material-symbols-outlined text-[18px] ${themePreference === option.value ? 'text-primary' : 'text-outline-variant'}`} aria-hidden="true">
+                  {themePreference === option.value ? 'radio_button_checked' : 'radio_button_unchecked'}
+                </span>
+              </button>
+            ))}
+          </div>
         </section>
 
         <section className="bg-surface-container-lowest p-4 sm:p-space-xl rounded-xl shadow-sm border border-outline-variant/30 space-y-space-md">
@@ -1118,11 +1167,11 @@ export default function SettingsView() {
         totalQuestions={23}
         onSnooze={() => {
           setIsTestReminderModalOpen(false);
-          alert('测试成功：稍后 5 分钟再次提醒逻辑已触发');
+          showAppToast({ type: 'info', title: '模拟提醒测试成功', message: '已触发“稍后 5 分钟再次提醒”逻辑。' });
         }}
         onDisableThisExam={() => {
           setIsTestReminderModalOpen(false);
-          alert('测试成功：已标记本场考试不再提醒');
+          showAppToast({ type: 'info', title: '模拟提醒测试成功', message: '已标记“本场考试不再提醒”。' });
         }}
       />
     </div>

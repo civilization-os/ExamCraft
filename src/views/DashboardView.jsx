@@ -1,5 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
+import { APP_VERSION } from '../config/version';
 
 const TOKEN_DAY_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 
@@ -111,7 +112,7 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
           <div className="space-y-space-xs z-10 max-w-2xl">
             <div className="inline-flex items-center gap-space-xs px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-mono text-label-mono">
               <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              <span>EXAMCRAFT AI WORKBENCH v2.4</span>
+              <span>EXAMCRAFT AI WORKBENCH {APP_VERSION.toUpperCase()}</span>
             </div>
             <h1 className="font-headline-xl text-[26px] leading-8 sm:text-headline-xl text-on-surface font-semibold tracking-tight">
               从组卷、模考到错题复盘
@@ -219,12 +220,13 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
                     {calendarWeeks.map((week, weekIndex) => {
                       const firstDate = week.find(Boolean)?.date;
                       const monthStart = week.find((day) => day?.date.endsWith('-01'))?.date;
-                      const labelDate = monthStart || (weekIndex === 0 ? firstDate : null);
+                      const nextMonthSoon = calendarWeeks.slice(1, 4).some((w) => w.some((d) => d?.date.endsWith('-01')));
+                      const labelDate = monthStart || (weekIndex === 0 && !nextMonthSoon ? firstDate : null);
                       return <span key={`month-${weekIndex}`} className="overflow-visible whitespace-nowrap">{labelDate ? `${Number(labelDate.slice(5, 7))}月` : ''}</span>;
                     })}
                   </div>
                   <div className="flex gap-[3px]">
-                    <div className="mr-1 grid grid-rows-7 gap-[3px] text-[9px] leading-3 text-on-surface-variant">
+                    <div className="mr-1 grid grid-rows-7 gap-[3px] text-[10px] leading-3 text-on-surface-variant">
                       {['一', '', '三', '', '五', '', '日'].map((label, index) => <span key={`weekday-${index}`} className="h-3 w-5">{label}</span>)}
                     </div>
                     <div className="grid grid-flow-col grid-rows-7 auto-cols-[12px] gap-[3px]">
@@ -294,21 +296,21 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
                   papers.slice(0, 2).map((paper) => (
                     <div
                       key={paper.id}
-                      onClick={() => onStartExam(paper)}
-                      className="p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors cursor-pointer flex items-center justify-between group border border-outline-variant/20"
+                      className="p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex items-center justify-between gap-3 group border border-outline-variant/20"
                     >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2 py-0.5 rounded font-sans text-[11px] font-medium ${
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans text-[11px] font-medium ${
                             paper.status === '已封卷'
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30'
+                              ? 'bg-amber-500/15 text-amber-700 border border-amber-500/30'
                               : paper.status === '考试中'
                               ? 'bg-primary/10 text-primary border border-primary/20'
                               : 'bg-surface-container-lowest text-primary border border-outline-variant/20'
                           }`}>
-                            {paper.status === '已封卷' ? '🔏 已封卷 (封盘)' : paper.status === '考试中' ? '● 考试中' : paper.source}
+                            {paper.status === '已封卷' && <span className="material-symbols-outlined text-[13px]" aria-hidden="true">lock</span>}
+                            {paper.status === '已封卷' ? '已封卷 (封盘)' : paper.status === '考试中' ? '考试中' : paper.source}
                           </span>
-                          <h4 className="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors font-semibold">
+                          <h4 className="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors font-semibold truncate">
                             {paper.title}
                           </h4>
                         </div>
@@ -318,7 +320,8 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
                       </div>
                       <button
                         type="button"
-                        className={`px-3.5 py-1.5 rounded-lg text-white font-sans text-[12px] font-semibold shadow-xs group-hover:scale-105 transition-transform ${
+                        onClick={() => onStartExam(paper)}
+                        className={`shrink-0 px-3.5 py-1.5 rounded-lg text-white font-sans text-[12px] font-semibold shadow-xs group-hover:scale-105 transition-transform cursor-pointer ${
                           paper.status === '已封卷'
                             ? 'bg-amber-500 hover:bg-amber-600'
                             : 'bg-primary hover:bg-primary-container'
@@ -332,8 +335,9 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
               </div>
             </div>
 
-            <div className="mt-space-lg p-space-sm bg-surface-container-lowest rounded-lg border border-outline-variant/20 flex items-center justify-between text-body-sm text-on-surface-variant">
-              <span>💡 提示：你可以直接拖曳历年期末考试或真题 PDF 进「智能组卷」，10 秒内完成全卷结构还原。</span>
+            <div className="mt-space-lg p-space-sm bg-surface-container-lowest rounded-lg border border-outline-variant/20 flex items-center gap-2 text-body-sm text-on-surface-variant">
+              <span className="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">lightbulb</span>
+              <span>提示：你可以直接拖曳历年期末考试或真题 PDF 进「智能组卷」，快速完成全卷结构还原。</span>
             </div>
           </div>
 

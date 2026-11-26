@@ -258,10 +258,10 @@ export function extractContextSentenceFromSelection(selection, targetWord) {
 
     // 优先匹配包含完整单词的句子
     if (searchTarget) {
+      const escapedTarget = searchTarget.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const regex = new RegExp(`\\b${escapedTarget}\\b`, 'i');
       const matched = sentences.find((s) => {
         const lowerS = s.toLowerCase();
-        // 词边界匹配
-        const regex = new RegExp(`\\b${searchTarget}\\b`, 'i');
         return regex.test(lowerS) || lowerS.includes(searchTarget);
       });
       if (matched && matched.trim().length >= 15) {

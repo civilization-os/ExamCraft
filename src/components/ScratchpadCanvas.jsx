@@ -4,6 +4,7 @@ import katex from 'katex';
 import SelectMenu from './SelectMenu';
 import MathMarkdown from './MathMarkdown';
 import MathDerivationDock from './MathDerivationDock';
+import { getThemePreference, resolveEffectiveTheme, subscribeThemeChange } from '../utils/theme';
 
 /**
  * 高性能 KaTeX 内联数学表达式渲染组件
@@ -76,12 +77,16 @@ const formatMathExpression = (str) => {
   s = s.replace(/\\left\b\s*/g, '');
   s = s.replace(/\\right\b\s*/g, '');
   s = s.replace(/\\(?:text|mathrm|mathbf|mathit|textbf)\{([^}]+)\}/g, '$1');
+  s = s.replace(/\\overset\{([^}]+)\}\{([^}]+)\}/g, '$2($1)');
+  s = s.replace(/\\underset\{([^}]+)\}\{([^}]+)\}/g, '$2($1)');
+  s = s.replace(/\\xrightarrow\{([^}]+)\}/g, '→($1)');
+  s = s.replace(/\\xleftarrow\{([^}]+)\}/g, '←($1)');
 
   // 空白符与对齐宏替换：\quad, \qquad, \enspace, \,, \;, \!
   s = s.replace(/\\qquad\b/g, '      ');
   s = s.replace(/\\quad\b/g, '   ');
   s = s.replace(/\\(?:enspace|thickspace|medspace|thinspace)\b/g, ' ');
-  s = s.replace(/\\(?:[,;:!])/g, ' ');
+  s = s.replace(/\\(?:[,;:!]| )/g, ' ');
 
   // 1. 函数名与分式/开方
   s = s.replace(/\\(sin|cos|tan|cot|sec|csc|ln|lg|log|exp|lim|max|min|det|deg)\b/g, '$1');
@@ -1004,7 +1009,8 @@ function DraggableCanvasElement({
                     e.stopPropagation();
                     setIsEditingTitle(true);
                   }}
-                  className="opacity-0 group-hover/title:opacity-100 hover:text-primary text-stone-400 p-0.5 rounded transition cursor-pointer"
+                  aria-label="重命名标题"
+                  className="opacity-0 group-hover/title:opacity-100 hover:text-primary text-on-surface-variant p-0.5 rounded transition cursor-pointer"
                   title="重命名标题"
                 >
                   <span className="material-symbols-outlined text-[11px]">edit</span>
@@ -1054,7 +1060,8 @@ function DraggableCanvasElement({
                   const nextScale = Math.max(0.7, Number((currentScale - 0.15).toFixed(2)));
                   onUpdateSize?.(element.id, element.width, element.height, nextScale);
                 }}
-                className="p-0.5 rounded hover:bg-surface-container-high text-stone-600 hover:text-primary transition cursor-pointer"
+                aria-label="缩小字号或板书"
+                className="p-0.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition cursor-pointer"
                 title="缩小字号/板书 (Scale -)"
               >
                 <span className="material-symbols-outlined text-[13px]">remove</span>
@@ -1068,7 +1075,8 @@ function DraggableCanvasElement({
                   const nextScale = Math.min(1.8, Number((currentScale + 0.15).toFixed(2)));
                   onUpdateSize?.(element.id, element.width, element.height, nextScale);
                 }}
-                className="p-0.5 rounded hover:bg-surface-container-high text-stone-600 hover:text-primary transition cursor-pointer"
+                aria-label="放大字号或板书"
+                className="p-0.5 rounded hover:bg-surface-container-high text-on-surface-variant hover:text-primary transition cursor-pointer"
                 title="放大字号/板书 (Scale +)"
               >
                 <span className="material-symbols-outlined text-[13px]">add</span>
@@ -1102,6 +1110,7 @@ function DraggableCanvasElement({
                 e.stopPropagation();
                 onDelete(element.id);
               }}
+              aria-label="擦除或移除该图元"
               className="p-0.5 rounded hover:bg-error/15 hover:text-error text-outline transition cursor-pointer ml-0.5"
               title="擦除/移除该图元"
             >
@@ -1124,6 +1133,16 @@ function DraggableCanvasElement({
             e.stopPropagation();
             onToggleCollapse?.(element.id);
           }}
+          role="button"
+          tabIndex={0}
+          aria-label="展开查看完整推演步骤"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleCollapse?.(element.id);
+            }
+          }}
           className="absolute inset-0 bg-transparent hover:bg-primary/[0.04] transition-colors rounded-xl cursor-pointer z-10"
           title="点击展开查看完整推演步骤"
         />
@@ -1142,7 +1161,7 @@ function DraggableCanvasElement({
           }`}
           title="按住拖拽：调整板书卡片宽高"
         >
-          <span className="material-symbols-outlined text-[13px] text-stone-600 rotate-90 pointer-events-none">
+          <span className="material-symbols-outlined text-[13px] text-on-surface-variant rotate-90 pointer-events-none">
             open_in_full
           </span>
         </div>
@@ -1150,7 +1169,7 @@ function DraggableCanvasElement({
 
       {/* 拖拽调整时的实时尺寸提示浮层 */}
       {isResizing && (
-        <div className="absolute -bottom-8 right-0 bg-stone-900/90 text-white text-[10px] font-mono px-2 py-0.5 rounded shadow pointer-events-none z-50">
+        <div className="absolute -bottom-8 right-0 bg-inverse-surface text-inverse-on-surface text-[10px] font-mono px-2 py-0.5 rounded shadow pointer-events-none z-50">
           {baseWidth} × {dynamicHeight} px
         </div>
       )}
@@ -1184,6 +1203,20 @@ export default function ScratchpadCanvas({
   onResetPosition = null,
   onFillAnswer = null
 }) {
+  const rootRef = useRef(null);
+  const [isCompactContainer, setIsCompactContainer] = useState(false);
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const syncCompact = () => {
+      if (el.clientWidth > 0) setIsCompactContainer(el.clientWidth < 760);
+    };
+    syncCompact();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncCompact);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const prevStorageKeyRef = useRef(storageKey);
@@ -1217,6 +1250,9 @@ export default function ScratchpadCanvas({
   const [tool, setTool] = useState('brush'); // 'brush' | 'eraser' | 'select'
   const temporaryToolRef = useRef(null);
   const [brushColor, setBrushColor] = useState('#0f172a'); // 墨黑
+  const [isDarkTheme, setIsDarkTheme] = useState(() => resolveEffectiveTheme(getThemePreference()) === 'dark');
+  useEffect(() => subscribeThemeChange(({ effective }) => setIsDarkTheme(effective === 'dark')), []);
+  const effectiveBrushColor = isDarkTheme && brushColor === '#0f172a' ? '#e2e8f0' : brushColor;
   const [brushSize, setBrushSize] = useState(3); // 2 | 4 | 7
   const [paperPattern, setPaperPattern] = useState('grid'); // 'grid' | 'lined' | 'blank'
   const paperOpacity = Math.max(0.3, Math.min(1, opacity / 100));
@@ -1758,7 +1794,7 @@ export default function ScratchpadCanvas({
     const expCtx = exportCanvas.getContext('2d');
 
     // 1. 底色
-    expCtx.fillStyle = '#fafaf9';
+    expCtx.fillStyle = isDarkTheme ? '#141b2e' : '#fafaf9';
     expCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
 
     // 2. 底层手绘笔画
@@ -1832,7 +1868,7 @@ export default function ScratchpadCanvas({
       checkEraserCollision(pos);
     } else {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.fillStyle = brushColor;
+      ctx.fillStyle = effectiveBrushColor;
       ctx.fill();
     }
   };
@@ -1855,7 +1891,7 @@ export default function ScratchpadCanvas({
       checkEraserCollision(currentPoint);
     } else {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = brushColor;
+      ctx.strokeStyle = effectiveBrushColor;
       ctx.lineWidth = brushSize;
     }
 
@@ -1882,6 +1918,40 @@ export default function ScratchpadCanvas({
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
     const s = Math.max(0.6, Math.min(2.0, Number(scale) || 1.0));
+    const themeColors = isDarkTheme ? {
+      cardBg: '#1e293b',
+      cardBorder: '#60a5fa',
+      badgeBg: 'rgba(59, 130, 246, 0.22)',
+      badgeText: '#93c5fd',
+      inkPrimary: '#f1f5f9',
+      mathAccent: '#60a5fa',
+      mutedText: '#94a3b8',
+      axisStroke: '#cbd5e1',
+      shapeGreen: '#34d399',
+      lineRed: '#f87171'
+    } : {
+      cardBg: '#f8fafc',
+      cardBorder: '#93c5fd',
+      badgeBg: '#dbeafe',
+      badgeText: '#1d4ed8',
+      inkPrimary: '#0f172a',
+      mathAccent: '#1d4ed8',
+      mutedText: '#64748b',
+      axisStroke: '#334155',
+      shapeGreen: '#047857',
+      lineRed: '#b91c1c'
+    };
+    const resolveElementColor = (rawColor, fallbackColor) => {
+      if (!rawColor) return fallbackColor;
+      const normalized = String(rawColor).trim().toLowerCase();
+      if (isDarkTheme && ['#0f172a', '#1e293b', '#334155', '#000000', '#000'].includes(normalized)) {
+        return themeColors.inkPrimary;
+      }
+      if (isDarkTheme && normalized === '#1d4ed8') return themeColors.mathAccent;
+      if (isDarkTheme && normalized === '#047857') return themeColors.shapeGreen;
+      if (isDarkTheme && normalized === '#b91c1c') return themeColors.lineRed;
+      return rawColor;
+    };
 
     const writeAct = actions.find((a) => a.type === 'write');
     const isCollapsed = Boolean(element?.collapsed);
@@ -1911,8 +1981,8 @@ export default function ScratchpadCanvas({
       const radius = 10;
 
       // 1. 底框背景
-      ctx.fillStyle = '#f8fafc';
-      ctx.strokeStyle = '#93c5fd';
+      ctx.fillStyle = themeColors.cardBg;
+      ctx.strokeStyle = themeColors.cardBorder;
       ctx.lineWidth = 1.25;
       ctx.beginPath();
       if (ctx.roundRect) {
@@ -1925,13 +1995,13 @@ export default function ScratchpadCanvas({
 
       // 2. 左侧推演结论微标
       ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-      const badgeText = '✨ 推演结论';
+      const badgeText = '推演结论';
       const badgeW = ctx.measureText(badgeText).width + 12;
       const badgeH = 22;
       const badgeX = cardX + 10;
       const badgeY = cardY + (cardH - badgeH) / 2;
 
-      ctx.fillStyle = '#dbeafe';
+      ctx.fillStyle = themeColors.badgeBg;
       ctx.beginPath();
       if (ctx.roundRect) {
         ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 5);
@@ -1940,15 +2010,15 @@ export default function ScratchpadCanvas({
       }
       ctx.fill();
 
-      ctx.fillStyle = '#1d4ed8';
+      ctx.fillStyle = themeColors.badgeText;
       ctx.fillText(badgeText, badgeX + 6, badgeY + 15);
 
       // 3. 核心数学结论公式渲染
       const conclusionStr = element?.conclusion || extractBoardConclusion(writeAct.content);
       const conclusionFormatted = formatMathExpression(conclusionStr || '推导完成');
 
-      ctx.font = 'italic 700 16px "KaTeX_Math", "Cambria Math", "Times New Roman", serif';
-      ctx.fillStyle = '#0f172a';
+      ctx.font = 'italic 600 16px "Cambria Math", "Segoe UI Symbol", "KaTeX_Main", "Times New Roman", serif';
+      ctx.fillStyle = themeColors.inkPrimary;
       const textX = badgeX + badgeW + 10;
       const textY = cardY + cardH / 2 + 5;
       ctx.fillText(conclusionFormatted, textX, textY);
@@ -1957,7 +2027,7 @@ export default function ScratchpadCanvas({
       const stepCount = (writeAct.content || '').split('\n').filter(Boolean).length;
       const hintText = `共 ${stepCount} 步推导 ▾`;
       ctx.font = '500 11px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = themeColors.mutedText;
       const hintW = ctx.measureText(hintText).width;
       const availableSpace = cardW - (textX + ctx.measureText(conclusionFormatted).width + 10);
       if (availableSpace > hintW + 16) {
@@ -2000,8 +2070,8 @@ export default function ScratchpadCanvas({
 
           segments.forEach((seg) => {
             if (seg.type === 'fraction') {
-              ctx.font = 'italic 700 16px "KaTeX_Math", "Cambria Math", "Times New Roman", serif';
-              ctx.fillStyle = '#1d4ed8';
+              ctx.font = 'italic 600 16px "Cambria Math", "Segoe UI Symbol", "KaTeX_Main", "Times New Roman", serif';
+              ctx.fillStyle = themeColors.badgeText;
               const numerator = fractionPartText(seg.numerator);
               const denominator = fractionPartText(seg.denominator);
               const fractionWidth = Math.max(24, ctx.measureText(numerator).width, ctx.measureText(denominator).width) + 12;
@@ -2014,7 +2084,7 @@ export default function ScratchpadCanvas({
               ctx.fillText(numerator, startX + fractionWidth / 2, textCursorY - 9);
               ctx.beginPath();
               ctx.lineWidth = 1.25;
-              ctx.strokeStyle = '#1d4ed8';
+              ctx.strokeStyle = themeColors.mathAccent;
               ctx.moveTo(startX + 3, textCursorY - 2);
               ctx.lineTo(startX + fractionWidth - 3, textCursorY - 2);
               ctx.stroke();
@@ -2026,8 +2096,8 @@ export default function ScratchpadCanvas({
             }
 
             if (seg.type === 'matrix') {
-              ctx.font = 'italic 700 16px "KaTeX_Math", "Cambria Math", "Times New Roman", serif';
-              ctx.fillStyle = '#1d4ed8';
+              ctx.font = 'italic 600 16px "Cambria Math", "Segoe UI Symbol", "KaTeX_Main", "Times New Roman", serif';
+              ctx.fillStyle = themeColors.badgeText;
               const rows = seg.rows.filter((row) => row.some((cell) => cell));
               const columnCount = Math.max(1, ...rows.map((row) => row.length));
               const columnWidths = Array.from({ length: columnCount }, (_, column) => Math.max(
@@ -2072,11 +2142,11 @@ export default function ScratchpadCanvas({
             }
 
             if (seg.isMath) {
-              ctx.font = 'italic 700 16px "KaTeX_Math", "Cambria Math", "Times New Roman", serif';
-              ctx.fillStyle = '#1d4ed8';
+              ctx.font = 'italic 600 16px "Cambria Math", "Segoe UI Symbol", "KaTeX_Main", "Times New Roman", serif';
+              ctx.fillStyle = themeColors.badgeText;
             } else {
               ctx.font = '600 15px "KaTeX_Main", "STKaiti", "KaiTi", "Microsoft YaHei", sans-serif';
-              ctx.fillStyle = act.color || '#0f172a';
+              ctx.fillStyle = resolveElementColor(act.color, themeColors.inkPrimary);
             }
 
             const chars = seg.isMath
@@ -2102,8 +2172,8 @@ export default function ScratchpadCanvas({
 
       } else if (act.type === 'axes3d') {
         // 三维直角坐标系：x、y 轴斜向展开，z 轴竖直向上。
-        ctx.strokeStyle = act.color || '#334155';
-        ctx.fillStyle = act.color || '#334155';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.axisStroke);
+        ctx.fillStyle = resolveElementColor(act.color, themeColors.axisStroke);
         ctx.lineWidth = 1.9;
         ctx.lineCap = 'round';
         ctx.font = 'italic bold 15px "KaTeX_Math", serif';
@@ -2141,7 +2211,7 @@ export default function ScratchpadCanvas({
 
       } else if (act.type === 'axes') {
         // 2. 绘制直角坐标系
-        ctx.strokeStyle = '#334155';
+        ctx.strokeStyle = themeColors.axisStroke;
         ctx.lineWidth = 1.8;
         ctx.lineCap = 'round';
 
@@ -2164,7 +2234,7 @@ export default function ScratchpadCanvas({
         ctx.stroke();
 
         // 标签 O, x, y
-        ctx.fillStyle = '#334155';
+        ctx.fillStyle = themeColors.axisStroke;
         ctx.font = 'italic bold 15px "KaTeX_Math", serif';
         ctx.fillText(act.xLabel || 'x', cx + axisLen + 6, cy + 4);
         ctx.fillText(act.yLabel || 'y', cx - 6, cy - axisLen - 8);
@@ -2173,7 +2243,7 @@ export default function ScratchpadCanvas({
 
       } else if (act.type === 'plot') {
         // 3. 绘制函数图像曲线
-        ctx.strokeStyle = act.color || '#1d4ed8';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.mathAccent);
         ctx.lineWidth = 2.4;
         ctx.lineCap = 'round';
 
@@ -2229,9 +2299,9 @@ export default function ScratchpadCanvas({
 
         if (act.label) {
           const formattedLabel = formatMathExpression(act.label);
-          ctx.fillStyle = act.color || '#1d4ed8';
+          ctx.fillStyle = resolveElementColor(act.color, themeColors.mathAccent);
           ctx.font = 'italic 700 15px "KaTeX_Math", "Cambria Math", "Times New Roman", serif';
-          ctx.fillText(formattedLabel, Math.max(12, cx - axisLen + 10), Math.max(20, cy - axisLen + 20));
+          ctx.fillText(formattedLabel, 14, 24);
         }
 
       } else if (act.type === 'shape3d') {
@@ -2247,8 +2317,8 @@ export default function ScratchpadCanvas({
         const uy = uBasis[1] * size;
         const vx = vBasis[0] * size;
         const vy = vBasis[1] * size;
-        ctx.strokeStyle = act.color || '#1d4ed8';
-        ctx.fillStyle = act.color || '#1d4ed8';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.mathAccent);
+        ctx.fillStyle = resolveElementColor(act.color, themeColors.mathAccent);
         ctx.lineWidth = 2.4;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -2266,7 +2336,7 @@ export default function ScratchpadCanvas({
           ctx.beginPath();
           ctx.arc(cx, cy, 3, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = themeColors.inkPrimary;
           ctx.font = 'italic bold 15px "KaTeX_Math", "Times New Roman", serif';
           ctx.fillText(act.labels?.[0] || 'O', cx - 16, cy + 16);
         } else if (act.shapeType === 'square') {
@@ -2292,7 +2362,7 @@ export default function ScratchpadCanvas({
         ))
       ) {
         // 4.1 绘制标准考场几何圆（包含实心圆心点 O 与带端点的半径射线 r）
-        ctx.strokeStyle = act.color || '#047857';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.shapeGreen);
         ctx.lineWidth = 2.4;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -2305,7 +2375,7 @@ export default function ScratchpadCanvas({
         ctx.stroke();
 
         // 2. 绘制圆心实心小黑点
-        ctx.fillStyle = act.color || '#047857';
+        ctx.fillStyle = resolveElementColor(act.color, themeColors.shapeGreen);
         ctx.beginPath();
         ctx.arc(cx, cy, 3, 0, Math.PI * 2);
         ctx.fill();
@@ -2326,20 +2396,20 @@ export default function ScratchpadCanvas({
         ctx.fill();
 
         // 5. 标注圆心 O（圆心点左下侧）
-        ctx.fillStyle = '#0f172a';
+        ctx.fillStyle = themeColors.inkPrimary;
         ctx.font = 'italic bold 15px "KaTeX_Math", "Times New Roman", serif';
         ctx.fillText(act.labels?.[0] || 'O', cx - 18, cy + 18);
 
         // 6. 标注半径 r（线段斜上方居中）
         const midX = (cx + edgeX) / 2;
         const midY = (cy + edgeY) / 2;
-        ctx.fillStyle = act.color || '#047857';
+        ctx.fillStyle = resolveElementColor(act.color, themeColors.shapeGreen);
         ctx.font = 'italic 700 16px "KaTeX_Math", "Cambria Math", serif';
         ctx.fillText(act.labels?.[1] || 'r', midX - 6, midY - 8);
 
       } else if (act.type === 'shape') {
         // 4.2 绘制其他几何图形（三角形、直角三角形）
-        ctx.strokeStyle = act.color || '#047857';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.shapeGreen);
         ctx.lineWidth = 2.2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
@@ -2362,11 +2432,29 @@ export default function ScratchpadCanvas({
           ctx.lineTo(originX + 14, originY + 90);
           ctx.stroke();
 
-          ctx.fillStyle = act.color || '#047857';
+          ctx.fillStyle = resolveElementColor(act.color, themeColors.shapeGreen);
           ctx.font = 'bold 14px serif';
           ctx.fillText(act.labels?.[0] || 'A', originX - 16, originY);
           ctx.fillText(act.labels?.[1] || 'C', originX - 16, originY + 105);
           ctx.fillText(act.labels?.[2] || 'B', originX + 125, originY + 105);
+        } else if (act.shapeType === 'square' || act.shapeType === 'rectangle') {
+          const sqSize = Math.min(96, Math.min(width, height) * 0.36);
+          const sqX = cx - sqSize / 2;
+          const sqY = cy - sqSize / 2;
+          ctx.strokeRect(sqX, sqY, sqSize, sqSize);
+          // 直角标
+          ctx.beginPath();
+          ctx.moveTo(sqX, sqY + 12);
+          ctx.lineTo(sqX + 12, sqY + 12);
+          ctx.lineTo(sqX + 12, sqY);
+          ctx.stroke();
+
+          ctx.fillStyle = resolveElementColor(act.color, themeColors.shapeGreen);
+          ctx.font = 'bold 14px serif';
+          ctx.fillText(act.labels?.[0] || 'A', sqX - 15, sqY - 4);
+          ctx.fillText(act.labels?.[1] || 'B', sqX + sqSize + 5, sqY - 4);
+          ctx.fillText(act.labels?.[2] || 'C', sqX + sqSize + 5, sqY + sqSize + 14);
+          ctx.fillText(act.labels?.[3] || 'D', sqX - 15, sqY + sqSize + 14);
         } else {
           // 一般三角形
           ctx.beginPath();
@@ -2376,7 +2464,7 @@ export default function ScratchpadCanvas({
           ctx.closePath();
           ctx.stroke();
 
-          ctx.fillStyle = act.color || '#047857';
+          ctx.fillStyle = resolveElementColor(act.color, themeColors.shapeGreen);
           ctx.font = 'bold 14px serif';
           ctx.fillText(act.labels?.[0] || 'A', cx - 5, originY - 8);
           ctx.fillText(act.labels?.[1] || 'B', originX - 22, originY + 98);
@@ -2385,7 +2473,7 @@ export default function ScratchpadCanvas({
 
       } else if (act.type === 'line') {
         // 5. 辅助线 / 切线
-        ctx.strokeStyle = act.color || '#b91c1c';
+        ctx.strokeStyle = resolveElementColor(act.color, themeColors.lineRed);
         ctx.lineWidth = 1.8;
         if (act.lineType === 'dashed') ctx.setLineDash([5, 5]);
         const lx1 = cx - 70;
@@ -2399,7 +2487,7 @@ export default function ScratchpadCanvas({
         ctx.setLineDash([]);
 
         if (act.label) {
-          ctx.fillStyle = act.color || '#b91c1c';
+          ctx.fillStyle = resolveElementColor(act.color, themeColors.lineRed);
           ctx.font = '12px sans-serif';
           ctx.fillText(act.label, (lx1 + lx2) / 2 + 5, (ly1 + ly2) / 2 - 8);
         }
@@ -2407,7 +2495,7 @@ export default function ScratchpadCanvas({
     });
 
     ctx.restore();
-  }, []);
+  }, [isDarkTheme]);
 
   // 智能寻找不重叠的空闲槽位坐标（精准分区：1是画图区，2是写公式区，彻底解决重叠冲突）
   const findNextAvailablePosition = useCallback((elemWidth, elemHeight, zone = 'draw') => {
@@ -2417,27 +2505,23 @@ export default function ScratchpadCanvas({
     const pad = 16;
     const headerOffset = 48; // 给顶部区域标识留出空间
 
+    const isNarrow = containerW < 520;
     const midX = Math.floor(containerW / 2);
     const isFormula = zone === 'formula';
+    const rawStartX = isNarrow ? 12 : (isFormula ? midX + 16 : 16);
+    const safeElemW = Math.min(elemWidth || 220, Math.max(160, containerW - 24));
+    const zoneStartX = Math.max(8, Math.min(rawStartX, Math.max(8, containerW - safeElemW - 8)));
 
-    // 1. 分区坐标范围约束：
-    // 画图区 (1. 画图)：[18, midX - 16]
-    // 写公式区 (2. 写公式)：[midX + 16, containerW - 18]
-    const zoneStartX = isFormula ? midX + 16 : 18;
-    const zoneEndX = isFormula ? containerW - 18 : midX - 16;
-    const availableZoneW = Math.max(zoneEndX - zoneStartX, 100);
-
-    // 找出当前属于该分区的全部已有元素
     const zoneElements = elements.filter((el) => {
+      if (isNarrow) return true;
       const elIsFormula = isElementFormula(el);
       return isFormula ? elIsFormula : !elIsFormula;
     });
 
     if (zoneElements.length === 0) {
-      return { x: zoneStartX, y: headerOffset + 8 };
+      return { x: zoneStartX, y: headerOffset + 6 };
     }
 
-    // 2. 纵向堆叠：找到当前分区所有元素的最大底部
     let maxBottom = headerOffset;
     zoneElements.forEach((el) => {
       if (el.y + el.height > maxBottom) {
@@ -2445,12 +2529,6 @@ export default function ScratchpadCanvas({
       }
     });
 
-    const candidateY = maxBottom + pad;
-    if (candidateY + elemHeight <= containerH + 600) {
-      return { x: zoneStartX, y: candidateY };
-    }
-
-    // 3. 纵向自然向下排列（草稿纸支持垂直滚动，绝不循环取模造成覆盖重叠）
     return {
       x: zoneStartX,
       y: maxBottom + pad
@@ -2469,18 +2547,26 @@ export default function ScratchpadCanvas({
     let formulaY = headerOffset;
 
     const cleanList = sanitizeAndDeduplicateElements(elements, containerW);
+    const isNarrow = containerW < 520;
     const newElements = cleanList.map((el) => {
       const isFormula = isElementFormula(el);
+      if (isNarrow) {
+        const w = Math.min(el.width || 240, Math.max(180, containerW - 24));
+        const y = Math.max(drawY, formulaY);
+        drawY = y + el.height + pad;
+        formulaY = drawY;
+        return { ...el, x: 12, y, width: w, zone: isFormula ? 'formula' : 'draw' };
+      }
       if (isFormula) {
         const x = midX + 16;
         const y = formulaY;
-        const w = Math.min(el.width, containerW - midX - 36);
+        const w = Math.max(180, Math.min(el.width, containerW - midX - 28));
         formulaY += el.height + pad;
         return { ...el, x, y, width: w, zone: 'formula' };
       } else {
-        const x = 18;
+        const x = 16;
         const y = drawY;
-        const w = Math.min(el.width, midX - 36);
+        const w = Math.max(180, Math.min(el.width, midX - 28));
         drawY += el.height + pad;
         return { ...el, x, y, width: w, zone: 'draw' };
       }
@@ -2540,6 +2626,32 @@ export default function ScratchpadCanvas({
   // 用户手动直接编辑板书模态框状态与处理器
   const [editingBoardElement, setEditingBoardElement] = useState(null);
   const [editingBoardText, setEditingBoardText] = useState('');
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleDocMouseDown = (event) => {
+      if (isMoreMenuOpen && moreMenuRef.current && !moreMenuRef.current.contains(event.target)) {
+        setIsMoreMenuOpen(false);
+      }
+    };
+    const handleDocKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (confirmDialog.isOpen) {
+        setConfirmDialog((prev) => ({ ...prev, isOpen: false }));
+      } else if (editingBoardElement) {
+        setEditingBoardElement(null);
+      } else if (isMoreMenuOpen) {
+        setIsMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleDocMouseDown);
+    document.addEventListener('keydown', handleDocKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleDocMouseDown);
+      document.removeEventListener('keydown', handleDocKeyDown);
+    };
+  }, [isMoreMenuOpen, confirmDialog.isOpen, editingBoardElement]);
 
   const handleOpenBoardEditor = useCallback((element) => {
     const writeAct = (element.actions || []).find((a) => a.type === 'write');
@@ -2623,16 +2735,20 @@ export default function ScratchpadCanvas({
     const acts = [{ type: 'write', content: cleanText, color: brushColor || '#0f172a' }];
 
     const containerW = containerRef.current?.clientWidth || 700;
+    const isNarrow = containerW < 520;
     const midX = Math.floor(containerW / 2);
-    const elemWidth = Math.min(340, Math.max(220, containerW - midX - 36));
+    const elemWidth = isNarrow
+      ? Math.max(180, Math.min(360, containerW - 24))
+      : Math.min(340, Math.max(200, containerW - midX - 28));
     const lines = cleanText.split('\n');
     const elemHeight = Math.max(90, Math.min(260, lines.length * 32 + 55));
     const pos = findNextAvailablePosition(elemWidth, elemHeight, 'formula');
+    const clampedX = Math.max(8, Math.min(pos.x, Math.max(8, containerW - elemWidth - 8)));
 
     const newElem = {
       id: `elem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      title: labelText ? `📝 公式: ${labelText}` : '📝 本题公式抄录',
-      x: pos.x,
+      title: labelText ? `公式: ${labelText}` : '本题公式抄录',
+      x: clampedX,
       y: pos.y,
       width: elemWidth,
       height: elemHeight,
@@ -2657,6 +2773,39 @@ export default function ScratchpadCanvas({
       return `${trimmed} ${textToAdd}`;
     });
     showToast(`已填入推导语言：「${chip.label || textToAdd}」`, 'info');
+  };
+
+  // 当板书或图元向下延展增高时，自动将下方与之垂直重叠的图元整体下移避让
+  const resolveVerticalOverlap = (list, grownId) => {
+    const grown = list.find((item) => item.id === grownId);
+    if (!grown) return list;
+    const grownW = Math.ceil((grown.width || 300) * (grown.scale || 1));
+    const grownH = Math.ceil((grown.height || 240) * (grown.scale || 1));
+    const grownLeft = grown.x || 0;
+    const grownRight = grownLeft + grownW;
+    const grownBottom = (grown.y || 0) + grownH;
+    let shiftDelta = 0;
+
+    for (const item of list) {
+      if (item.id === grownId) continue;
+      const itemLeft = item.x || 0;
+      const itemRight = itemLeft + Math.ceil((item.width || 280) * (item.scale || 1));
+      const horizOverlap = Math.min(grownRight, itemRight) - Math.max(grownLeft, itemLeft) > 8;
+      if (horizOverlap && (item.y || 0) >= (grown.y || 0) && (item.y || 0) < grownBottom + 20) {
+        shiftDelta = Math.max(shiftDelta, grownBottom + 24 - (item.y || 0));
+      }
+    }
+    if (shiftDelta <= 0) return list;
+    return list.map((item) => {
+      if (item.id === grownId) return item;
+      const itemLeft = item.x || 0;
+      const itemRight = itemLeft + Math.ceil((item.width || 280) * (item.scale || 1));
+      const horizOverlap = Math.min(grownRight, itemRight) - Math.max(grownLeft, itemLeft) > 8;
+      if (horizOverlap && (item.y || 0) >= (grown.y || 0)) {
+        return { ...item, y: Math.round((item.y || 0) + shiftDelta) };
+      }
+      return item;
+    });
   };
 
   // ==================== 画板图元动作增量应用器 ====================
@@ -2719,9 +2868,11 @@ export default function ScratchpadCanvas({
 
             const writeIndex = target.actions.findIndex((a) => a.type === 'write');
             const updatedActions = target.actions.map((a, i) => (i === writeIndex ? { ...a, content } : a));
+            const cWidth = containerRef.current?.clientWidth || 700;
+            const maxFitW = Math.max(200, cWidth - 24);
             const formulaBoardW = hasWidth
-              ? Number(edit.width)
-              : Math.max(target.width || 380, 520, Math.min(700, (containerRef.current?.clientWidth || 700) - 40));
+              ? Math.min(maxFitW, Number(edit.width))
+              : Math.min(maxFitW, Math.max(target.width || 280, Math.min(680, cWidth - 32)));
             const newHeight = hasHeight ? Number(edit.height) : estimateBoardHeight(content, formulaBoardW);
             const smartTitle = target.titleCustom ? target.title : generateSmartBoardTitle(content, edit.title);
             const smartConclusion = extractBoardConclusion(content, edit.conclusion);
@@ -2736,6 +2887,7 @@ export default function ScratchpadCanvas({
               actions: updatedActions,
               updatedAt: Date.now()
             };
+            next = resolveVerticalOverlap(next, target.id);
           } else if (Array.isArray(edit.actions) && edit.actions.length) {
             const editableTypes = new Set(['write', 'axes', 'axes3d', 'plot', 'shape', 'shape3d', 'circle']);
             const safeActions = edit.actions.filter((a) => editableTypes.has(a?.type));
@@ -2808,7 +2960,7 @@ export default function ScratchpadCanvas({
 
         if (existingWrite) {
           // 增量合并至现有主板书
-          return previous.map((el) => {
+          const updatedList = previous.map((el) => {
             if (el.id !== existingWrite.id) return el;
             const oldWrite = (el.actions || []).find((a) => a.type === 'write');
             const oldContent = String(oldWrite?.content || '');
@@ -2831,11 +2983,14 @@ export default function ScratchpadCanvas({
               updatedAt: Date.now()
             };
           });
+          return resolveVerticalOverlap(updatedList, existingWrite.id);
         } else {
           // 当前画布无板书，创建唯一的主板书卡片
           const containerW = containerRef.current?.clientWidth || 700;
-          const formulaBoardW = Math.max(480, Math.min(700, containerW - 40));
+          const maxFitW = Math.max(200, containerW - 24);
+          const formulaBoardW = Math.min(maxFitW, Math.max(240, Math.min(680, containerW - 32)));
           const pos = findNextAvailablePosition(formulaBoardW, estimateBoardHeight(contentToAdd, formulaBoardW), 'formula');
+          pos.x = Math.max(8, Math.min(pos.x, Math.max(8, containerW - formulaBoardW - 8)));
           const newId = writeAct?.id || `elem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
           const smartTitle = generateSmartBoardTitle(contentToAdd, writeAct?.title);
           const smartConclusion = extractBoardConclusion(contentToAdd, writeAct?.conclusion);
@@ -2940,7 +3095,13 @@ export default function ScratchpadCanvas({
         priorConversation = stored
           .filter((message) => ['user', 'assistant'].includes(message?.role) && typeof message?.content === 'string')
           .slice(-6)
-          .map(({ role, content }) => ({ role, content }));
+          .map(({ role, content, toolCalls }) => {
+            if (role === 'assistant' && Array.isArray(toolCalls) && toolCalls.length > 0) {
+              const summary = toolCalls.map((tc) => tc.name).filter(Boolean).join(', ');
+              return { role, content: summary ? `${content}\n[已执行工具: ${summary}]` : content };
+            }
+            return { role, content };
+          });
       }
     } catch {}
 
@@ -3068,11 +3229,18 @@ export default function ScratchpadCanvas({
             } else if (event.type === 'text-delta') {
               setAgentLoopStage('WRITE · 正在整理板书回答…');
               setAgentChatMessages((prev) =>
-                prev.map((m) =>
-                  m.id === assistantMsgId
-                    ? { ...m, content: (m.content || '') + event.delta }
-                    : m
-                )
+                prev.map((m) => {
+                  if (m.id !== assistantMsgId) return m;
+                  const nextRaw = (m.content || '') + event.delta;
+                  const trimmedRaw = nextRaw.trimStart();
+                  const isBlocked = trimmedRaw.startsWith('[BLOCKED]') || trimmedRaw.startsWith('🛡️【考场') || trimmedRaw.startsWith('🛡️[考场');
+                  const cleaned = isBlocked ? trimmedRaw.replace(/^\[BLOCKED\]\s*/i, '') : nextRaw;
+                  return {
+                    ...m,
+                    content: cleaned,
+                    ...(isBlocked ? { status: 'blocked' } : {})
+                  };
+                })
               );
             } else if (event.type === 'tool-call-start') {
               const toolName = event.toolCall?.name || 'tool';
@@ -3173,7 +3341,7 @@ export default function ScratchpadCanvas({
         return updated;
       });
 
-      setAgentMetrics((prev) => ({ ...prev, isLive: false, tokenSpeed: 0 }));
+      setAgentMetrics((prev) => ({ ...prev, isLive: false }));
     } catch (err) {
       if (err.name === 'AbortError' || abortController.signal.aborted) {
         showToast('已中断执行', 'info');
@@ -3197,7 +3365,7 @@ export default function ScratchpadCanvas({
   };
 
   return (
-    <div className="relative flex flex-col h-full w-full select-none overflow-hidden bg-surface-container-lowest/95 backdrop-blur-md rounded-2xl border border-outline-variant/30">
+    <div ref={rootRef} className={`relative flex flex-col h-full w-full select-none overflow-hidden ${opacity >= 99 ? 'bg-surface-container-lowest' : 'bg-surface-container-lowest/85 backdrop-blur-md'} rounded-2xl border border-outline-variant/30`}>
       {/* 统一 Toast 顶部提示条 */}
       {toast.show && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 z-60 animate-in fade-in slide-in-from-top-3 duration-200 pointer-events-none">
@@ -3220,11 +3388,11 @@ export default function ScratchpadCanvas({
 
       {/* 统一自定义 Confirm 确认弹窗（约束在草稿工作台内部，居中显示且绝不被遮挡） */}
       {confirmDialog.isOpen && (
-        <div className="absolute inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+        <div role="alertdialog" aria-modal="true" aria-labelledby="scratchpad-confirm-title" onMouseDown={(e) => { if (e.target === e.currentTarget) setConfirmDialog((prev) => ({ ...prev, isOpen: false })); }} className="absolute inset-0 z-50 bg-black/45 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
           <div className="bg-surface-container-lowest rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-outline-variant/40 space-y-3 animate-in zoom-in-95 duration-150">
             <div className="flex items-center gap-2.5 text-error">
               <span className="material-symbols-outlined text-[24px]">warning_amber</span>
-              <h4 className="font-semibold text-on-surface text-[16px]">{confirmDialog.title}</h4>
+              <h4 id="scratchpad-confirm-title" className="font-semibold text-on-surface text-[16px]">{confirmDialog.title}</h4>
             </div>
             <p className="text-[13px] text-on-surface-variant leading-relaxed">
               {confirmDialog.message}
@@ -3258,7 +3426,7 @@ export default function ScratchpadCanvas({
 
       {/* 用户直接编辑草稿板书模态框 */}
       {editingBoardElement && (
-        <div className="absolute inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
+        <div role="dialog" aria-modal="true" aria-labelledby="scratchpad-edit-board-title" onMouseDown={(e) => { if (e.target === e.currentTarget) setEditingBoardElement(null); }} className="absolute inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
           <div className="bg-surface-container-lowest border border-outline-variant/60 shadow-2xl rounded-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90%]">
             {/* 模态框顶部 */}
             <div className="px-4 py-3 bg-surface-container-low border-b border-outline-variant/30 flex items-center justify-between">
@@ -3267,12 +3435,13 @@ export default function ScratchpadCanvas({
                   <span className="material-symbols-outlined text-[17px]">edit_note</span>
                 </div>
                 <div>
-                  <h4 className="text-[13px] font-semibold text-on-surface">直接编辑规范板书演算</h4>
+                  <h4 id="scratchpad-edit-board-title" className="text-[13px] font-semibold text-on-surface">直接编辑规范板书演算</h4>
                   <p className="text-[10px] text-on-surface-variant">修改后画布即时重绘，后续 Agent Loop 将强制先阅读此最新板书（先读后写规则）</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="关闭板书编辑弹窗"
                 onClick={() => setEditingBoardElement(null)}
                 className="p-1 rounded-lg hover:bg-surface-container text-outline hover:text-on-surface transition cursor-pointer"
                 title="关闭"
@@ -3284,7 +3453,7 @@ export default function ScratchpadCanvas({
             {/* 模态框主体 */}
             <div className="p-4 flex flex-col gap-3 flex-1 min-h-0 overflow-y-auto">
               <div className="flex items-center justify-between flex-wrap gap-1">
-                <span className="text-[11px] font-medium text-stone-600">板书内容 (支持 LaTeX 与分步换行)：</span>
+                <span className="text-[11px] font-medium text-on-surface-variant">板书内容 (支持 LaTeX 与分步换行)：</span>
                 <div className="flex items-center gap-1 flex-wrap">
                   {[
                     { label: '分式', code: '\\frac{1}{u}' },
@@ -3329,7 +3498,7 @@ export default function ScratchpadCanvas({
                             if (part.startsWith('$') && part.endsWith('$')) {
                               return <KatexInline key={pIdx} math={part.slice(1, -1)} />;
                             }
-                            return <span key={pIdx} className="font-sans text-stone-700 text-[12px]">{part}</span>;
+                            return <span key={pIdx} className="font-sans text-on-surface text-[12px]">{part}</span>;
                           })}
                         </span>
                       ) : (
@@ -3340,7 +3509,7 @@ export default function ScratchpadCanvas({
                 </div>
               )}
 
-              <div className="text-[11px] text-stone-500 bg-surface-container-low/60 rounded-lg p-2.5 flex items-start gap-2 border border-outline-variant/20">
+              <div className="text-[11px] text-on-surface-variant bg-surface-container-low/60 rounded-lg p-2.5 flex items-start gap-2 border border-outline-variant/20">
                 <span className="material-symbols-outlined text-[15px] text-primary shrink-0 mt-0.5">verified_user</span>
                 <div className="leading-normal">
                   <strong>先读后写规则保障：</strong>您在此处手动修正或补充的内容，将作为当前草稿纸的【唯一真实事实】同步至 Agent。Agent 在执行下一步前必须先阅读此内容，绝不推翻您的手动修改。
@@ -3360,8 +3529,8 @@ export default function ScratchpadCanvas({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditingBoardElement(null)}
-                  className="px-3 py-1.5 rounded-lg border border-outline-variant/60 text-[12px] font-medium text-stone-700 hover:bg-surface-container transition cursor-pointer"
+                onClick={() => setEditingBoardElement(null)}
+                  className="px-3 py-1.5 rounded-lg border border-outline-variant/60 text-[12px] font-medium text-on-surface hover:bg-surface-container transition cursor-pointer"
                 >
                   取消
                 </button>
@@ -3381,7 +3550,7 @@ export default function ScratchpadCanvas({
 
       {/* 顶部主工作台控制工具栏（支持自由拖拽移动整个草稿纸窗口；双击切换最大化） */}
       <div
-        className={`flex items-center justify-between gap-1.5 px-3 py-2 border-b border-surface-container shrink-0 flex-wrap text-[12px] bg-surface-container-low/50 select-none ${
+        className={`flex items-center justify-between gap-1.5 px-3 py-2 border-b border-outline-variant/25 shrink-0 flex-wrap text-[12px] bg-surface-container-low select-none ${
           !isMaximized ? 'cursor-move' : ''
         }`}
         onMouseDown={onWindowDragStart}
@@ -3389,9 +3558,9 @@ export default function ScratchpadCanvas({
         title={!isMaximized ? "按住顶部工具栏可自由拖动草稿纸；双击可最大化/还原" : "双击可还原便签窗口"}
       >
         {/* 左区：画板与考场学术诚信防线标志 */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
           <div
-            className={`flex items-center gap-1.5 text-primary font-bold ${
+            className={`flex items-center gap-1.5 text-primary font-bold whitespace-nowrap shrink-0 ${
               !isMaximized ? 'cursor-grab active:cursor-grabbing' : ''
             }`}
             title={!isMaximized ? "按住拖拽草稿纸移动位置" : ""}
@@ -3423,9 +3592,9 @@ export default function ScratchpadCanvas({
             />
           )}
 
-          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-sans font-medium ${saveError ? 'bg-error/10 text-error border-error/20' : 'bg-primary/10 text-primary border-primary/20'}`} data-no-drag role="status" aria-live="polite">
+          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-sans font-medium whitespace-nowrap shrink-0 ${saveError ? 'bg-error/10 text-error border-error/20' : 'bg-primary/10 text-primary border-primary/20'}`} data-no-drag role="status" aria-live="polite">
             <span className={`w-1.5 h-1.5 rounded-full ${saveError ? 'bg-error' : 'bg-primary'}`}></span>
-            <span>{saveError ? '保存失败，请检查浏览器空间' : '已自动保存到本机'}</span>
+            <span>{saveError ? '保存失败，请检查空间' : <><span className="hidden sm:inline">已自动保存到本机</span><span className="sm:hidden">已保存</span></>}</span>
           </span>
 
           <div className="hidden xl:flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container/30 border border-secondary/20 text-secondary text-[11px] font-medium font-sans" data-no-drag>
@@ -3486,15 +3655,15 @@ export default function ScratchpadCanvas({
               <button
                 key={item.size}
                 type="button"
-                onClick={() => setBrushSize(item.size)}
-                className={`p-1 rounded flex items-center justify-center transition cursor-pointer ${
+                onClick={() => setBrushSize(item.size)} aria-label={`画笔粗细：${item.label}`} aria-pressed={brushSize === item.size}
+                className={`w-6 h-6 rounded flex items-center justify-center transition cursor-pointer ${
                   brushSize === item.size ? 'bg-surface-container-high ring-1 ring-primary' : 'hover:bg-surface-container'
                 }`}
                 title={`粗细: ${item.label}`}
               >
                 <div
                   className={`rounded-full ${item.dot}`}
-                  style={{ backgroundColor: tool === 'eraser' ? '#64748b' : brushColor }}
+                  style={{ backgroundColor: tool === 'eraser' ? '#94a3b8' : effectiveBrushColor }}
                 />
               </button>
             ))}
@@ -3515,10 +3684,10 @@ export default function ScratchpadCanvas({
                   onClick={() => setBrushColor(c.color)}
                   aria-label={`画笔颜色：${c.name}`}
                   aria-pressed={brushColor === c.color}
-                  className={`w-3.5 h-3.5 rounded-full transition cursor-pointer ${
+                  className={`w-5 h-5 rounded-full transition cursor-pointer border-2 border-surface-container-lowest ${
                     brushColor === c.color ? 'ring-2 ring-primary ring-offset-1 scale-110' : 'opacity-75 hover:opacity-100'
                   }`}
-                  style={{ backgroundColor: c.color }}
+                  style={{ backgroundColor: isDarkTheme && c.color === '#0f172a' ? '#e2e8f0' : c.color }}
                   title={c.name}
                 />
               ))}
@@ -3558,9 +3727,10 @@ export default function ScratchpadCanvas({
           )}
 
           {/* 撤销 / 重做 / 导出 / 清空手绘 */}
-          <details className="relative" data-no-drag onDoubleClick={(e) => e.stopPropagation()}>
-            <summary className="list-none px-2 py-1 rounded-lg border border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:text-primary cursor-pointer text-[11px] font-medium">更多</summary>
-            <div className="absolute right-0 top-full z-30 mt-1 flex items-center gap-1 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl">
+          <div ref={moreMenuRef} className="relative" data-no-drag onDoubleClick={(e) => e.stopPropagation()}>
+            <button type="button" onClick={() => setIsMoreMenuOpen((prev) => !prev)} aria-expanded={isMoreMenuOpen} aria-haspopup="menu" className="px-2 py-1 rounded-lg border border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:text-primary cursor-pointer text-[11px] font-medium inline-flex items-center gap-0.5"><span>更多</span><span className="material-symbols-outlined text-[13px]">{isMoreMenuOpen ? 'expand_less' : 'expand_more'}</span></button>
+            {isMoreMenuOpen && (
+            <div role="menu" className="absolute right-0 top-full z-30 mt-1 flex items-center gap-1 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl animate-in fade-in duration-100">
             <button
               type="button"
               onClick={handleUndo}
@@ -3583,7 +3753,7 @@ export default function ScratchpadCanvas({
             </button>
             <button
               type="button"
-              onClick={handleTidyAllElements}
+              onClick={() => { handleTidyAllElements(); setIsMoreMenuOpen(false); }}
               disabled={elements.length === 0}
               className="px-2 py-0.5 rounded text-[11px] font-medium bg-surface-container-lowest hover:bg-surface-container border border-outline-variant/30 text-on-surface-variant hover:text-primary transition flex items-center gap-1 cursor-pointer disabled:opacity-30"
               title="一键将草稿图元智能规整为：左侧画图，右侧写公式，彻底消除重叠"
@@ -3593,7 +3763,7 @@ export default function ScratchpadCanvas({
             </button>
             <button
               type="button"
-              onClick={handleDownload}
+              onClick={() => { handleDownload(); setIsMoreMenuOpen(false); }}
               aria-label="导出草稿纸图片"
               className="p-1 rounded text-on-surface-variant hover:text-primary hover:bg-surface-container transition cursor-pointer"
               title="导出手绘草稿为图片"
@@ -3602,7 +3772,7 @@ export default function ScratchpadCanvas({
             </button>
             <button
               type="button"
-              onClick={handleClearCanvasClick}
+              onClick={() => { setIsMoreMenuOpen(false); handleClearCanvasClick(); }}
               aria-label="清空草稿纸画布"
               className="p-1 rounded text-outline hover:text-error hover:bg-surface-container transition cursor-pointer"
               title="清空当前手绘笔迹"
@@ -3610,7 +3780,8 @@ export default function ScratchpadCanvas({
               <span className="material-symbols-outlined text-[16px]">delete_sweep</span>
             </button>
             </div>
-          </details>
+            )}
+          </div>
         </div>
 
         {/* 右区：侧栏收放、透明度调节、复位、全屏与关闭控制 */}
@@ -3715,7 +3886,7 @@ export default function ScratchpadCanvas({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-1.5 border-b border-outline-variant/20 bg-surface-container-low/40 p-1.5 lg:hidden" data-no-drag>
+      <div className={`grid grid-cols-2 gap-1.5 border-b border-outline-variant/20 bg-surface-container-low p-1.5 shrink-0 ${isCompactContainer ? '' : 'lg:hidden'}`} data-no-drag>
         <button type="button" onClick={() => setMobileWorkspaceTab('canvas')} aria-pressed={mobileWorkspaceTab === 'canvas'} className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold transition ${mobileWorkspaceTab === 'canvas' ? 'bg-primary text-on-primary shadow-xs' : 'text-on-surface-variant hover:bg-surface-container'}`}>
           <span className="material-symbols-outlined text-[16px]">draw</span>手绘草稿
         </button>
@@ -3725,23 +3896,23 @@ export default function ScratchpadCanvas({
       </div>
 
       {/* 主体工作区：桌面并排显示，手机端通过顶部切换手绘与助手 */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row w-full h-full p-2 gap-2 overflow-y-auto lg:overflow-hidden">
+      <div className={`flex-1 min-h-0 flex w-full p-2 gap-2 overflow-hidden ${isCompactContainer ? 'flex-col' : 'flex-col lg:flex-row'}`}>
         {/* 左侧：手绘涂鸦主画板 */}
         <div
           ref={containerRef}
-          className={`relative h-[min(48dvh,440px)] min-h-[220px] max-h-[440px] lg:h-full lg:min-h-0 lg:max-h-none rounded-[3px] border border-[#e8e2d4] overflow-hidden touch-none shadow-sm transition-all duration-200 ${mobileWorkspaceTab === 'canvas' ? '' : 'hidden lg:block'} ${
+          className={`relative ${isCompactContainer ? 'flex-1 min-h-[220px] w-full' : 'h-[min(48dvh,440px)] min-h-[220px] max-h-[440px] lg:h-full lg:min-h-0 lg:max-h-none'} rounded-[3px] border ${isDarkTheme ? 'border-outline-variant/50' : 'border-[#e8e2d4]'} overflow-hidden touch-none shadow-sm transition-all duration-200 ${mobileWorkspaceTab === 'canvas' ? '' : (isCompactContainer ? 'hidden' : 'hidden lg:block')} ${
             tool === 'select' ? 'cursor-grab' : 'cursor-crosshair'
           } ${
-            isAssistantCollapsed ? 'w-full' : 'flex-1 min-w-0 lg:min-w-[320px]'
+            isAssistantCollapsed || isFocusMode || isCompactContainer ? 'w-full' : 'flex-1 min-w-0 lg:min-w-[300px]'
           }`}
           style={{
-            backgroundColor: `rgba(255, 254, 248, ${paperOpacity})`,
+            backgroundColor: isDarkTheme ? `rgba(20, 27, 46, ${paperOpacity})` : `rgba(255, 254, 248, ${paperOpacity})`,
             backgroundImage:
               paperPattern === 'grid'
-                ? `linear-gradient(to right, rgba(125, 145, 166, ${0.11 * paperOpacity}) 1px, transparent 1px), linear-gradient(to bottom, rgba(125, 145, 166, ${0.11 * paperOpacity}) 1px, transparent 1px), radial-gradient(ellipse at 18% 12%, rgba(190, 166, 119, 0.045), transparent 70%)`
+                ? `linear-gradient(to right, ${isDarkTheme ? `rgba(148, 163, 184, ${0.14 * paperOpacity})` : `rgba(125, 145, 166, ${0.11 * paperOpacity})`} 1px, transparent 1px), linear-gradient(to bottom, ${isDarkTheme ? `rgba(148, 163, 184, ${0.14 * paperOpacity})` : `rgba(125, 145, 166, ${0.11 * paperOpacity})`} 1px, transparent 1px), radial-gradient(ellipse at 18% 12%, ${isDarkTheme ? 'rgba(99, 102, 241, 0.06)' : 'rgba(190, 166, 119, 0.045)'}, transparent 70%)`
                 : paperPattern === 'lined'
-                ? `linear-gradient(to bottom, transparent 27px, rgba(125, 145, 166, ${0.17 * paperOpacity}) 28px), linear-gradient(to right, transparent 47px, rgba(196, 112, 102, ${0.16 * paperOpacity}) 48px, transparent 49px), radial-gradient(ellipse at 18% 12%, rgba(190, 166, 119, 0.045), transparent 70%)`
-                : 'radial-gradient(ellipse at 18% 12%, rgba(190, 166, 119, 0.045), transparent 70%)',
+                ? `linear-gradient(to bottom, transparent 27px, ${isDarkTheme ? `rgba(148, 163, 184, ${0.18 * paperOpacity})` : `rgba(125, 145, 166, ${0.17 * paperOpacity})`} 28px), linear-gradient(to right, transparent 47px, ${isDarkTheme ? `rgba(248, 113, 113, ${0.18 * paperOpacity})` : `rgba(196, 112, 102, ${0.16 * paperOpacity})`} 48px, transparent 49px), radial-gradient(ellipse at 18% 12%, ${isDarkTheme ? 'rgba(99, 102, 241, 0.06)' : 'rgba(190, 166, 119, 0.045)'}, transparent 70%)`
+                : `radial-gradient(ellipse at 18% 12%, ${isDarkTheme ? 'rgba(99, 102, 241, 0.06)' : 'rgba(190, 166, 119, 0.045)'}, transparent 70%)`,
             backgroundSize: paperPattern === 'grid' ? '28px 28px, 28px 28px, 100% 100%' : paperPattern === 'lined' ? '100% 28px, 100% 100%, 100% 100%' : '100% 100%'
           }}
         >
@@ -3781,7 +3952,7 @@ export default function ScratchpadCanvas({
           )}
 
           {elements.length > 0 && (
-            <div className="absolute bottom-2.5 right-3 pointer-events-none text-[10px] text-stone-600/75 flex items-center gap-1.5">
+            <div className="absolute bottom-2.5 right-3 pointer-events-none text-[10px] text-on-surface-variant/80 flex items-center gap-1.5">
               <span className="material-symbols-outlined text-[14px] text-primary">drag_pan</span>
               <span>按住图元顶部手柄或使用【拖动】工具，可任意挪动画入内容</span>
             </div>
@@ -3790,7 +3961,7 @@ export default function ScratchpadCanvas({
 
         {/* 右侧：一体化公式板书与 Agent Loop 帮画/帮写协作区 */}
         {!isAssistantCollapsed && !isFocusMode && (
-          <div className={`w-full lg:w-[420px] xl:w-[460px] h-[min(54dvh,480px)] min-h-[260px] lg:h-full flex flex-col gap-2 shrink-0 min-h-0 animate-in fade-in duration-150 ${mobileWorkspaceTab === 'assistant' ? '' : 'hidden lg:flex'}`}>
+          <div className={`${isCompactContainer ? 'w-full flex-1 min-h-0' : 'w-full lg:w-[370px] xl:w-[410px] shrink-0 flex-1 min-h-0 lg:h-full'} flex flex-col gap-2 min-h-0 rounded-xl ${opacity >= 99 ? 'bg-surface-container-lowest' : ''} animate-in fade-in duration-150 ${mobileWorkspaceTab === 'assistant' ? '' : (isCompactContainer ? 'hidden' : 'hidden lg:flex')}`}>
             {/* 模块 1：Agent Loop 口述帮画 & 帮写工作区 */}
             <div className="flex flex-col gap-2 flex-1 min-h-0 overflow-hidden px-1">
               <div className="flex items-center justify-between gap-3 pb-2 border-b border-outline-variant/15">
@@ -3842,6 +4013,7 @@ export default function ScratchpadCanvas({
                   {/* 药丸 A：数学推导语言坞 (因为所以/设令/推出/QED) */}
                   <button
                     type="button"
+                    aria-expanded={activeAuxDrawer === 'derivation'}
                     onClick={() => setActiveAuxDrawer((prev) => (prev === 'derivation' ? null : 'derivation'))}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-all duration-200 cursor-pointer border ${
                       activeAuxDrawer === 'derivation'
@@ -3860,6 +4032,7 @@ export default function ScratchpadCanvas({
                   {/* 药丸 B：题干公式快捷参考 */}
                   <button
                     type="button"
+                    aria-expanded={activeAuxDrawer === 'formulas'}
                     onClick={() => setActiveAuxDrawer((prev) => (prev === 'formulas' ? null : 'formulas'))}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-all duration-200 cursor-pointer border ${
                       activeAuxDrawer === 'formulas'
@@ -3895,7 +4068,7 @@ export default function ScratchpadCanvas({
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ type: 'spring', bounce: 0.12, duration: 0.28 }}
-                    className="overflow-hidden border-b border-outline-variant/20 bg-surface-container-lowest/70 rounded-xl p-1 shadow-2xs"
+                    className={`shrink-0 border-b border-outline-variant/20 bg-surface-container-lowest rounded-xl p-1 shadow-2xs ${isCompactContainer ? 'max-h-[124px] overflow-y-auto' : 'overflow-hidden'}`}
                   >
                     <div className="flex items-center justify-between pb-1 px-1 text-[10px] text-outline border-b border-outline-variant/15 mb-1">
                       <span className="font-semibold text-on-surface flex items-center gap-1">
@@ -3904,6 +4077,7 @@ export default function ScratchpadCanvas({
                       </span>
                       <button
                         type="button"
+                        aria-label="收起推导工具坞"
                         onClick={() => setActiveAuxDrawer(null)}
                         className="text-outline hover:text-on-surface transition p-0.5 rounded cursor-pointer"
                         title="收起推导工具坞"
@@ -3926,7 +4100,7 @@ export default function ScratchpadCanvas({
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ type: 'spring', bounce: 0.12, duration: 0.28 }}
-                    className="overflow-hidden border-b border-outline-variant/20 bg-surface-container-lowest/70 rounded-xl p-2 shadow-2xs space-y-1.5"
+                    className={`shrink-0 border-b border-outline-variant/20 bg-surface-container-lowest rounded-xl p-2 shadow-2xs space-y-1.5 ${isCompactContainer ? 'max-h-[124px] overflow-y-auto' : 'overflow-hidden'}`}
                   >
                     <div className="flex items-center justify-between gap-1 flex-wrap pb-1 border-b border-outline-variant/15">
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-on-surface">
@@ -3976,7 +4150,8 @@ export default function ScratchpadCanvas({
 
                         <button
                           type="button"
-                          onClick={() => setActiveAuxDrawer(null)}
+                          aria-label="收起题目公式参考"
+                        onClick={() => setActiveAuxDrawer(null)}
                           className="text-outline hover:text-on-surface transition p-0.5 rounded cursor-pointer ml-1"
                           title="收起公式参考"
                         >
@@ -4058,9 +4233,9 @@ export default function ScratchpadCanvas({
               </AnimatePresence>
 
               {/* 中部对话流视口：开阔明朗，拥有主要纵向空间 */}
-              <div ref={agentChatScrollRef} role="log" aria-live="polite" aria-label="草稿纸助手对话" className="flex-1 min-h-[90px] overflow-y-auto px-1 py-1.5 space-y-2.5 select-text">
+              <div ref={agentChatScrollRef} role="log" aria-live="polite" aria-label="草稿纸助手对话" className={`flex-1 ${isCompactContainer ? 'min-h-0' : 'min-h-[64px]'} overflow-y-auto px-1 py-1.5 space-y-2.5 select-text`}>
                 {agentChatMessages.length === 0 ? (
-                  <div className="h-full min-h-[140px] flex flex-col items-center justify-center gap-2 text-center px-3 py-4">
+                  <div className="h-full min-h-[96px] flex flex-col items-center justify-center gap-1.5 text-center px-3 py-2">
                     <div className="w-10 h-10 rounded-2xl bg-primary/10 text-primary flex items-center justify-center shadow-2xs">
                       <span className="material-symbols-outlined text-[22px]">draw</span>
                     </div>
@@ -4072,18 +4247,18 @@ export default function ScratchpadCanvas({
                     </div>
                     <div className="flex flex-wrap justify-center gap-1.5 mt-1.5">
                       {[
-                        { label: '📐 画坐标系', prompt: '帮我画一个标准的直角坐标系' },
-                        { label: '📈 画抛物线', prompt: '画一个直角坐标系并绘制二次函数 y=x^2 抛物线' },
-                        { label: '📝 誊写公式', prompt: '帮我把公式规范写到草稿纸上：' }
+                        { label: '画坐标系', icon: 'straighten', prompt: '帮我画一个标准的直角坐标系' },
+                        { label: '画抛物线', icon: 'show_chart', prompt: '画一个直角坐标系并绘制二次函数 y=x^2 抛物线' },
+                        { label: '誊写公式', icon: 'edit_note', prompt: '帮我把公式规范写到草稿纸上：' }
                       ].map((suggestion) => (
                         <button
                           key={suggestion.label}
                           type="button"
                           onClick={() => setSpokenInput(suggestion.prompt)}
                           disabled={isAgentRunning}
-                          className="rounded-full border border-primary/20 bg-surface-container-lowest/90 px-2.5 py-1 text-[10px] text-primary hover:bg-primary/10 transition-all duration-150 disabled:opacity-40 shadow-2xs cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-full border border-primary/20 bg-surface-container-lowest/90 px-2.5 py-1 text-[10px] text-primary hover:bg-primary/10 transition-all duration-150 disabled:opacity-40 shadow-2xs cursor-pointer"
                         >
-                          {suggestion.label}
+                          <span className="material-symbols-outlined text-[12px]">{suggestion.icon}</span><span>{suggestion.label}</span>
                         </button>
                       ))}
                     </div>
@@ -4110,7 +4285,7 @@ export default function ScratchpadCanvas({
                             <div className="flex items-center justify-between text-[10px] font-semibold text-on-surface-variant mb-1 pb-1 border-b border-outline-variant/15">
                               <div className="flex items-center gap-1">
                                 <span className="material-symbols-outlined text-[13px] text-primary">draw</span>
-                                <span>{message.status === 'blocked' ? '🛡️ 防作弊拦截' : message.status === 'error' ? '执行未完成' : '考场草稿助手'}</span>
+                                <span>{message.status === 'blocked' ? '防作弊拦截' : message.status === 'error' ? '执行未完成' : '考场草稿助手'}</span>
                               </div>
                               {message.metrics && (() => {
                                 const toolsCount = message.toolCalls?.length ?? message.metrics.toolCallsCount ?? 0;
@@ -4131,6 +4306,7 @@ export default function ScratchpadCanvas({
                             <div className="mb-2 rounded-xl border border-outline-variant/25 bg-surface-container-low/40 overflow-hidden text-[10px]">
                               <button
                                 type="button"
+                                aria-expanded={isThoughtExpanded}
                                 onClick={() => toggleThoughtExpanded(message.id)}
                                 className="w-full flex items-center justify-between px-2.5 py-1.5 hover:bg-surface-container-high/40 transition cursor-pointer text-on-surface-variant font-medium select-none"
                                 title="点击折叠或展开深度思考与工具调用过程"
@@ -4251,13 +4427,13 @@ export default function ScratchpadCanvas({
                                       type="button"
                                       onClick={() => {
                                         onFillAnswer(cleanAns);
-                                        showToast(`✅ 已填入试卷答题区：${labelText}`, 'success');
+                                        showToast(`已填入试卷答题区：${labelText}`, 'success');
                                       }}
                                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-semibold border border-primary/25 cursor-pointer transition-all shadow-2xs hover:scale-[1.02] active:scale-[0.98]"
                                       title="一键将该答案/结论填入试卷答题卡"
                                     >
                                       <span className="material-symbols-outlined text-[14px]">edit_square</span>
-                                      <span>✍️ 一键填入试卷答题区 ({labelText})</span>
+                                      <span>一键填入试卷答题区 ({labelText})</span>
                                     </button>
                                   </div>
                                 );
@@ -4272,7 +4448,7 @@ export default function ScratchpadCanvas({
               </div>
 
               {/* 模块 3：一体化 AI Command Deck 底座 (输入框 + 内嵌状态栏 + 操作栏浑然一体) */}
-              <div className="relative rounded-2xl border border-outline-variant/35 bg-surface-container-lowest/90 backdrop-blur-xs p-2 shadow-xs focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary/50 transition-all duration-200 flex flex-col gap-1.5">
+              <div className="relative shrink-0 rounded-2xl border border-outline-variant/35 bg-surface-container-lowest p-2 shadow-xs focus-within:ring-2 focus-within:ring-primary/20 focus-within:border-primary/50 transition-all duration-200 flex flex-col gap-1.5">
                 {/* 顶层：极简舒适的输入文本框 */}
                 <div className="relative">
                   <label htmlFor="scratchpad-ai-prompt" className="sr-only">草稿纸 AI 帮画或帮写指令</label>
@@ -4298,6 +4474,7 @@ export default function ScratchpadCanvas({
                   {spokenInput && !isAgentRunning && (
                     <button
                       type="button"
+                      aria-label="清空当前输入框"
                       onClick={() => setSpokenInput('')}
                       className="absolute top-0 right-0 p-0.5 rounded-full hover:bg-surface-container text-outline hover:text-on-surface transition cursor-pointer"
                       title="清空当前输入框"
@@ -4308,7 +4485,7 @@ export default function ScratchpadCanvas({
                 </div>
 
                 {/* 中层：内嵌式 Status Bar 监控指示带 */}
-                <div className="relative overflow-hidden flex items-center justify-between px-2.5 py-1 rounded-lg bg-surface-container-low/75 border border-outline-variant/20 text-[9.5px] text-on-surface-variant font-mono select-none gap-2">
+                <div className="relative overflow-hidden flex flex-wrap items-center justify-between px-2.5 py-1 rounded-lg bg-surface-container-low/80 border border-outline-variant/20 text-[9.5px] text-on-surface-variant font-mono select-none gap-x-2.5 gap-y-1">
                   {/* 当大模型说话或思考中时的顶部流光动效进度条 */}
                   {agentMetrics.isLive && (
                     <div className="absolute top-0 left-0 right-0 h-[2px] overflow-hidden bg-primary/20">
@@ -4317,29 +4494,33 @@ export default function ScratchpadCanvas({
                   )}
 
                   {/* 状态、真实对话轮次与本轮工具调用次数 */}
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className={`inline-block w-1.5 h-1.5 rounded-full ${
+                  <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+                    <span className={`inline-block w-1.5 h-1.5 rounded-full shrink-0 ${
                       agentMetrics.isLive
                         ? 'bg-emerald-500 animate-pulse'
                         : 'bg-outline/40'
                     }`} />
-                    <span className="font-semibold text-on-surface text-[9px]">
+                    <span className="font-semibold text-on-surface text-[9.5px] whitespace-nowrap">
                       {agentMetrics.isLive
-                        ? (agentLoopStage ? agentLoopStage.split(' · ')[0] : '思考回复中')
+                        ? (agentLoopStage ? agentLoopStage.split(' · ')[0] : '思考中')
                         : '就绪'}
                     </span>
                     <span className="text-outline-variant/60">·</span>
-                    <span className="text-outline">第</span>
-                    <span className="font-semibold text-primary">{currentTurnNumber}</span>
-                    <span className="text-outline">轮</span>
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <span className="text-outline">第</span>
+                      <span className="font-semibold text-primary">{currentTurnNumber}</span>
+                      <span className="text-outline">轮</span>
+                    </span>
                     <span className="text-outline-variant/60">·</span>
-                    <span className="text-outline">调用:</span>
-                    <span className="font-medium text-on-surface">{agentMetrics.toolCallsCount || 0}</span>
-                    <span className="text-outline">次</span>
+                    <span className="inline-flex items-center gap-0.5 whitespace-nowrap">
+                      <span className="text-outline">调用:</span>
+                      <span className="font-medium text-on-surface">{agentMetrics.toolCallsCount || 0}</span>
+                      <span className="text-outline">次</span>
+                    </span>
                   </div>
 
                   {/* Token 消耗、速度与上下文真实进度条 */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 whitespace-nowrap shrink-0">
                     <div className="flex items-center gap-0.5" title={`Token 消耗: 本轮总计 ${agentMetrics.totalTokens || (agentMetrics.inputTokens + agentMetrics.outputTokens)} (输入: ${agentMetrics.inputTokens} / 输出: ${agentMetrics.outputTokens})`}>
                       <span className="text-outline">消耗:</span>
                       <span className="font-medium text-on-surface">
@@ -4378,9 +4559,9 @@ export default function ScratchpadCanvas({
                 </div>
 
                 {/* 底层：辅助提示与操作主按钮 */}
-                <div className="flex items-center justify-between pt-0.5">
-                  <span className="text-[10px] text-outline truncate max-w-[200px]" title={isAgentRunning ? agentLoopStage : '支持协助推导、几何画图与一键回填答题区'}>
-                    {isAgentRunning ? (agentLoopStage || 'Agent Loop 思考并操作中…') : '🛡️ 考场草稿助手：协助代换、画图与演算整理，严禁索取外部公式与解法'}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-[10px] text-outline truncate flex-1 min-w-0" title={isAgentRunning ? agentLoopStage : '支持协助推导、几何画图与一键回填答题区'}>
+                    {isAgentRunning ? (agentLoopStage || 'Agent Loop 思考并操作中…') : '考场草稿助手：协助代换、画图与演算整理，严禁索取外部公式与解法'}
                   </span>
 
                   {isAgentRunning ? (

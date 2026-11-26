@@ -11,6 +11,9 @@ import VocabularyFlashcardsView from './views/VocabularyFlashcardsView';
 import SettingsView from './views/SettingsView';
 import AuthView from './views/AuthView';
 import UserProfileModal from './components/UserProfileModal';
+import GlobalToastHost from './components/GlobalToastHost';
+import ErrorBoundary from './components/ErrorBoundary';
+import { showAppToast } from './utils/toast';
 import {
   getToken,
   clearToken,
@@ -475,8 +478,9 @@ export default function App() {
         setPapers(clean);
         localStorage.setItem('examcraft_papers', JSON.stringify(clean));
       }
+      showAppToast({ type: 'success', title: '云端同步完成', message: '本地离线试卷与作答数据已合并到账号。' });
     } catch (err) {
-      alert(`数据迁移失败: ${err.message || '请重试'}`);
+      showAppToast({ type: 'error', title: '数据迁移失败', message: err.message || '请稍后重试' });
     } finally {
       setIsMigrating(false);
     }
@@ -645,9 +649,20 @@ export default function App() {
 
   const isFullScreenMode = currentPath === 'exam-room' || currentPath === 'exam-result' || currentPath === 'login';
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [currentPath]);
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="min-h-screen bg-background text-on-surface flex flex-col font-sans selection:bg-primary-fixed selection:text-primary">
+      <GlobalToastHost />
+      <div className="min-h-dvh bg-background text-on-surface flex flex-col font-sans selection:bg-primary-fixed selection:text-primary">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[130] focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-on-primary focus:shadow-lg"
+      >
+        跳到主内容
+      </a>
       {/* Top Header - hidden during full focus exam room, result review, or login page */}
       {!isFullScreenMode && (
         <Header
@@ -705,7 +720,8 @@ export default function App() {
       )}
 
       {/* Main Container */}
-      <main className={`flex-1 flex flex-col ${!isFullScreenMode ? (migrationNotice ? 'pb-16 md:pb-0' : 'pt-14 pb-16 md:pb-0') : ''}`}>
+      <main id="main-content" tabIndex={-1} className={`flex-1 flex flex-col focus:outline-none ${!isFullScreenMode ? (migrationNotice ? 'pb-16 md:pb-0' : 'pt-14 pb-16 md:pb-0') : ''}`}>
+        <ErrorBoundary key={currentPath} onResetHome={() => setCurrentPath('dashboard')}>
         {currentPath === 'login' && (
           <AuthView
             onSuccess={handleAuthSuccess}
@@ -783,6 +799,7 @@ export default function App() {
             onOpenVocabulary={() => setCurrentPath('vocabulary')}
           />
         )}
+        </ErrorBoundary>
       </main>
 
       {!isFullScreenMode && (

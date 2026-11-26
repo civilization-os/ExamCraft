@@ -1,19 +1,19 @@
 const QUESTION_TYPE_STYLES = [
-  { match: /多项选择|多选/, color: 'bg-violet-100 text-violet-800 border-violet-200' },
-  { match: /单项选择|单选|选择题/, color: 'bg-blue-100 text-blue-800 border-blue-200' },
-  { match: /完形|cloze/i, color: 'bg-amber-100 text-amber-800 border-amber-200' },
-  { match: /阅读|reading/i, color: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
-  { match: /新题型|信息匹配|排序题/, color: 'bg-teal-100 text-teal-800 border-teal-200' },
-  { match: /填空/, color: 'bg-cyan-100 text-cyan-800 border-cyan-200' },
-  { match: /翻译|英译汉|汉译英|translation/i, color: 'bg-orange-100 text-orange-800 border-orange-200' },
-  { match: /写作|作文|writing/i, color: 'bg-rose-100 text-rose-800 border-rose-200' },
-  { match: /分析题|论述题|材料题/, color: 'bg-pink-100 text-pink-800 border-pink-200' },
-  { match: /综合应用|应用题|解答|计算|证明|主观/, color: 'bg-indigo-100 text-indigo-800 border-indigo-200' }
+  { match: /多项选择|多选/, color: 'bg-violet-100 text-violet-800 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30' },
+  { match: /单项选择|单选|选择题/, color: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30' },
+  { match: /完形|cloze/i, color: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30' },
+  { match: /阅读|reading/i, color: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30' },
+  { match: /新题型|信息匹配|排序题/, color: 'bg-teal-100 text-teal-800 border-teal-200 dark:bg-teal-500/15 dark:text-teal-300 dark:border-teal-500/30' },
+  { match: /填空/, color: 'bg-cyan-100 text-cyan-800 border-cyan-200 dark:bg-cyan-500/15 dark:text-cyan-300 dark:border-cyan-500/30' },
+  { match: /翻译|英译汉|汉译英|translation/i, color: 'bg-orange-100 text-orange-800 border-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:border-orange-500/30' },
+  { match: /写作|作文|writing/i, color: 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:border-rose-500/30' },
+  { match: /分析题|论述题|材料题/, color: 'bg-pink-100 text-pink-800 border-pink-200 dark:bg-pink-500/15 dark:text-pink-300 dark:border-pink-500/30' },
+  { match: /综合应用|应用题|解答|计算|证明|主观/, color: 'bg-indigo-100 text-indigo-800 border-indigo-200 dark:bg-indigo-500/15 dark:text-indigo-300 dark:border-indigo-500/30' }
 ];
 
 export function getQuestionTypeClass(type) {
   const style = QUESTION_TYPE_STYLES.find(({ match }) => match.test(String(type || '')));
-  return style?.color || 'bg-slate-100 text-slate-700 border-slate-200';
+  return style?.color || 'bg-surface-container text-on-surface-variant border-outline-variant/40';
 }
 
 export function stripAnswerMaterial(prompt = '') {
@@ -334,7 +334,12 @@ export function deduplicateQuestions(questions = [], examTitle = '') {
       } else if (secondary.analysis && base.analysis && !base.analysis.includes(secondary.analysis.slice(0, 30))) {
         base.analysis = `${base.analysis}\n\n${secondary.analysis}`;
       }
-      if ((!base.passage || isPseudoPassage(base.passage)) && secondary.passage && !isPseudoPassage(secondary.passage)) {
+      if (
+        (!base.passage || isPseudoPassage(base.passage)) &&
+        secondary.passage &&
+        !isPseudoPassage(secondary.passage) &&
+        (!base.section || !secondary.section || base.section === secondary.section)
+      ) {
         base.passage = secondary.passage;
         base.passageTitle = secondary.passageTitle;
       }

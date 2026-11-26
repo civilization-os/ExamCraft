@@ -10,11 +10,26 @@ import katex from 'katex';
  * - Callouts (::: info ... :::)
  * - Bold (**text**), inline code (`code`), links, clean typography
  */
-export default function MathMarkdown({ content, className = '', highlightWords = [] }) {
+export default function MathMarkdown({ content, className = '', highlightWords = [], autoMath = false }) {
   if (!content) return null;
 
   const renderContent = (rawText) => {
     let str = String(rawText);
+
+    if (autoMath && !/\$|\\\[|\\\(/.test(str)) {
+      const trimmed = str.trim();
+      const hasTexCommand = /\\(?:frac|dfrac|tfrac|sqrt|sin|cos|tan|cot|sec|csc|arcsin|arccos|arctan|ln|log|exp|pi|theta|alpha|beta|gamma|lambda|mu|sigma|omega|Delta|Sigma|int|iint|oint|sum|prod|lim|infty|partial|nabla|cdot|times|div|pm|mp|le|leq|ge|geq|ne|neq|approx|equiv|in|notin|subset|cup|cap|vec|hat|bar|overline|underline|mathrm|mathbf|text|left|right)\b/.test(trimmed);
+      if (hasTexCommand) {
+        if (!/[\u4e00-\u9fa5]/.test(trimmed)) {
+          str = `$${trimmed}$`;
+        } else {
+          str = str.replace(/([^\u4e00-\u9fa5，。；：、（）！？\n]*\\[A-Za-z]+[^\u4e00-\u9fa5，。；：、（）！？\n]*)/g, (seg) => {
+            const inner = seg.trim();
+            return inner ? ` $${inner}$ ` : seg;
+          });
+        }
+      }
+    }
 
     const mathBlocks = [];
     const mathInlines = [];
@@ -70,14 +85,18 @@ export default function MathMarkdown({ content, className = '', highlightWords =
     // 6. Inline code: `code`
     str = str.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-xs text-primary font-medium">$1</code>');
 
-    // 7. Links: [text](url)
-    str = str.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer" class="text-primary hover:underline font-medium">$1</a>');
+    // 7. Links: [text](url) — block unsafe javascript: / data: protocols
+    str = str.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, text, url) => {
+      const safeUrl = String(url || '').trim();
+      if (/^(javascript|vbscript|data):/i.test(safeUrl)) return text;
+      return `<a href="${safeUrl.replace(/"/g, '&quot;')}" target="_blank" rel="noreferrer" class="text-primary hover:underline font-medium">${text}</a>`;
+    });
 
     // 8. Line breaks & paragraph spacing
     str = str.replace(/\n\n/g, '<div class="h-2"></div>');
     str = str.replace(/\n/g, '<br/>');
 
-    // 8.1 Highlight vocabulary words if provided (e.g. marked words in English exams)
+    // 8.1 Highlight vocabulary words if provided (only on text nodes outside HTML tags and math placeholders)
     if (Array.isArray(highlightWords) && highlightWords.length > 0) {
       const validWords = highlightWords
         .map((w) => (typeof w === 'string' ? w : w?.word))
@@ -85,11 +104,14 @@ export default function MathMarkdown({ content, className = '', highlightWords =
         .map((w) => w.trim().toLowerCase());
 
       if (validWords.length > 0) {
-        // Sort descending by length so longer phrases match first
         const sortedWords = [...new Set(validWords)].sort((a, b) => b.length - a.length);
         const escaped = sortedWords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-        const vocabRegex = new RegExp(`\\b(${escaped.join('|')})\\b`, 'gi');
-        str = str.replace(vocabRegex, '<mark class="exam-vocab-highlight" data-vocab="$1">$1</mark>');
+        const vocabPattern = `\\b(?:${escaped.join('|')})\\b`;
+        const safeRegex = new RegExp(`(<[^>]+>|@@@(?:DISPLAY|INLINE)_MATH_\\d+@@@)|(${vocabPattern})`, 'gi');
+        str = str.replace(safeRegex, (full, protectedSeg, wordSeg) => {
+          if (protectedSeg) return protectedSeg;
+          return `<mark class="exam-vocab-highlight" data-vocab="${wordSeg}">${wordSeg}</mark>`;
+        });
       }
     }
 

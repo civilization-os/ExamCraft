@@ -23,6 +23,16 @@ const prefersSplitExamLayout = () => {
   catch { return true; }
 };
 
+function formatOptionMath(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return '';
+  if (/[\$]|\\\(|\\\[|\\begin\{/.test(text)) return text;
+  if (/\\(?:frac|dfrac|tfrac|sqrt|int|iint|lim|sum|prod|pi|alpha|beta|gamma|theta|lambda|infty|le|leq|ge|geq|neq|ne|cdot|times|to|implies|iff|vec|hat|bar|sin|cos|tan|ln|log|exp)\b/.test(text)) {
+    return `$${text}$`;
+  }
+  return text;
+}
+
 export default function ExamRoomView({
   activePaper,
   questions,
@@ -331,6 +341,7 @@ export default function ExamRoomView({
   // 考时提醒配置与触发状态
   const [reminderSettings, setReminderSettings] = useState(getExamTimerSettings);
   const [showTimerMenu, setShowTimerMenu] = useState(false);
+  const timerMenuRef = useRef(null);
   const [disableReminderForThisExam, setDisableReminderForThisExam] = useState(false);
   const [snoozeSecondsRemaining, setSnoozeSecondsRemaining] = useState(null);
   const [reminderModalState, setReminderModalState] = useState({
@@ -341,6 +352,24 @@ export default function ExamRoomView({
   });
   const triggeredReminderKeysRef = useRef(new Set());
   const prevSecondsLeftRef = useRef(initialDurationSeconds);
+
+  useEffect(() => {
+    if (!showTimerMenu) return undefined;
+    const handlePointerDown = (event) => {
+      if (!timerMenuRef.current?.contains(event.target)) {
+        setShowTimerMenu(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowTimerMenu(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showTimerMenu]);
 
   useEffect(() => {
     const handleSettingsUpdated = () => {
@@ -1109,7 +1138,8 @@ export default function ExamRoomView({
     let nextAnswer = '';
     if (isMultiChoice) {
       if (currentAnswer.includes(cleanKey)) {
-        nextAnswer = currentAnswer.replace(new RegExp(cleanKey, 'g'), '').split('').sort().join('');
+        const escapedKey = cleanKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        nextAnswer = currentAnswer.replace(new RegExp(escapedKey, 'g'), '').split('').sort().join('');
       } else {
         nextAnswer = [...currentAnswer, cleanKey].sort().join('');
       }
@@ -1944,26 +1974,27 @@ export default function ExamRoomView({
   }
 
   return (
-    <div className="w-full flex-1 flex flex-col bg-background min-h-screen">
+    <div className="w-full flex-1 flex flex-col bg-background min-h-dvh">
       {/* Top Floating Minimalist Exam Status Strip */}
-      <header className="sticky top-0 z-40 w-full bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant/30 px-3 sm:px-margin-desktop py-2 sm:py-space-sm flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 shadow-sm">
+      <header className="sticky top-0 z-40 w-full bg-surface-container-lowest/95 backdrop-blur-md border-b border-outline-variant/30 px-3 sm:px-margin-desktop py-2 sm:py-space-sm flex items-center justify-between gap-2 shadow-sm">
         {/* Left: Exam Title & Secure Integrity Status */}
-        <div className="flex flex-1 items-center space-x-1 sm:space-x-space-md min-w-0">
+        <div className="flex flex-1 items-center gap-1.5 sm:gap-2.5 min-w-0">
           <button
             type="button"
+            aria-label="退出考场返回试卷库"
             onClick={handleExitExam}
-            className="flex items-center text-outline hover:text-on-surface p-1 rounded-lg hover:bg-surface-container transition-colors cursor-pointer mr-1"
+            className="flex shrink-0 items-center text-outline hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
             title="退出时自动封卷并冻结倒计时"
           >
-            <span className="material-symbols-outlined text-[20px]">arrow_back</span>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_back</span>
           </button>
-          <div className="flex items-center space-x-space-xs text-primary font-headline-sm text-headline-sm">
-            <span className="material-symbols-outlined text-primary text-[20px] material-symbols-fill">terminal</span>
-            <span className="tracking-tight text-on-surface font-headline-sm truncate max-w-xs md:max-w-md font-semibold">
+          <div className="flex items-center gap-1.5 text-primary font-headline-sm text-headline-sm min-w-0">
+            <span className="material-symbols-outlined text-primary text-[20px] material-symbols-fill shrink-0" aria-hidden="true">terminal</span>
+            <span className="tracking-tight text-on-surface font-headline-sm truncate font-semibold">
               {activePaper?.title || '当前试卷'}
             </span>
           </div>
-          <span className="hidden sm:inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-secondary-container/30 text-secondary font-label-mono text-label-mono border border-secondary-container">
+          <span className="hidden 2xl:inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-secondary-container/30 text-secondary font-label-mono text-label-mono border border-secondary-container whitespace-nowrap shrink-0">
             <span className="inline-block w-1.5 h-1.5 rounded-full bg-secondary animate-pulse"></span>
             <span>防作弊闭卷监考模式</span>
           </span>
@@ -1991,10 +2022,10 @@ export default function ExamRoomView({
         </div>
 
         {/* Right: Telemetry & Actions */}
-        <div className="ml-auto flex items-center space-x-1 sm:space-x-space-md">
+        <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
           {/* Live model usage remains visible while the global workspace header is hidden. */}
           <div
-            className="hidden lg:flex shrink-0 items-center gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low px-2 py-1 font-label-mono text-[10px] text-on-surface-variant"
+            className="hidden 2xl:flex shrink-0 items-center gap-1 rounded-lg border border-outline-variant/30 bg-surface-container-low px-2 py-1 font-label-mono text-[10px] text-on-surface-variant whitespace-nowrap"
             title={`本机今日用量：${examTodayTokens.toLocaleString()} tokens；费用估算 ${examTodayCostKnown ? `¥${examTodayCost.toFixed(4)}` : '暂无单价'}${examWalletBalance ? `；钱包 ${examWalletBalance.currency === 'CNY' ? '¥' : '$'}${examWalletBalance.totalBalance.toFixed(2)}` : ''}`}
             aria-label={`AI 今日 ${examTodayTokens.toLocaleString()} tokens，费用估算 ${examTodayCostKnown ? `¥${examTodayCost.toFixed(4)}` : '暂无单价'}`}
           >
@@ -2015,7 +2046,7 @@ export default function ExamRoomView({
           </div>
 
           {/* Status Pill: 考试中 vs 已封卷 */}
-          <span className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-semibold border ${
+          <span className={`hidden 2xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-sans font-semibold border whitespace-nowrap shrink-0 ${
             isSealed
               ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30'
               : 'bg-primary/10 text-primary border-primary/20'
@@ -2025,8 +2056,8 @@ export default function ExamRoomView({
           </span>
 
           {/* Countdown Timer with 动态颜色渐变 (绿 -> 黄 -> 红) and 封卷 / 启封 Toggle */}
-          <div className="relative">
-            <div className={`relative flex items-center space-x-1.5 px-2.5 sm:px-3 py-1 rounded-lg border transition-all ${
+          <div ref={timerMenuRef} className="relative">
+            <div className={`relative flex items-center gap-1 sm:space-x-1.5 px-1.5 sm:px-3 py-1 rounded-lg border transition-all ${
               isSealed
                 ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
                 : timerStage.badgeClass
@@ -2041,23 +2072,25 @@ export default function ExamRoomView({
                 </div>
               )}
 
-              <span className={`material-symbols-outlined text-[18px] ${!isSealed ? timerStage.iconClass : ''}`}>
+              <span className={`hidden sm:inline material-symbols-outlined text-[18px] ${!isSealed ? timerStage.iconClass : ''}`}>
                 {isSealed ? 'lock' : timerStage.iconName}
               </span>
-              <span className="font-code-md text-code-md font-semibold tracking-wider font-mono">
+              <span className="text-[12px] sm:font-code-md sm:text-code-md font-semibold tracking-wider font-mono tabular-nums">
                 {formatTimer(secondsLeft)}
               </span>
 
               {/* Quick Reminder Bell Indicator & Popover Trigger */}
               <button
                 type="button"
+                aria-label="考时提醒设置"
+                aria-expanded={showTimerMenu}
                 onClick={() => setShowTimerMenu((prev) => !prev)}
-                className={`p-0.5 rounded hover:bg-surface-container-high transition cursor-pointer flex items-center justify-center ${
+                className={`hidden sm:flex p-1 rounded hover:bg-surface-container-high transition cursor-pointer items-center justify-center ${
                   reminderSettings.enabled ? 'text-primary' : 'text-on-surface-variant opacity-60'
                 }`}
                 title={`考时提醒设置 (当前: 剩余 ${reminderSettings.reminderMinutes} 分钟提醒)`}
               >
-                <span className="material-symbols-outlined text-[15px]">
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
                   {reminderSettings.enabled ? 'notifications_active' : 'notifications_off'}
                 </span>
               </button>
@@ -2066,14 +2099,14 @@ export default function ExamRoomView({
               <button
                 type="button"
                 onClick={isTimerRunning ? handleSealExam : handleUnsealExam}
-                className={`ml-1 px-2 py-0.5 rounded text-[11px] font-sans font-medium flex items-center gap-1 transition-colors cursor-pointer ${
+                className={`ml-0.5 sm:ml-1 px-1.5 sm:px-2 py-0.5 rounded text-[11px] font-sans font-medium flex items-center gap-1 transition-colors cursor-pointer ${
                   isTimerRunning
                     ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30'
                     : 'bg-primary text-white font-bold shadow-xs hover:bg-primary-container'
                 }`}
                 title={isTimerRunning ? '正式封卷并冻结倒计时（如同围棋封盘规则）' : '启封考卷并继续作答'}
               >
-                <span className="material-symbols-outlined text-[14px]">
+                <span className="material-symbols-outlined text-[13px] sm:text-[14px]">
                   {isTimerRunning ? 'lock' : 'lock_open'}
                 </span>
                 <span>{isTimerRunning ? <><span className="hidden sm:inline">封卷 (封盘)</span><span className="sm:hidden">封卷</span></> : '启封'}</span>
@@ -2090,10 +2123,11 @@ export default function ExamRoomView({
                   </span>
                   <button
                     type="button"
+                    aria-label="关闭考时提醒设置"
                     onClick={() => setShowTimerMenu(false)}
-                    className="text-on-surface-variant hover:text-on-surface p-0.5 rounded"
+                    className="text-on-surface-variant hover:text-on-surface p-1 rounded cursor-pointer"
                   >
-                    <span className="material-symbols-outlined text-[14px]">close</span>
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">close</span>
                   </button>
                 </div>
                 <div className="text-[11px] text-on-surface-variant">
@@ -2248,26 +2282,29 @@ export default function ExamRoomView({
             </div>
           )}
 
-          {/* Reset Entire Exam Button */}
+          {/* Reset Entire Exam Button (答题卡条中已保留手机端重置入口，顶栏仅 sm+ 展示以免挤压 375px 返航按钮) */}
           <button
             type="button"
+            aria-label="重置整场考试"
             onClick={() => setIsResetExamModalOpen(true)}
-            className="inline-flex items-center space-x-1 px-2 sm:px-2.5 py-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 border border-outline-variant/40 hover:border-error/30 text-[11px] sm:text-[12px] font-sans font-medium rounded-lg transition-all active:scale-95 cursor-pointer"
+            className="hidden sm:inline-flex items-center space-x-1 px-2 py-1.5 text-on-surface-variant hover:text-error hover:bg-error/10 border border-outline-variant/40 hover:border-error/30 text-[11px] sm:text-[12px] font-sans font-medium rounded-lg transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
             title="重置整场考试：清空所有题目的答案与草稿纸，恢复初始考试倒计时"
           >
-            <span className="material-symbols-outlined text-[16px]">restart_alt</span>
-            <span className="hidden sm:inline">重置整卷</span>
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">restart_alt</span>
+            <span className="hidden xl:inline">重置整卷</span>
           </button>
 
           {/* Submit Exam Button */}
           <button
             type="button"
+            aria-label="交卷并提交评测"
             onClick={() => setIsSubmitModalOpen(true)}
-            className="inline-flex items-center space-x-1 px-2 sm:px-space-lg py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer"
+            className="inline-flex items-center space-x-1 px-2.5 sm:px-3.5 py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer whitespace-nowrap shrink-0"
             title="交卷并提交评测"
           >
-            <span className="material-symbols-outlined text-[18px]">check_circle</span>
-            <span className="hidden sm:inline">交卷并提交评测</span>
+            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+            <span className="hidden sm:inline xl:hidden">交卷</span>
+            <span className="hidden xl:inline">交卷并提交评测</span>
           </button>
         </div>
       </header>
@@ -2406,7 +2443,7 @@ export default function ExamRoomView({
           </div>
         </section>
 
-        <div ref={splitWorkspaceRef} className={`${isSplitWorkspace ? 'grid grid-cols-1 xl:grid-cols-[minmax(0,var(--answer-ratio))_12px_minmax(360px,1fr)] items-start' : 'flex flex-col'} gap-space-md xl:gap-space-lg min-w-0`} style={isSplitWorkspace ? { '--answer-ratio': `${splitRatio * 100}%` } : undefined}>
+        <div ref={splitWorkspaceRef} className={`${isSplitWorkspace ? 'grid grid-cols-1 lg:grid-cols-[minmax(0,var(--answer-ratio))_12px_minmax(340px,1fr)] items-start' : 'flex flex-col'} gap-space-md lg:gap-space-lg min-w-0`} style={isSplitWorkspace ? { '--answer-ratio': `${splitRatio * 100}%` } : undefined}>
         <div 
           className="min-w-0 space-y-space-md select-text" 
           onMouseUp={() => handleProcessTextSelection()} 
@@ -2414,8 +2451,8 @@ export default function ExamRoomView({
           onTouchEnd={() => setTimeout(() => handleProcessTextSelection(), 80)}
         >
         <section className="bg-surface-container-lowest rounded-xl p-3 sm:p-space-xl shadow-sm border border-outline-variant/40 flex flex-col space-y-space-md min-w-0">
-          <div className="flex items-center justify-between gap-3 pb-space-xs border-b border-surface-container">
-            <div className="flex items-center gap-space-sm min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-space-xs border-b border-surface-container">
+            <div className="flex flex-wrap items-center gap-space-sm min-w-0">
               <span className="shrink-0 px-2.5 py-1 bg-primary-fixed text-on-primary-fixed font-headline-sm text-headline-sm rounded font-semibold">题号 {currentQ.num}</span>
               <span className={`shrink-0 rounded-md border px-2 py-1 text-label-sm font-medium ${getQuestionTypeClass(currentQ.type)}`}>{currentQ.type} · 满分 {currentQ.score} 分</span>
             </div>
@@ -2548,7 +2585,7 @@ export default function ExamRoomView({
                           className={`flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer active:scale-98 ${selected ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary/30' : 'border-outline-variant/30 bg-surface-container-low text-on-surface hover:border-primary/40 hover:bg-primary/[0.03]'}`}
                         >
                           <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${selected ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}`}>{option.key}</span>
-                          <MathMarkdown content={option.text} className="min-w-0 flex-1 text-body-sm" />
+                          <MathMarkdown content={formatOptionMath(option.text)} className="min-w-0 flex-1 text-body-sm" />
                         </button>
                       );
                     })}
@@ -2578,7 +2615,7 @@ export default function ExamRoomView({
                   : currentQ.userAnswer === opt.key;
                 return <button key={`opt_${opt.key || 'k'}_${optIdx}`} type="button" onClick={() => handleSelectOption(opt.key, currentQ, currentQIndex)} aria-pressed={isSelected} className={`flex items-center gap-space-md p-space-md rounded-xl border text-left transition-all cursor-pointer min-w-0 active:scale-98 ${isSelected ? 'bg-primary/5 border-primary ring-2 ring-primary text-primary font-semibold' : 'bg-surface-container-low border-outline-variant/30 text-on-surface hover:bg-surface-container'}`}>
                   <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-label-md shrink-0 ${isSelected ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}`}>{opt.key}</span>
-                  <MathMarkdown content={opt.text} className="font-body-md text-body-md min-w-0" />
+                  <MathMarkdown content={formatOptionMath(opt.text)} className="font-body-md text-body-md min-w-0" />
                 </button>;
               })}
             </div>
@@ -2807,7 +2844,7 @@ export default function ExamRoomView({
                           <MathMarkdown content={scribedLatex} className="text-on-surface" />
                         ) : (
                           <div className="text-on-surface-variant italic font-sans text-body-sm">
-                            在左侧输入草稿推导后，点击「调用 model_core 规范转录」即可在此生成整洁的 LaTeX 数学推导卷面。
+                            在左侧输入草稿推导后，点击「调用 AI 规范转录」即可在此生成整洁的 LaTeX 数学推导卷面。
                           </div>
                         )}
                       </div>
@@ -2932,12 +2969,12 @@ export default function ExamRoomView({
                 setSplitRatio(next);
                 try { localStorage.setItem('examcraft_exam_split_ratio', String(next)); } catch {}
               }}
-              className="hidden xl:flex h-[calc(100vh-240px)] min-h-[520px] items-center justify-center cursor-col-resize touch-none rounded-full outline-none group"
+              className="hidden lg:flex h-[calc(100dvh-140px)] min-h-[520px] items-center justify-center cursor-col-resize touch-none rounded-full outline-none group"
               title="拖动调整左右区域宽度；也可用键盘左右方向键调整"
             >
               <span className="h-16 w-1 rounded-full bg-outline-variant/60 group-hover:bg-primary group-focus:bg-primary transition-colors" />
             </div>
-            <aside className="min-w-0 h-[min(72dvh,640px)] min-h-[380px] xl:h-[calc(100vh-240px)] xl:min-h-[520px] xl:sticky xl:top-4">
+            <aside className="min-w-0 h-[min(72dvh,640px)] min-h-[380px] lg:h-[calc(100dvh-140px)] lg:min-h-[520px] lg:sticky lg:top-16">
               {renderScratchpadCanvas(true)}
             </aside>
           </>
@@ -2992,8 +3029,8 @@ export default function ExamRoomView({
               isScratchpadMaximized
                 ? 'fixed inset-2 sm:inset-4 lg:inset-6 animate-in zoom-in-95'
                 : isMobileViewport
-                ? 'fixed inset-x-2 bottom-2 top-auto w-auto h-[min(78dvh,680px)] min-h-0 max-h-[calc(100dvh-1rem)] resize-none overflow-hidden animate-in slide-in-from-bottom-5'
-                : 'fixed w-[760px] max-w-[96vw] h-[min(680px,88vh)] min-h-[420px] max-h-[88vh] resize overflow-hidden animate-in slide-in-from-bottom-5'
+                ? 'fixed inset-x-2 bottom-2 top-auto w-auto h-[min(86dvh,680px)] min-h-0 max-h-[calc(100dvh-1rem)] resize-none overflow-hidden animate-in slide-in-from-bottom-5'
+                : 'fixed w-[880px] max-w-[95vw] h-[min(680px,88vh)] min-h-[420px] max-h-[88vh] resize overflow-hidden animate-in slide-in-from-bottom-5'
             }`}
           >
             {renderScratchpadCanvas(false)}
@@ -3066,8 +3103,9 @@ export default function ExamRoomView({
               </div>
             </div>
 
-            <p className="text-[12px] text-error font-medium">
-              ⚠️ 此操作无法撤销，确定要放弃现有进度并重新开考吗？
+            <p className="text-[12px] text-error font-medium flex items-center gap-1.5">
+              <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">warning</span>
+              <span>此操作无法撤销，确定要放弃现有进度并重新开考吗？</span>
             </p>
 
             <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-surface-container">

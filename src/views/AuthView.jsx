@@ -107,6 +107,11 @@ export default function AuthView({
   // Carousel state
   const [currentSlide, setCurrentSlide] = useState(0);
   const [isFading, setIsFading] = useState(false);
+  const [isCarouselPaused, setIsCarouselPaused] = useState(() => {
+    try { return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false; }
+    catch { return false; }
+  });
+  const [isCarouselInteracting, setIsCarouselInteracting] = useState(false);
   const timerRef = useRef(null);
 
   useEffect(() => {
@@ -147,18 +152,15 @@ export default function AuthView({
   }, []);
 
   useEffect(() => {
-    const startTimer = () => {
-      timerRef.current = setInterval(() => {
-        handleNextSlide();
-      }, 6500);
-    };
-
-    startTimer();
+    if (isCarouselPaused || isCarouselInteracting) return undefined;
+    timerRef.current = setInterval(() => {
+      handleNextSlide();
+    }, 6500);
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, []);
+  }, [isCarouselPaused, isCarouselInteracting]);
 
   const handleNextSlide = () => {
     setIsFading(true);
@@ -315,10 +317,16 @@ export default function AuthView({
   const activeSlideData = SLIDES[currentSlide];
 
   return (
-    <div className="w-full min-h-screen bg-surface text-on-surface flex flex-col justify-center items-stretch p-3 sm:p-4 lg:p-5 xl:p-6 selection:bg-primary-container selection:text-on-primary-container animate-fade-in">
+    <div className="w-full min-h-dvh bg-surface text-on-surface flex flex-col justify-center items-stretch p-3 sm:p-4 lg:p-5 xl:p-6 selection:bg-primary-container selection:text-on-primary-container animate-fade-in">
       <div className="w-full flex-1 flex flex-col lg:flex-row items-stretch justify-between gap-4 lg:gap-5 xl:gap-6 my-auto">
         {/* LEFT COLUMN: Showcase & Feature Walkthrough Carousel (Large & Expansive) */}
-        <div className="w-full lg:flex-1 flex flex-col justify-between rounded-3xl bg-inverse-surface text-inverse-on-surface p-6 sm:p-8 lg:p-9 xl:p-11 relative overflow-hidden shadow-2xl min-h-[580px] lg:min-h-0">
+        <div
+          onMouseEnter={() => setIsCarouselInteracting(true)}
+          onMouseLeave={() => setIsCarouselInteracting(false)}
+          onFocusCapture={() => setIsCarouselInteracting(true)}
+          onBlurCapture={() => setIsCarouselInteracting(false)}
+          className="w-full lg:flex-1 flex flex-col justify-between rounded-3xl bg-inverse-surface text-inverse-on-surface p-6 sm:p-8 lg:p-9 xl:p-11 relative overflow-hidden shadow-2xl min-h-[580px] lg:min-h-0"
+        >
           {/* Subtle Ambient Lighting Blobs */}
           <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-primary-container/20 blur-3xl pointer-events-none"></div>
           <div className="absolute -bottom-24 -right-24 w-80 h-80 rounded-full bg-surface-tint/15 blur-2xl pointer-events-none"></div>
@@ -489,15 +497,27 @@ export default function AuthView({
                 })}
               </div>
 
-              {/* Arrow Controls */}
+              {/* Arrow & Pause Controls */}
               <div className="flex items-center gap-2 self-end sm:self-auto">
+                <button
+                  type="button"
+                  aria-label={isCarouselPaused ? '恢复自动轮播' : '暂停自动轮播'}
+                  aria-pressed={isCarouselPaused}
+                  onClick={() => setIsCarouselPaused((prev) => !prev)}
+                  className="w-8 h-8 rounded-full bg-surface-container-highest/20 hover:bg-surface-container-highest/40 flex items-center justify-center text-inverse-on-surface transition-colors cursor-pointer"
+                  title={isCarouselPaused ? '恢复自动轮播' : '暂停自动轮播'}
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                    {isCarouselPaused ? 'play_arrow' : 'pause'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   aria-label="上一项"
                   onClick={handlePrevSlide}
                   className="w-8 h-8 rounded-full bg-surface-container-highest/20 hover:bg-surface-container-highest/40 flex items-center justify-center text-inverse-on-surface transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[18px]">chevron_left</span>
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_left</span>
                 </button>
                 <button
                   type="button"
@@ -505,7 +525,7 @@ export default function AuthView({
                   onClick={handleNextSlide}
                   className="w-8 h-8 rounded-full bg-surface-container-highest/20 hover:bg-surface-container-highest/40 flex items-center justify-center text-inverse-on-surface transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">chevron_right</span>
                 </button>
               </div>
             </div>
@@ -729,8 +749,9 @@ export default function AuthView({
                     </div>
                   </div>
 
-                  <div className="p-3 rounded-xl bg-surface-container-low text-[11px] text-on-surface-variant leading-relaxed">
-                    💡 提示：提交后系统将以 ExamCraft 官方身份直接向该账号派发时效为 15 分钟的专属重置凭证。若在收件箱中未看到，请特别留意查收<strong>【垃圾箱】</strong>。
+                  <div className="p-3 rounded-xl bg-surface-container-low text-[11px] text-on-surface-variant leading-relaxed flex items-start gap-2">
+                    <span className="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" aria-hidden="true">lightbulb</span>
+                    <span>提示：提交后系统将以 ExamCraft 官方身份直接向该账号派发时效为 15 分钟的专属重置凭证。若在收件箱中未看到，请特别留意查收<strong>【垃圾箱】</strong>。</span>
                   </div>
 
                   <button
@@ -782,6 +803,7 @@ export default function AuthView({
                     <input
                       id="reset-new-password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value)}
                       placeholder="设置新密码（至少 6 位）"
@@ -813,6 +835,7 @@ export default function AuthView({
                     <input
                       id="reset-confirm-password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
                       value={confirmNewPassword}
                       onChange={(e) => setConfirmNewPassword(e.target.value)}
                       placeholder="再次输入新密码"
@@ -872,6 +895,7 @@ export default function AuthView({
                     <input
                       id="identity-input"
                       type="text"
+                      autoComplete="username"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder={tab === 'register' ? '设置个性用户名（2~24 字符）' : '请输入用户名或注册邮箱'}
@@ -900,6 +924,7 @@ export default function AuthView({
                       <input
                         id="security-email-input"
                         type="email"
+                        autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="如 yourname@qq.com (选填)"
@@ -922,6 +947,7 @@ export default function AuthView({
                     <input
                       id="password-input"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={tab === 'register' ? '设置登录密码（至少 6 位）' : '请输入登录密码'}
@@ -946,15 +972,17 @@ export default function AuthView({
                 {tab === 'register' && (
                   <>
                     <div className="space-y-1.5">
-                      <label className="block text-xs font-semibold text-on-surface">
+                      <label className="block text-xs font-semibold text-on-surface" htmlFor="confirm-password-input">
                         确认密码
                       </label>
                       <div className="relative flex items-center">
-                        <span className="material-symbols-outlined absolute left-3 text-outline text-[18px]">
+                        <span className="material-symbols-outlined absolute left-3 text-outline text-[18px]" aria-hidden="true">
                           lock_reset
                         </span>
                         <input
+                          id="confirm-password-input"
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="请再次输入登录密码"

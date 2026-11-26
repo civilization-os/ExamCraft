@@ -1,8 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { APP_VERSION } from '../config/version';
 import { UserAvatar } from './UserProfileModal';
 import { getGuestProfile } from '../utils/auth';
+import {
+  getThemePreference,
+  resolveEffectiveTheme,
+  setThemePreference,
+  subscribeThemeChange
+} from '../utils/theme';
 
 export default function Header({
   currentPath,
@@ -18,6 +24,42 @@ export default function Header({
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
+  const [effectiveTheme, setEffectiveTheme] = useState(() => resolveEffectiveTheme(getThemePreference()));
+  const headerRef = useRef(null);
+  const userMenuRef = useRef(null);
+
+  useEffect(() => {
+    return subscribeThemeChange(({ effective }) => setEffectiveTheme(effective));
+  }, []);
+
+  const handleToggleTheme = () => {
+    const next = effectiveTheme === 'dark' ? 'light' : 'dark';
+    setEffectiveTheme(setThemePreference(next));
+  };
+
+  useEffect(() => {
+    if (!isUserMenuOpen && !isMobileNavOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (isUserMenuOpen && !userMenuRef.current?.contains(event.target)) {
+        setIsUserMenuOpen(false);
+      }
+      if (isMobileNavOpen && !headerRef.current?.contains(event.target)) {
+        setIsMobileNavOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsUserMenuOpen(false);
+        setIsMobileNavOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isUserMenuOpen, isMobileNavOpen]);
 
   useEffect(() => {
     let active = true;
@@ -72,29 +114,29 @@ export default function Header({
   ];
 
   return (
-    <header className="fixed top-0 w-full z-50 bg-surface-container-lowest/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container/60 transition-all">
-      <div className="h-14 w-full px-4 sm:px-margin-desktop flex items-center justify-between">
+    <header ref={headerRef} className="fixed top-0 w-full z-50 bg-surface-container-lowest/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container/60 transition-all">
+      <div className="h-14 w-full px-3 sm:px-margin-desktop flex items-center justify-between gap-2">
         {/* Brand / Logo */}
-        <div className="flex items-center gap-space-2xl">
+        <div className="flex items-center gap-3 xl:gap-space-xl min-w-0">
           <button
             onClick={() => setCurrentPath('dashboard')}
-            className="flex items-center gap-space-sm group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md"
+            className="flex items-center gap-2 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md shrink-0 whitespace-nowrap"
           >
-            <div className="w-7 h-7 rounded bg-primary-container flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
-              <span className="material-symbols-outlined text-on-primary text-[18px]">neurology</span>
+            <div className="w-7 h-7 rounded bg-primary-container flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform shrink-0">
+              <span className="material-symbols-outlined text-on-primary text-[18px]" aria-hidden="true">neurology</span>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight font-semibold">
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
+              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight font-semibold whitespace-nowrap">
                 ExamCraft <span className="text-primary-container">AI</span>
               </span>
-              <span className="px-1.5 py-0.2 rounded-full font-mono text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 select-none tracking-normal" title={`当前发布版本: ${APP_VERSION}`}>
+              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-full font-mono text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 select-none tracking-normal shrink-0" title={`当前发布版本: ${APP_VERSION}`}>
                 {APP_VERSION}
               </span>
             </div>
           </button>
 
           {/* Desktop Nav */}
-          <nav className="hidden md:flex items-center gap-space-xs relative">
+          <nav className="hidden lg:flex items-center gap-1 relative shrink-0">
             {navItems.map((item) => {
               const isActive = currentPath === item.path;
               return (
@@ -103,7 +145,7 @@ export default function Header({
                   onClick={() => setCurrentPath(item.path)}
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.96 }}
-                  className={`relative px-space-md py-space-xs rounded-lg font-label-md text-label-md transition-colors cursor-pointer flex items-center gap-1.5 ${
+                  className={`relative px-2.5 xl:px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-primary font-semibold'
                       : 'text-on-surface-variant hover:text-on-surface'
@@ -116,8 +158,8 @@ export default function Header({
                       transition={{ type: 'spring', bounce: 0.16, duration: 0.38 }}
                     />
                   )}
-                  <span className="relative z-10 material-symbols-outlined text-[17px] opacity-75">{item.icon}</span>
-                  <span className="relative z-10">{item.label}</span>
+                  <span className="relative z-10 material-symbols-outlined text-[17px] opacity-75 shrink-0" aria-hidden="true">{item.icon}</span>
+                  <span className="relative z-10 whitespace-nowrap">{item.label}</span>
                 </motion.button>
               );
             })}
@@ -125,12 +167,12 @@ export default function Header({
         </div>
 
         {/* Right Telemetry & Actions */}
-        <div className="flex items-center gap-space-sm lg:gap-space-md">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {/* Model Core Engine Status Indicator */}
           <button
             onClick={() => setCurrentPath('settings')}
             title="点击前往设置模型与 API Key"
-            className={`hidden sm:flex items-center gap-space-xs py-1 px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer ${
+            className={`hidden 2xl:flex items-center gap-space-xs py-1 px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               modelStatus?.model?.hasApiKey
                 ? 'bg-secondary/10 border-secondary/30 text-secondary hover:bg-secondary/20'
                 : 'bg-tertiary/10 border-tertiary/30 text-tertiary hover:bg-tertiary/20 animate-pulse'
@@ -144,7 +186,7 @@ export default function Header({
             </span>
           </button>
 
-          <div className="hidden xl:flex items-center gap-1.5 rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-2.5 py-1 font-label-mono text-[11px] text-on-surface-variant" title="自本地用量记录启用后的估算数据；实际扣款请以服务商账单为准">
+          <div className="hidden 2xl:flex items-center gap-1.5 rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-2.5 py-1 font-label-mono text-[11px] text-on-surface-variant whitespace-nowrap shrink-0" title="自本地用量记录启用后的估算数据；实际扣款请以服务商账单为准">
             <span className="material-symbols-outlined text-[14px] text-primary">payments</span>
             <span>今日 {todayCostKnown ? `¥${todayCost.toFixed(4)}` : '¥—'}</span>
             <span className="text-outline">·</span>
@@ -152,11 +194,11 @@ export default function Header({
           </div>
 
           {modelStatus?.model?.providerMode === 'deepseek-official' && (
-            <div className="hidden lg:flex items-center gap-1 rounded-lg border border-secondary/25 bg-secondary/5 px-2 py-1 font-label-mono text-[11px] text-secondary" title={modelStatus.balanceError || (modelStatus.balanceCheckedAt ? `余额查询于 ${new Date(modelStatus.balanceCheckedAt).toLocaleTimeString()} 更新` : '查询 DeepSeek 官方账户余额')}>
+            <div className="hidden 2xl:flex items-center gap-1 rounded-lg border border-secondary/25 bg-secondary/5 px-2 py-1 font-label-mono text-[11px] text-secondary whitespace-nowrap shrink-0" title={modelStatus.balanceError || (modelStatus.balanceCheckedAt ? `余额查询于 ${new Date(modelStatus.balanceCheckedAt).toLocaleTimeString()} 更新` : '查询 DeepSeek 官方账户余额')}>
               <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
               <span>{walletBalance ? `钱包 ${walletBalance.currency === 'CNY' ? '¥' : '$'}${walletBalance.totalBalance.toFixed(2)}` : (modelStatus.balanceError ? '钱包查询失败' : '读取钱包…')}</span>
-              <button type="button" aria-label="刷新 DeepSeek 钱包余额" onClick={refreshBalance} className="ml-0.5 inline-flex items-center justify-center w-5 h-5 rounded hover:bg-secondary/10" title="刷新余额">
-                <span className={`material-symbols-outlined text-[13px] ${isRefreshingStatus ? 'animate-spin' : ''}`}>refresh</span>
+              <button type="button" aria-label="刷新 DeepSeek 钱包余额" onClick={refreshBalance} className="ml-0.5 inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-secondary/10 transition-colors cursor-pointer" title="刷新余额">
+                <span className={`material-symbols-outlined text-[15px] ${isRefreshingStatus ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
               </button>
             </div>
           )}
@@ -164,20 +206,50 @@ export default function Header({
           {/* Quick Enter Exam Room Button */}
           <button
             onClick={onOpenExam}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-label-sm font-semibold transition-all cursor-pointer shadow-xs ${
+            aria-label="考场直通"
+            title="考场直通"
+            className={`inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-label-sm font-semibold transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
               currentPath === 'exam-room'
                 ? 'bg-primary text-on-primary ring-2 ring-primary-fixed'
                 : 'bg-primary-fixed text-primary hover:bg-primary hover:text-on-primary'
             }`}
           >
-            <span className="material-symbols-outlined text-[17px]">terminal</span>
+            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">terminal</span>
             <span className="hidden sm:inline">考场直通</span>
+          </button>
+
+          {/* Theme Switcher */}
+          <button
+            type="button"
+            onClick={handleToggleTheme}
+            aria-label={effectiveTheme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
+            title={effectiveTheme === 'dark' ? '当前为深色模式，点击切换浅色' : '当前为浅色模式，点击切换深色'}
+            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer shrink-0"
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+              {effectiveTheme === 'dark' ? 'light_mode' : 'dark_mode'}
+            </span>
+          </button>
+
+          {/* Mobile Quick Settings Button */}
+          <button
+            type="button"
+            onClick={() => setCurrentPath('settings')}
+            aria-label="系统与模型设置"
+            title="系统与模型设置"
+            className={`lg:hidden inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
+              currentPath === 'settings'
+                ? 'bg-surface-container text-primary'
+                : 'text-on-surface-variant hover:bg-surface-container'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">settings</span>
           </button>
 
           <button
             type="button"
             onClick={() => setIsMobileNavOpen((open) => !open)}
-            className="md:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg text-on-surface-variant hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="lg:hidden inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-on-surface-variant hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer"
             aria-label={isMobileNavOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-expanded={isMobileNavOpen}
             aria-controls="mobile-primary-navigation"
@@ -186,12 +258,15 @@ export default function Header({
           </button>
 
           {/* User Authentication & Profile Menu */}
-          <div className="relative flex items-center gap-2 pl-2 border-l border-surface-container">
+          <div className="relative flex items-center gap-1.5 pl-1.5 sm:pl-2 border-l border-surface-container shrink-0">
             {currentUser ? (
-              <div className="relative">
+              <div ref={userMenuRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setIsUserMenuOpen((prev) => !prev)}
+                  aria-expanded={isUserMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label="打开个人账号菜单"
                   className="flex items-center gap-2 py-1 px-2 rounded-lg hover:bg-surface-container transition-all cursor-pointer group"
                   title={`当前账号: ${currentUser.nickname || currentUser.username} (${currentUser.role === 'admin' ? '管理员' : '成员'})`}
                 >
@@ -292,23 +367,26 @@ export default function Header({
                 </AnimatePresence>
               </div>
             ) : (
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 sm:gap-1.5">
                 <button
                   type="button"
                   onClick={onOpenProfile}
-                  className="flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-surface-container text-on-surface-variant transition cursor-pointer"
+                  aria-label="查看或设置备考档案与头像"
+                  className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg hover:bg-surface-container text-on-surface-variant transition cursor-pointer"
                   title="查看或设置备考档案与头像"
                 >
                   <UserAvatar avatarId={getGuestProfile().avatar || 'scholar'} className="w-7 h-7" iconSize="text-[17px]" />
-                  <span className="text-[11px] hidden xl:inline text-stone-600 font-medium truncate max-w-[100px]">{getGuestProfile().nickname || '备战档案'}</span>
+                  <span className="text-[11px] hidden xl:inline text-on-surface-variant font-medium truncate max-w-[100px]">{getGuestProfile().nickname || '备战档案'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={onOpenAuth}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover shadow-xs transition-all cursor-pointer"
+                  aria-label="登录或注册账号"
+                  className="inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-on-primary hover:bg-primary-hover shadow-xs transition-all cursor-pointer whitespace-nowrap"
                 >
-                  <span className="material-symbols-outlined text-[16px]">login</span>
-                  <span>登录 / 注册</span>
+                  <span className="material-symbols-outlined text-[16px]" aria-hidden="true">login</span>
+                  <span className="hidden sm:inline">登录 / 注册</span>
+                  <span className="sm:hidden">登录</span>
                 </button>
               </div>
             )}
@@ -323,10 +401,35 @@ export default function Header({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ type: 'spring', bounce: 0, duration: 0.28 }}
-            className="md:hidden border-t border-surface-container/70 bg-surface-container-lowest px-4 py-2 shadow-lg overflow-hidden"
+            className="lg:hidden border-t border-surface-container/70 bg-surface-container-lowest px-4 py-2 shadow-lg overflow-hidden"
             aria-label="主导航"
           >
             <div className="mx-auto flex max-w-lg flex-col gap-1">
+              {!currentUser && (
+                <div className="mb-1 flex items-center justify-between gap-2 rounded-xl border border-outline-variant/30 bg-surface-container-low px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileNavOpen(false);
+                      onOpenProfile?.();
+                    }}
+                    className="flex min-w-0 items-center gap-2 text-left cursor-pointer"
+                  >
+                    <UserAvatar avatarId={getGuestProfile().avatar || 'scholar'} className="w-7 h-7" iconSize="text-[17px]" />
+                    <span className="truncate text-xs font-medium text-on-surface">{getGuestProfile().nickname || '备战档案'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileNavOpen(false);
+                      onOpenAuth?.();
+                    }}
+                    className="shrink-0 rounded-lg bg-primary px-2.5 py-1 text-xs font-semibold text-on-primary cursor-pointer"
+                  >
+                    登录 / 注册
+                  </button>
+                </div>
+              )}
               {navItems.map((item) => (
                 <button
                   key={item.path}

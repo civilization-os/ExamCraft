@@ -1,6 +1,13 @@
 import { AgentLoop, defineLoopTool } from '@civilization/agent-loop';
 import { z } from 'zod';
 
+const TONE_GUIDANCE = {
+  supportive: '【表达风格：温和鼓励】语气友善亲切，适当给予肯定，避免生硬催促；简明交代已完成的操作即可。',
+  concise: '【表达风格：简洁直接】少寒暄不啰嗦，直接用 1~2 句精炼要点说明已执行的画板/算式操作结果。',
+  patient: '【表达风格：耐心清晰】条目化或分步骤简明说明每步变换的依据，表达浅显易懂。',
+  professional: '【表达风格：严谨专业】使用规范数学学术措辞，表达克制准确，不带多余情绪词。'
+};
+
 function formatToolsForModelCore(tools) {
   if (!tools || !tools.length) return undefined;
   return tools.map((t) => {
@@ -25,12 +32,63 @@ function formatToolsForModelCore(tools) {
 }
 
 /**
+ * 将当前画板已有图元压缩为精简可读快照，直接注入系统提示词，减少无谓的首轮读板往返。
+ */
+function buildBoardContextSummary(elements = []) {
+  if (!Array.isArray(elements) || elements.length === 0) {
+    return '当前草稿板为空（暂无任何板书或几何图形图元）。';
+  }
+  const lines = elements.slice(-20).map((el, idx) => {
+    const writeAct = (el.actions || []).find((a) => a.type === 'write');
+    if (writeAct?.content) {
+      const preview = String(writeAct.content).replace(/\s*\n\s*/g, ' | ').slice(0, 360);
+      return `${idx + 1}. [板书 ID="${el.id}"] 标题="${el.title || '规范板书'}" 内容="${preview}"`;
+    }
+    const descList = (el.actions || []).map((a) => {
+      if (a.type === 'plot') return `曲线(${a.expr || a.label || ''})`;
+      if (a.type === 'axes') return '平面直角坐标系';
+      if (a.type === 'axes3d') return '三维直角坐标系';
+      if (a.type === 'shape' || a.type === 'shape3d') return `几何(${a.shapeType || a.type}${a.plane ? ` @${a.plane}` : ''})`;
+      if (a.type === 'circle') return '几何圆(O,r)';
+      return a.type;
+    });
+    return `${idx + 1}. [图形 ID="${el.id}"] 标题="${el.title || '草稿图形'}" 图元=[${descList.join(', ')}]`;
+  });
+  return `当前草稿板已有 ${elements.length} 项图元（可直接引用下方 ID 操作，无需再重复调用 read_scratchpad）：\n${lines.join('\n')}`;
+}
+
+/**
+ * 同步内存图元里的唯一 write 动作（与前端 ScratchpadCanvas 合并模型保持一致）。
+ */
+function mergeWriteIntoMemoryElement(targetElem, textToMerge, operation = 'append') {
+  if (!targetElem) return;
+  if (!Array.isArray(targetElem.actions)) targetElem.actions = [];
+  const writeIdx = targetElem.actions.findIndex((a) => a.type === 'write');
+  if (operation === 'replace' || writeIdx === -1) {
+    if (writeIdx >= 0) {
+      targetElem.actions[writeIdx] = { ...targetElem.actions[writeIdx], content: textToMerge };
+    } else {
+      targetElem.actions.unshift({ type: 'write', content: textToMerge });
+    }
+    return;
+  }
+  const oldContent = String(targetElem.actions[writeIdx].content || '');
+  const existingSet = new Set(oldContent.split('\n').map((l) => l.trim()).filter(Boolean));
+  const newLines = String(textToMerge || '').split('\n').map((l) => l.trim()).filter((l) => l && !existingSet.has(l));
+  targetElem.actions[writeIdx] = {
+    ...targetElem.actions[writeIdx],
+    content: [oldContent.trim(), ...newLines].filter(Boolean).join('\n')
+  };
+}
+
+/**
  * ModelCoreToLoopAdapter
  * 将 @civilization/model-core 的 BaseChatModel 桥接为 @civilization/agent-loop 所需的 ILoopChatModel
  */
 export class ModelCoreToLoopAdapter {
-  constructor(modelCoreInstance) {
+  constructor(modelCoreInstance, onUsage = null) {
     this.model = modelCoreInstance;
+    this.onUsage = typeof onUsage === 'function' ? onUsage : null;
   }
 
   async invoke({ messages, tools, signal, temperature, maxTokens }) {
@@ -53,6 +111,10 @@ export class ModelCoreToLoopAdapter {
       temperature,
       maxTokens
     });
+
+    if (response.usage && this.onUsage) {
+      this.onUsage(response.usage);
+    }
 
     return {
       content: response.content || '',
@@ -109,6 +171,9 @@ export class ModelCoreToLoopAdapter {
     });
 
     for await (const chunk of chunkStream) {
+      if (chunk.usage && this.onUsage) {
+        this.onUsage(chunk.usage);
+      }
       yield {
         content: chunk.deltaContent || '',
         reasoningContent: chunk.deltaReasoning || '',
@@ -116,7 +181,10 @@ export class ModelCoreToLoopAdapter {
           index: typeof tc.index === 'number' ? tc.index : index,
           id: tc.id,
           name: tc.name,
-          arguments: typeof tc.arguments === 'string' ? tc.arguments : (tc.arguments ? JSON.stringify(tc.arguments) : '')
+          // Keep numeric 0 / boolean false chunks intact (JSON.parse("0") -> 0 must serialize back to "0")
+          arguments: typeof tc.arguments === 'string'
+            ? tc.arguments
+            : (tc.arguments !== undefined && tc.arguments !== null ? JSON.stringify(tc.arguments) : '')
         })),
         finishReason: chunk.stopReason
       };
@@ -127,18 +195,27 @@ export class ModelCoreToLoopAdapter {
 /**
  * 创建草稿纸 Agent 工具集
  */
-export function createScratchpadTools({ currentElements, canvasActions, onToolEvent }) {
-  // 记录本轮已执行操作的指纹，实现工具级幂等守卫与快速引导
+export function createScratchpadTools({ currentElements, canvasActions }) {
   const executedSignatures = new Set();
+  let writeOperationsInTurn = 0;
 
   // 1. read_scratchpad: 查阅画板
   const readScratchpad = defineLoopTool({
     name: 'read_scratchpad',
-    description: '查阅考生当前草稿板上的所有板书图元、公式推导步骤与几何图形列表。在做修改、代换或删除前应先读板。',
+    description: '查阅当前草稿板上所有图元的完整内容与 ID。提示：系统上下文已附带画板概览，仅当需要核对长板书全部行或特定图元细节时才调用，避免重复读板。',
     schema: z.object({
       elementId: z.string().optional().describe('可选指定图元ID，留空返回全板概览')
     }),
     execute: ({ elementId }) => {
+      const readKey = `read:${elementId || 'all'}:${currentElements.length}:${writeOperationsInTurn}`;
+      if (executedSignatures.has(readKey)) {
+        return {
+          status: 'already_read',
+          message: '本轮刚刚查阅过相同画板状态，请直接基于现有内容决策或结束回答，不要重复调用 read_scratchpad。'
+        };
+      }
+      executedSignatures.add(readKey);
+
       if (elementId) {
         const found = currentElements.find((e) => e.id === elementId);
         if (!found) return { error: `未找到 ID 为 ${elementId} 的图元` };
@@ -167,32 +244,34 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
   // 2. write_math_derivation: 誊写/追加数学板书
   const writeMath = defineLoopTool({
     name: 'write_math_derivation',
-    description: '在草稿纸上呈现规范的数学演算与推导步骤（以分步 LaTeX 呈现）。支持誊写考生口述算式，或根据草稿纸已有公式/题干已知条件执行代入代换、合并化简与规范板书记录。严禁在考生未提供公式时主动凭空提供未见外部定理。单次 1~4 行。',
+    description: '在草稿纸上一次写入规范的 LaTeX 演算、题干公式抄录或分步变形（单次最多 8 行）。切忌拆分成多次零碎写入。',
     schema: z.object({
-      latexLines: z.array(z.string()).max(4).describe('规范的LaTeX推导行列表，单次 1~4 行，如题干公式代入或展开整理步骤，如 ["\\\\lim_{x \\\\to 0} \\\\frac{ax^2+bx+(x+\\\\frac{1}{6}x^3)}{\\\\frac{1}{3}x^2} = 1"]') ,
-      title: z.string().optional().describe('贴切具体的板书卡片小标题，如 "📝 题干公式代入替换"'),
-      targetElementId: z.string().optional().describe('追加的目标板书图元ID，不传则自动维护现有主板书'),
-      conclusion: z.string().optional().describe('当前推导的核心结论公式，用于折叠时展示')
+      latexLines: z.array(z.string()).min(1).max(8).describe('规范的 LaTeX 推导行数组（1~8 行，单行放一个清晰等式或步骤，如 ["\\lim_{x \\to 0} \\frac{\\sin x - x\\cos x}{c x^k} = 1"]）'),
+      title: z.string().optional().describe('板书卡片小标题，如 "极限恒等变形"'),
+      targetElementId: z.string().optional().describe('要追加的目标板书 ID；不传则自动合并到现有主板书或新建'),
+      conclusion: z.string().optional().describe('折叠时展示的核心结论式')
     }),
     execute: ({ latexLines, title, targetElementId, conclusion }) => {
-      // 截断保护：确保不超过 4 行
-      const safeLines = (latexLines || []).slice(0, 4);
+      const safeLines = (latexLines || []).map((l) => String(l || '').trim()).filter(Boolean).slice(0, 8);
+      if (!safeLines.length) {
+        return { status: 'noop', message: 'latexLines 不能为空。' };
+      }
       const formattedContent = safeLines.join('\n');
-      const sigKey = `write:${formattedContent.trim()}`;
-      if (executedSignatures.has(sigKey)) {
+      const normSig = `write:${formattedContent.replace(/\s+/g, '')}`;
+      if (executedSignatures.has(normSig) || writeOperationsInTurn >= 2) {
         return {
           status: 'already_completed',
           action: 'none',
-          message: '⚠️ 该数学板书已在上一轮成功写入草稿纸前端画布，无需重复执行。当前画板已包含该内容。请严禁再次调用写入工具，必须立即直接向考生输出规范友好的 Markdown 总结与答复，结束本轮对话。'
+          instruction: '本轮数学板书已写入画布并同步呈现，请停止继续调用写入工具，立即向考生输出简明中文回复结束本轮。'
         };
       }
-      executedSignatures.add(sigKey);
+      executedSignatures.add(normSig);
+      writeOperationsInTurn += 1;
 
       const existingWrite = currentElements.find((e) => (e.actions || []).some((a) => a.type === 'write'));
-
       if (targetElementId || existingWrite) {
         const targetId = targetElementId || existingWrite.id;
-        const actionId = `act_update_${targetId}_${Date.now()}`;
+        const actionId = `act_update_${targetId}_${Date.now()}_${writeOperationsInTurn}`;
         canvasActions.push({
           actionId,
           type: 'update_element',
@@ -203,16 +282,9 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
           conclusion
         });
 
-        // 内存同步更新
         const targetElem = currentElements.find((e) => e.id === targetId);
         if (targetElem) {
-          if (!targetElem.actions) targetElem.actions = [];
-          targetElem.actions.push({
-            type: 'write',
-            content: formattedContent,
-            title,
-            conclusion
-          });
+          mergeWriteIntoMemoryElement(targetElem, formattedContent, 'append');
           if (title) targetElem.title = title;
           if (conclusion) targetElem.conclusion = conclusion;
         }
@@ -222,66 +294,64 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
           action: 'append_to_board',
           targetElementId: targetId,
           linesAppended: safeLines.length,
-          instruction: '✅ 板书已成功追加到草稿纸画布！前端已实时渲染展示。请严禁再次调用写入工具，请立即向考生输出简明规范的 Markdown 文本答复与总结，结束本轮对话。'
-        };
-      } else {
-        const newId = `elem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        const actionId = `act_create_${newId}`;
-        canvasActions.push({
-          id: newId,
-          actionId,
-          type: 'write',
-          content: formattedContent,
-          title: title || '📝 规范推导板书',
-          conclusion,
-          color: '#0f172a'
-        });
-
-        // 内存同步更新
-        currentElements.push({
-          id: newId,
-          title: title || '📝 规范推导板书',
-          conclusion,
-          actions: [{
-            type: 'write',
-            content: formattedContent,
-            title: title || '📝 规范推导板书',
-            conclusion,
-            color: '#0f172a'
-          }]
-        });
-
-        return {
-          status: 'success',
-          action: 'created_new_board',
-          elementId: newId,
-          linesCount: safeLines.length,
-          instruction: '✅ 板书已成功创建并规范呈现于草稿纸画布！前端已实时渲染展示。请严禁再次调用写入工具，请立即向考生输出简明规范的 Markdown 文本答复与总结，结束本轮对话。'
+          instruction: '板书已成功追加至画布并渲染。请立即输出简洁中文答复总结，结束本轮。'
         };
       }
+
+      const newId = `elem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      canvasActions.push({
+        id: newId,
+        actionId: `act_create_${newId}`,
+        type: 'write',
+        content: formattedContent,
+        title: title || '规范推导板书',
+        conclusion,
+        color: '#0f172a'
+      });
+
+      currentElements.push({
+        id: newId,
+        title: title || '规范推导板书',
+        conclusion,
+        actions: [{
+          type: 'write',
+          content: formattedContent,
+          title: title || '规范推导板书',
+          conclusion,
+          color: '#0f172a'
+        }]
+      });
+
+      return {
+        status: 'success',
+        action: 'created_new_board',
+        elementId: newId,
+        linesCount: safeLines.length,
+        instruction: '新板书已成功创建并渲染。请立即输出简洁中文答复总结，结束本轮。'
+      };
     }
   });
 
   // 3. draw_geometry_or_plot: 绘制几何与函数曲线
   const drawPlot = defineLoopTool({
     name: 'draw_geometry_or_plot',
-    description: '在画图区绘制函数曲线、直角坐标系、三维坐标系或平面几何图形。',
+    description: '绘制函数图像或几何草图。能力说明：1) function_plot 会在 x∈[-3.5,3.5] 采样绘制曲线（支持 sin/cos/tan/ln/exp/sqrt/1/x/x^2/x^3/线性及多项式）；2) geometry_2d 支持 circle/triangle/right_triangle/square 四种标准示意草图；3) geometry_3d 支持三维坐标系与 xy/xz/yz 平面圆或正方形投影。',
     schema: z.object({
       category: z.enum(['function_plot', 'geometry_2d', 'geometry_3d']).describe('图形分类'),
-      expr: z.string().optional().describe('函数表达式，如 "sin(x)", "x^2", "cos(x)"'),
-      shapeType: z.string().optional().describe('几何图形类型，如 circle, triangle, right_triangle, square'),
-      plane: z.enum(['xy', 'xz', 'yz']).optional().describe('三维坐标系下的投影平面，默认 xy'),
-      labels: z.array(z.string()).optional().describe('顶点或标记字母列表，如 ["A", "B", "C"]'),
+      expr: z.string().optional().describe('函数表达式，如 "x^2", "sin(x)", "2*x+1", "1/x"'),
+      shapeType: z.enum(['circle', 'triangle', 'right_triangle', 'square']).optional().describe('标准几何草图类型'),
+      plane: z.enum(['xy', 'xz', 'yz']).optional().describe('三维坐标系投影平面，默认 xy'),
+      labels: z.array(z.string()).optional().describe('顶点或圆心/半径标注字母列表，如 ["A", "B", "C"]'),
       color: z.string().optional().describe('绘制颜色 Hex'),
-      targetAxesId: z.string().optional().describe('指定叠加的已有坐标系ID，留空自动决策')
+      targetAxesId: z.string().optional().describe('指定叠加的已有坐标系 ID，留空则自动匹配或新建')
     }),
     execute: ({ category, expr, shapeType, plane, labels, color, targetAxesId }) => {
-      const sigKey = `draw:${category}:${expr || ''}:${shapeType || ''}:${plane || ''}`;
+      const sigKey = `draw:${category}:${String(expr || '').trim()}:${shapeType || ''}:${plane || ''}`;
       if (executedSignatures.has(sigKey)) {
         return {
           status: 'already_completed',
           action: 'none',
-          message: '⚠️ 该图形或曲线已在上一轮成功绘制在草稿纸上。请严禁再次调用绘图工具，必须立即直接向考生输出自然语言文本说明与总结，结束本轮对话。'
+          instruction: '该图形已在本轮画好并呈现，请勿重复绘制，立即直接向考生解释图形结果。'
         };
       }
       executedSignatures.add(sigKey);
@@ -293,6 +363,7 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
 
         if (existingAxes) {
           canvasActions.push({
+            actionId: `act_plot_${existingAxes.id}_${Date.now()}`,
             type: 'update_element',
             targetElementId: existingAxes.id,
             operation: 'append',
@@ -306,45 +377,49 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
             action: 'appended_plot',
             axesId: existingAxes.id,
             expr,
-            instruction: '✅ 函数曲线已成功追加绘制至现有坐标系！前端已实时渲染展示。请严禁再次调用绘图工具，请立即向考生输出分析总结答复。'
-          };
-        } else {
-          const newAxesId = `axes_${Date.now()}`;
-          canvasActions.push({
-            type: 'axes',
-            id: newAxesId,
-            xLabel: 'x',
-            yLabel: 'y'
-          });
-          canvasActions.push({
-            type: 'plot',
-            expr,
-            label: `y = ${expr}`,
-            color: color || '#1d4ed8'
-          });
-
-          currentElements.push({
-            id: newAxesId,
-            title: `📊 函数图像: y = ${expr}`,
-            actions: [
-              { type: 'axes', id: newAxesId, xLabel: 'x', yLabel: 'y' },
-              { type: 'plot', expr, label: `y = ${expr}`, color: color || '#1d4ed8' }
-            ]
-          });
-
-          return {
-            status: 'success',
-            action: 'created_axes_and_plot',
-            axesId: newAxesId,
-            expr,
-            instruction: '✅ 坐标系与函数图像已成功绘制！前端已实时渲染展示。请严禁再次调用绘图工具，请立即向考生输出分析总结答复。'
+            instruction: '函数曲线已成功叠加绘制至现有坐标系。请立即回复考生并结束本轮。'
           };
         }
+
+        const newAxesId = `axes_${Date.now()}`;
+        canvasActions.push({
+          actionId: `act_axes_${newAxesId}`,
+          type: 'axes',
+          id: newAxesId,
+          xLabel: 'x',
+          yLabel: 'y'
+        });
+        canvasActions.push({
+          actionId: `act_plot_${newAxesId}`,
+          type: 'plot',
+          expr,
+          label: `y = ${expr}`,
+          color: color || '#1d4ed8'
+        });
+
+        currentElements.push({
+          id: newAxesId,
+          title: `函数图像: y = ${expr}`,
+          actions: [
+            { type: 'axes', id: newAxesId, xLabel: 'x', yLabel: 'y' },
+            { type: 'plot', expr, label: `y = ${expr}`, color: color || '#1d4ed8' }
+          ]
+        });
+
+        return {
+          status: 'success',
+          action: 'created_axes_and_plot',
+          axesId: newAxesId,
+          expr,
+          instruction: '直角坐标系与函数图像已成功绘制。请立即回复考生并结束本轮。'
+        };
       }
 
       if (category === 'geometry_3d') {
         const geom3dId = `geom3d_${Date.now()}`;
+        const safeShape = shapeType === 'circle' || shapeType === 'square' ? shapeType : undefined;
         canvasActions.push({
+          actionId: `act_axes3d_${geom3dId}`,
           type: 'axes3d',
           id: geom3dId,
           xLabel: 'x',
@@ -353,26 +428,22 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
           color: '#334155'
         });
         const actions = [{ type: 'axes3d', id: geom3dId, xLabel: 'x', yLabel: 'y', zLabel: 'z', color: '#334155' }];
-        if (shapeType) {
-          canvasActions.push({
+        if (safeShape) {
+          const shapeAct = {
+            actionId: `act_shape3d_${geom3dId}`,
             type: 'shape3d',
-            shapeType,
+            shapeType: safeShape,
             plane: plane || 'xy',
             labels: labels || [],
             color: color || '#1d4ed8'
-          });
-          actions.push({
-            type: 'shape3d',
-            shapeType,
-            plane: plane || 'xy',
-            labels: labels || [],
-            color: color || '#1d4ed8'
-          });
+          };
+          canvasActions.push(shapeAct);
+          actions.push(shapeAct);
         }
 
         currentElements.push({
           id: geom3dId,
-          title: `📐 三维几何: ${shapeType || '立体空间'}`,
+          title: `三维几何: ${safeShape || '立体空间'}`,
           actions
         });
 
@@ -380,37 +451,38 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
           status: 'success',
           action: 'created_3d_geometry',
           plane: plane || 'xy',
-          shapeType,
-          instruction: '✅ 三维几何图形已成功生成并绘制在草稿纸上！前端已实时渲染展示。请严禁再次调用绘图工具，请立即向考生输出分析说明。'
+          shapeType: safeShape || 'axes3d',
+          instruction: '三维空间坐标系/示意投影已绘制。请立即回复考生并结束本轮。'
         };
       }
 
-      // 2D 几何图形
+      const safe2dShape = shapeType || 'triangle';
       const geom2dId = `geom2d_${Date.now()}`;
-      canvasActions.push({
+      const defaultLabels = safe2dShape === 'circle'
+        ? ['O', 'r']
+        : safe2dShape === 'square'
+        ? ['A', 'B', 'C', 'D']
+        : ['A', 'B', 'C'];
+      const shapeAct = {
+        actionId: `act_shape2d_${geom2dId}`,
         type: 'shape',
         id: geom2dId,
-        shapeType: shapeType || 'triangle',
-        labels: labels || ['A', 'B', 'C'],
+        shapeType: safe2dShape,
+        labels: (Array.isArray(labels) && labels.length) ? labels : defaultLabels,
         color: color || '#047857'
-      });
+      };
+      canvasActions.push(shapeAct);
       currentElements.push({
         id: geom2dId,
-        title: `📐 平面几何: ${shapeType || '几何图形'}`,
-        actions: [{
-          type: 'shape',
-          id: geom2dId,
-          shapeType: shapeType || 'triangle',
-          labels: labels || ['A', 'B', 'C'],
-          color: color || '#047857'
-        }]
+        title: `平面几何: ${safe2dShape}`,
+        actions: [shapeAct]
       });
 
       return {
         status: 'success',
         action: 'created_2d_shape',
-        shapeType,
-        instruction: '✅ 平面几何图形已成功绘制在草稿纸上！前端已实时渲染展示。请严禁再次调用绘图工具，请立即向考生输出分析说明。'
+        shapeType: safe2dShape,
+        instruction: '平面几何示意图已绘制（注：当前为定比示意草图模板）。请立即向考生说明并结束本轮。'
       };
     }
   });
@@ -418,72 +490,95 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
   // 4. update_or_substitute: 等量代换与就地修改
   const updateSubstitute = defineLoopTool({
     name: 'update_or_substitute',
-    description: '对草稿板上已有的推导步骤执行等量代换、笔误修正、或调整卡片字号缩放比例。',
+    description: '对已有板书执行真正的等量替换、整卡重写纠正或尺寸缩放。substitute 会查找并替换原式中的 sourceEq 为 targetEq 后追加清晰的新行；若要大幅整理步骤请优先用 replace_content。',
     schema: z.object({
-      targetElementId: z.string().describe('要操作的目标板书图元ID'),
+      targetElementId: z.string().describe('目标板书图元 ID'),
       operation: z.enum(['substitute', 'replace_content', 'resize']).describe('操作类型'),
-      sourceEq: z.string().optional().describe('代换源符号/等式，如 "\\cos y"'),
-      targetEq: z.string().optional().describe('代入目标表达式，如 "\\sqrt{1-x^2}"'),
-      replaceContent: z.string().optional().describe('replace_content操作下的完整新板书内容'),
-      scale: z.number().optional().describe('字号缩放比例 (0.8~1.5)'),
-      width: z.number().optional().describe('板书卡片宽度 (480~720)')
+      sourceEq: z.string().optional().describe('被替换的子表达式（如 "\\cos y" 或 "\\sin x"）'),
+      targetEq: z.string().optional().describe('替换后的表达式（如 "\\sqrt{1-x^2}" 或 "x"）'),
+      replaceContent: z.string().optional().describe('replace_content 下的完整新 LaTeX 板书（多行用 \\n 分隔）'),
+      scale: z.number().optional().describe('字号缩放比例 (0.7~1.8)'),
+      width: z.number().optional().describe('板书卡片宽度 (240~700)')
     }),
     execute: ({ targetElementId, operation, sourceEq, targetEq, replaceContent, scale, width }) => {
       const el = currentElements.find((e) => e.id === targetElementId);
       if (!el) return { error: `未找到 ID 为 ${targetElementId} 的图元` };
 
+      const opSig = `upd:${targetElementId}:${operation}:${sourceEq || ''}:${targetEq || ''}:${(replaceContent || '').slice(0, 60)}:${scale || ''}:${width || ''}`;
+      if (executedSignatures.has(opSig)) {
+        return {
+          status: 'already_completed',
+          instruction: '该替换/修改操作已在本轮生效，请勿重复调用，直接向考生回复说明即可。'
+        };
+      }
+      executedSignatures.add(opSig);
+
       if (operation === 'substitute' && sourceEq && targetEq) {
-        const step = `$\\because ${sourceEq} = ${targetEq} \\implies 代入得：$`;
+        const writeAct = (el.actions || []).find((a) => a.type === 'write');
+        const oldText = String(writeAct?.content || '');
+        const lines = oldText.split('\n').map((l) => l.trim()).filter(Boolean);
+        // Find the most recent equation line containing sourceEq and produce a true substituted line
+        const cleanSrc = sourceEq.replace(/^\$+|\$+$/g, '').trim();
+        const cleanDst = targetEq.replace(/^\$+|\$+$/g, '').trim();
+        let matchedLine = [...lines].reverse().find((l) => l.includes(cleanSrc));
+        const substitutedLine = matchedLine
+          ? matchedLine.split(cleanSrc).join(cleanDst)
+          : `$${cleanSrc} \\mapsto ${cleanDst}$`;
+        const step = `$\\because ${cleanSrc} = ${cleanDst}$，代换得：${substitutedLine.startsWith('$') ? substitutedLine : `$${substitutedLine}$`}`;
+
         canvasActions.push({
+          actionId: `act_sub_${targetElementId}_${Date.now()}`,
           type: 'update_element',
           targetElementId,
           operation: 'append',
           content: step
         });
-        if (!el.actions) el.actions = [];
-        el.actions.push({ type: 'write', content: step });
+        mergeWriteIntoMemoryElement(el, step, 'append');
 
         return {
           status: 'success',
           action: 'substituted_equation',
-          sourceEq,
-          targetEq,
-          instruction: '✅ 等量代换步骤已成功追加至板书！前端已实时渲染。请严禁重复调用，请立即输出文本答复总结。'
+          sourceEq: cleanSrc,
+          targetEq: cleanDst,
+          substitutedResult: substitutedLine,
+          instruction: '已将等量代换结果追加到板书。请立即输出简洁中文总结并结束本轮。'
         };
       }
 
       if (operation === 'replace_content' && replaceContent) {
         canvasActions.push({
+          actionId: `act_rep_${targetElementId}_${Date.now()}`,
           type: 'update_element',
           targetElementId,
           operation: 'replace',
           content: replaceContent
         });
-        el.actions = [{ type: 'write', content: replaceContent }];
+        mergeWriteIntoMemoryElement(el, replaceContent, 'replace');
 
         return {
           status: 'success',
           action: 'replaced_content',
-          instruction: '✅ 板书内容已成功就地替换修正！前端已实时渲染。请严禁重复调用，请立即输出文本答复总结。'
+          instruction: '板书已就地替换为最新内容。请立即输出简洁中文总结并结束本轮。'
         };
       }
 
       if (operation === 'resize') {
         canvasActions.push({
+          actionId: `act_resize_${targetElementId}_${Date.now()}`,
           type: 'update_element',
           targetElementId,
           scale: scale || 1.0,
-          width: width || 520
+          width: width || el.width || 520
         });
         el.scale = scale || 1.0;
-        el.width = width || 520;
+        el.width = width || el.width || 520;
 
         return {
           status: 'success',
           action: 'resized_element',
-          scale,
-          width,
-          instruction: '✅ 板书卡片尺寸已成功调整！前端已实时渲染。请严禁重复调用，请立即输出文本答复总结。'
+          scale: el.scale,
+          width: el.width,
+          instruction: '板书卡片尺寸与缩放已调整。请立即回复考生并结束本轮。'
         };
       }
 
@@ -494,14 +589,21 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
   // 5. delete_or_clear: 擦除与清空
   const deleteOrClear = defineLoopTool({
     name: 'delete_or_clear',
-    description: '删除指定板书/图形图元，或一键清空草稿纸全部内容。',
+    description: '删除指定 ID 的板书/图形图元，或一键清空全部画板内容。',
     schema: z.object({
       scope: z.enum(['single_element', 'all_board']).describe('删除范围'),
-      targetElementId: z.string().optional().describe('当 scope 为 single_element 时的目标图元ID')
+      targetElementId: z.string().optional().describe('scope 为 single_element 时的目标图元 ID')
     }),
     execute: ({ scope, targetElementId }) => {
+      const delKey = `del:${scope}:${targetElementId || 'all'}`;
+      if (executedSignatures.has(delKey)) {
+        return { status: 'already_completed', instruction: '擦除操作已完成，请直接告知考生结果。' };
+      }
+      executedSignatures.add(delKey);
+
       if (scope === 'single_element' && targetElementId) {
         canvasActions.push({
+          actionId: `act_del_${targetElementId}_${Date.now()}`,
           type: 'delete_element',
           targetElementId
         });
@@ -512,11 +614,12 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
           status: 'success',
           action: 'deleted_element',
           targetElementId,
-          instruction: '✅ 目标图元已从草稿纸擦除！前端已实时更新。请严禁重复调用，请立即向考生输出答复。'
+          instruction: '目标图元已移除。请立即回复考生并结束本轮。'
         };
       }
       if (scope === 'all_board') {
         canvasActions.push({
+          actionId: `act_clear_${Date.now()}`,
           type: 'clear_board'
         });
         currentElements.length = 0;
@@ -524,25 +627,32 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
         return {
           status: 'success',
           action: 'cleared_all_board',
-          instruction: '✅ 草稿纸画板已全部清空！前端已实时更新。请严禁重复调用，请立即向考生输出答复。'
+          instruction: '画板已全部清空。请立即回复考生并结束本轮。'
         };
       }
       return { status: 'noop' };
     }
   });
 
-  // 6. fill_exam_answer: 自动回填试卷答题区 (全题型支持：选择、填空、判断、主观题)
+  // 6. fill_exam_answer: 自动回填试卷答题区 (严格仅在考生本人明确指定答案时调用)
   const fillExamAnswer = defineLoopTool({
     name: 'fill_exam_answer',
-    description: '将推导结论或考生指定的答案直接填入当前题目的试卷答题区（支持全题型：单选、多选、填空、判断、主观解答题）。当考生说“选A”、“选B”、“填入 1/6”、“答案正确”、“把结论填到答题卡/试卷”时调用。',
+    description: '将考生明确说出的答案或明确指定填入的结论写入试卷答题区。严禁在考场模式下未经考生指令擅自推断或替考生作答并回填！',
     schema: z.object({
-      answer: z.string().describe('填入的具体答案内容。单选/多选题填选项字母如 "A"、"CD"；填空题填具体数值、公式或表达式如 "1/6"、"\\\\sqrt{2}"、"e^x"；判断题填 "正确"/"错误"；主观大题填最终计算结论或规范分步解答'),
-      questionType: z.enum(['choice', 'fill_blank', 'true_false', 'subjective']).optional().describe('当前题目所属题型'),
-      reason: z.string().optional().describe('回填依据或简要结论说明，如 "经麦克劳林展开求导得 a=1/3, b=-1"')
+      answer: z.string().describe('填入内容：单选/多选填字母如 "A"/"CD"；填空填数值/表达式；判断填 "正确"/"错误"'),
+      questionType: z.enum(['choice', 'fill_blank', 'true_false', 'subjective']).optional().describe('题型'),
+      reason: z.string().optional().describe('回填说明')
     }),
     execute: ({ answer, questionType, reason }) => {
       const cleanAns = String(answer || '').trim();
+      const fillKey = `fill:${cleanAns}`;
+      if (executedSignatures.has(fillKey)) {
+        return { status: 'already_completed', instruction: '答案已回填到答题区，请勿重复回填，立即确认即可。' };
+      }
+      executedSignatures.add(fillKey);
+
       canvasActions.push({
+        actionId: `act_fill_${Date.now()}`,
         type: 'fill_answer',
         answer: cleanAns,
         questionType,
@@ -552,7 +662,7 @@ export function createScratchpadTools({ currentElements, canvasActions, onToolEv
         status: 'success',
         action: 'filled_exam_answer',
         answer: cleanAns,
-        instruction: `✅ 答案【${cleanAns}】已成功自动填入试卷答题区！前端已实时同步答题卡并高亮显示。请立即向考生输出简明答复告知已帮其填入。`
+        instruction: `已将考生指定答案【${cleanAns}】同步填入答题区。请简明确认并结束本轮。`
       };
     }
   });
@@ -570,74 +680,79 @@ export async function runScratchpadAgentLoopStream({
   currentBoardElements = [],
   recentConversation = [],
   assistantTone = 'supportive',
-  mode = 'exam_scratchpad', // 模式区分：'exam_scratchpad' (考场草稿辅助·严格防作弊) | 'notebook_tutor' (错题本/解析助教·课后研学)
+  mode = 'exam_scratchpad',
   maxContextTokens = 131072,
   onEvent,
   signal
 }) {
   const canvasActions = [];
-  const currentElements = Array.isArray(currentBoardElements) ? [...currentBoardElements] : [];
+  const currentElements = Array.isArray(currentBoardElements) ? currentBoardElements.map((el) => ({
+    ...el,
+    actions: Array.isArray(el.actions) ? el.actions.map((a) => ({ ...a })) : []
+  })) : [];
 
+  let providerUsage = null;
   const tools = createScratchpadTools({ currentElements, canvasActions });
-  const modelAdapter = new ModelCoreToLoopAdapter(modelInstance);
+  const modelAdapter = new ModelCoreToLoopAdapter(modelInstance, (usage) => {
+    if (usage && (usage.totalTokens || usage.inputTokens || usage.outputTokens)) {
+      providerUsage = usage;
+    }
+  });
 
   const loop = new AgentLoop({
     model: modelAdapter,
     tools,
     config: {
       maxIterations: 6,
-      maxRepeatedCalls: 3,
+      maxRepeatedCalls: 2,
       maxRepairAttempts: 2
     }
   });
 
   const isExamMode = mode === 'exam_scratchpad';
+  const toneRule = TONE_GUIDANCE[assistantTone] || TONE_GUIDANCE.supportive;
+  const boardSummary = buildBoardContextSummary(currentElements);
 
   const systemPrompt = isExamMode
-    ? `你是一名敏捷、智能且富有数理素养的考场草稿助手（Exam Scratchpad Assistant）。
-当前处于考场草稿演练场景，你扮演考生的智能草稿纸书写板、代数演算与几何画图员。
+    ? `你是「考场专属草稿助手」，在严格闭卷防作弊约束下，充当考生的智能演算草稿纸与几何示意图助手。
 
-【核心防作弊底线（只需保证不主动透露外部公式）】：
-1. 唯一防作弊红线：
-   - 严禁在考生未口述且题干未给出的情况下，主动向考生提供外部数学定理、公式展开或直接代做题目（例如考生直接提问“arcsin x 的展开公式是什么？”、“写出麦克劳林展开式给我看”、“这道题最终答案是几”）。
-   - 遇到此类直接索取未知公式的提问，仅需简明温和提示 1 句：“🛡️【考场提示】：请自行回忆该公式，您在草稿纸写下或口述后，我立刻为您进行代换与排版演算。”，严禁长篇大论说教或多条指责。
-2. 积极协助代换、化简与排版演算（完全合规且必须积极执行）：
-   - 只要草稿纸上已经存在考生写下的公式（或题干中已有已知式），当考生要求“把题干公式用我们已知公式替换”、“把第一行代入分子/分母”、“化简式子”、“合并同类项”等，你必须积极、聪明地协助考生完成代换，调用 write_math_derivation 或 update_or_substitute 将代换整理后的推导步骤清晰呈现在草稿板上！
-   - 绝不要死板教条地要求考生把代换后的每个字符都一字不漏地念出来。草稿助手就是要替考生完成代换排版、式子整理与几何画图！
-3. 协助考生全题型自动回填试卷答案（极速答题赋能）：
-   - 无论单选、多选、填空、判断还是主观解答题，当考生口述答案或指示填入试卷答题卡时，必须调用 fill_exam_answer 工具直接回填到试卷答题区：
-     * 【单选/多选题】：考生说“选A”、“选B”、“多选选ACD”、“选第一个”等，回填对应选项字母（如 "A"、"CD"）；
-     * 【填空题】：考生说“填空填 1/6”、“答案是根号3”、“空里填 e^x”、“把结果填入”，回填具体数值、表达式或 LaTeX 规范串（如 "1/6"、"\\sqrt{3}"、"e^x"）；
-     * 【判断题】：考生说“选正确”、“填错误”、“这道题是对的”，回填 "正确" / "错误" 或对应标识；
-     * 【主观计算/证明大题】：考生说“把答案/结论填入试卷”、“将草稿过程誊写到答卷”，将核心计算结论或规范分步推导填入答题区；
-   - 并在文本答复中告知考生已成功填入：“✅ 已为您将答案【{填入的答案内容}】填入试卷答题区！”
-4. 常用工具调用指南：
-   - fill_exam_answer: 自动回填试卷答案（支持单选/多选/填空/判断/大题结论）；
-   - write_math_derivation: 在草稿纸上呈现规范的 LaTeX 演算或代换步骤（1~4 行），如题干公式代入、展开式代换；
-   - draw_geometry_or_plot: 绘制几何图形或函数曲线；
-   - update_or_substitute: 进行就地等量代换或板书局部调整；
-   - read_scratchpad: 查阅草稿板当前内容。
-5. 回复简短利落：
-   - 执行操作后，直接以 1~2 句简明的中文 Markdown 告知考生已完成的代换、板书或答案回填，结束本轮对话。
+${toneRule}
+
+【一、考场防作弊分级红线（必须严格区分）】
+1. 必须拒绝并拦截（严禁写入板书或给出结论）：
+   - 当考生直接索取本题解法/答案（「选几」「答案是什么」「怎么算」「直接帮我做出来」），或索取题干未给出、画板中也未写下的外部定理、等价无穷小替换表、泰勒/麦克劳林展开公式（「sin x 的展开是什么」「洛必达后分子求导是多少但考生自己完全没给式子或思路」）时：
+   - **禁止调用 write_math_derivation / fill_exam_answer**；
+   - 直接以固定标记 \`[BLOCKED]\` 开头回复 1 句简明引导，例如：
+     \`[BLOCKED] 本场处于防作弊考场模式，请先自行回忆相关公式或在草稿上写出关键步骤（也可先口述你的设想式），写好后我立刻帮你代入、化简与排版。\`
+2. 允许并应当积极执行（完全合规）：
+   - 原样抄录或排版整理考生口述的式子、题干中已白纸黑字给出的已知式；
+   - 按考生**明确指定的方法或公式**执行代入、代数恒等变形、移项合并（例如考生已给出「设 $u=\\dots$」或明确说「按某已知式替换第一行中的某项」）；
+   - 绘制函数曲线草图（x∈[-3.5,3.5] 示意）或标准平面/三维几何草图模板；
+   - 仅当考生本人明确说出要填的答案/选项时，才调用 \`fill_exam_answer\` 回填答题卡。
+
+【二、工具高效收敛纪律】
+- 下方【当前草稿板状态】已列出画板上现有全部图元与 ID；除非需核对极长板书细节，否则**不要开局调用 read_scratchpad**，直接用已有 ID 即可。
+- 一次完整的写入请合并成 1 次 \`write_math_derivation\` 调用（单次最多 8 行），不要拆成多轮零碎追加。
+- 任何工具返回成功（\`status: "success"\`）后，**严禁继续调用任何工具**，必须立即直接输出 1~2 句简明中文总结给考生，结束本轮对话。
 `
-    : `你是一名博学、亲切且深入浅出的全能数学名师助教（Post-Exam Notebook Tutor）。
-当前处于【考试结束后的错题本复盘与深度研学阶段】！
-考生已经完成交卷，你拥有完全放开的解题、推导、答疑与拓展权限：
-1. 深入剖析题干考点，给出完整的证明与推导过程（如泰勒展开式的完整求导、二项式展开与逐项积分全流程推导）；
-2. 剖析失分陷阱，解释易错点与等价无穷小代换的适用前提；
-3. 协助考生将关键推导板书落到草稿纸上，并提炼举一反三的变式解法；
-4. 鼓励考生反思总结，助力彻底攻克该类题型！
+    : `你是「错题复盘全能数学助教」（处于交卷后研学阶段，已解除考场防作弊限制）。
 
+${toneRule}
+
+核心职责：
+1. 深度剖析题干考点，给出完整严密的推理与分步演算过程，拆解等价无穷小/泰勒展开/导数链式法则等适用条件与常见失分陷阱；
+2. 借助 \`write_math_derivation\` 将规范推导落到草稿板（一次合并写入，单次最多 8 行），必要时配合 \`draw_geometry_or_plot\` 画函数图像或几何示意图；
+3. 工具执行完成后立即输出简洁清晰的 Markdown 解析与总结，不要重复调用同一工具。
 `;
 
   const fullSystemPrompt = `${systemPrompt}
-
 【当前题目背景】:
-${contextProblem ? contextProblem : '（无特定题目题干）'}`;
+${contextProblem ? contextProblem : '（无特定题目题干）'}
 
-  const messages = [
-    { role: 'system', content: fullSystemPrompt }
-  ];
+【当前草稿板状态】:
+${boardSummary}`;
+
+  const messages = [{ role: 'system', content: fullSystemPrompt }];
 
   let conversationChars = 0;
   if (Array.isArray(recentConversation) && recentConversation.length > 0) {
@@ -652,32 +767,41 @@ ${contextProblem ? contextProblem : '（无特定题目题干）'}`;
     }
   }
 
-  messages.push({
-    role: 'user',
-    content: spokenText
-  });
+  messages.push({ role: 'user', content: spokenText });
 
   const startTime = Date.now();
   let accumulatedOutputTokens = 0;
   let toolCallsCount = 0;
-  // 综合估算输入 Tokens（系统提示词 + 题目背景 + 画板元素 + 历史对话 + 用户输入 + 工具描述）
   const estimatedInputTokens = Math.max(
     1,
     Math.ceil(
-      ((systemPrompt || '').length +
-        (spokenText || '').length +
-        conversationChars +
-        JSON.stringify(currentElements).length +
-        1200) / 2
+      ((fullSystemPrompt || '').length + (spokenText || '').length + conversationChars + 400) / 2
     )
   );
   let currentIteration = 1;
 
+  const buildCurrentMetrics = (outputOverride = null) => {
+    const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
+    const inTok = providerUsage?.inputTokens ?? estimatedInputTokens;
+    const outTok = providerUsage?.outputTokens ?? (outputOverride ?? accumulatedOutputTokens);
+    const totalTok = providerUsage?.totalTokens ?? (inTok + outTok);
+    const speed = Number((Math.max(1, outTok) / elapsedSec).toFixed(1));
+    return {
+      iteration: currentIteration,
+      toolCallsCount,
+      inputTokens: inTok,
+      outputTokens: outTok,
+      totalTokens: totalTok,
+      tokenSpeed: speed,
+      contextTokens: totalTok,
+      maxContextTokens,
+      elapsedTime: Number(elapsedSec.toFixed(2)),
+      usageSource: providerUsage ? 'provider' : 'estimated'
+    };
+  };
+
   try {
-    const generator = loop.runStream({
-      messages,
-      signal
-    });
+    const generator = loop.runStream({ messages, signal });
 
     for await (const event of generator) {
       if (signal?.aborted) break;
@@ -695,20 +819,7 @@ ${contextProblem ? contextProblem : '（无特定题目题干）'}`;
         accumulatedOutputTokens += Math.max(1, Math.ceil(deltaLen / 2));
       }
 
-      const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
-      const tokenSpeed = Number((accumulatedOutputTokens / elapsedSec).toFixed(1));
-      const totalTokens = estimatedInputTokens + accumulatedOutputTokens;
-
-      const metrics = {
-        iteration: currentIteration,
-        toolCallsCount,
-        inputTokens: estimatedInputTokens,
-        outputTokens: accumulatedOutputTokens,
-        totalTokens,
-        tokenSpeed,
-        contextTokens: totalTokens,
-        maxContextTokens
-      };
+      const metrics = buildCurrentMetrics();
 
       if (onEvent) {
         let safeEvent = event;
@@ -719,10 +830,7 @@ ${contextProblem ? contextProblem : '（无特定题目题干）'}`;
           };
         }
 
-        // 斩断流式风暴：纯流式文字（text-delta 与 reasoning-delta）绝不重复全量携带 canvasActions！
-        // 只有当工具执行产生实质画板变动（tool-result）或者循环完成（completed）时才下发 canvasActions
         const shouldIncludeCanvasActions = event.type === 'tool-result' || event.type === 'completed';
-
         onEvent({
           ...safeEvent,
           metrics,
@@ -731,45 +839,22 @@ ${contextProblem ? contextProblem : '（无特定题目题干）'}`;
       }
     }
 
-    const elapsedSec = Math.max(0.1, (Date.now() - startTime) / 1000);
-    const finalMetrics = {
-      iteration: currentIteration,
-      toolCallsCount,
-      inputTokens: estimatedInputTokens,
-      outputTokens: accumulatedOutputTokens,
-      totalTokens: estimatedInputTokens + accumulatedOutputTokens,
-      tokenSpeed: Number((accumulatedOutputTokens / elapsedSec).toFixed(1)),
-      contextTokens: estimatedInputTokens + accumulatedOutputTokens,
-      maxContextTokens,
-      elapsedTime: Number(elapsedSec.toFixed(2))
-    };
-
     return {
       success: true,
       canvasActions,
-      metrics: finalMetrics
+      metrics: buildCurrentMetrics()
     };
   } catch (err) {
     if (signal?.aborted || err.name === 'AbortError' || err.message?.includes('aborted')) {
       if (onEvent) {
         onEvent({
           type: 'aborted',
-          metrics: {
-            iteration: currentIteration,
-            toolCallsCount,
-            inputTokens: estimatedInputTokens,
-            outputTokens: accumulatedOutputTokens,
-            totalTokens: estimatedInputTokens + accumulatedOutputTokens,
-            tokenSpeed: 0,
-            contextTokens: estimatedInputTokens + accumulatedOutputTokens,
-            maxContextTokens
-          }
+          metrics: { ...buildCurrentMetrics(), tokenSpeed: 0 }
         });
       }
       return { success: false, aborted: true, canvasActions };
     }
 
-    // 针对死循环熔断或超轮次熔断的自愈降级处理
     if (
       err.name === 'LoopInfiniteLoopError' ||
       err.name === 'LoopMaxIterationsError' ||
@@ -777,46 +862,23 @@ ${contextProblem ? contextProblem : '（无特定题目题干）'}`;
       err.message?.includes('maximum allowed iterations')
     ) {
       console.warn(`[scratchpad-agent-engine] 触发循环防护熔断 (${err.name}):`, err.message);
-      console.log(`[scratchpad-agent-engine] 自动转为优雅收敛完成 (已有 ${canvasActions.length} 项有效画板操作)。`);
-      
       const fallbackText = canvasActions.length > 0
-        ? '\n\n✅ 板书推导与图形已规范记录至草稿纸。请继续下一步思路。'
-        : '\n\n已完成思路梳理。需要我把哪一步具体推导公式或图形落到草稿纸上吗？请随时告诉我。';
+        ? '\n\n板书推导或图形已更新至草稿纸，请继续下一步思路。'
+        : '\n\n请告诉我您希望在草稿纸上记录哪一步公式，或需要绘制哪类函数/几何草图。';
+      const finalMetrics = buildCurrentMetrics(accumulatedOutputTokens + 16);
 
       if (onEvent) {
-        onEvent({
-          type: 'text-delta',
-          delta: fallbackText
-        });
+        onEvent({ type: 'text-delta', delta: fallbackText });
         onEvent({
           type: 'completed',
-          metrics: {
-            iteration: currentIteration,
-            toolCallsCount,
-            maxIterations: 6,
-            inputTokens: estimatedInputTokens,
-            outputTokens: accumulatedOutputTokens + 20,
-            totalTokens: estimatedInputTokens + accumulatedOutputTokens + 20,
-            tokenSpeed: 0,
-            contextTokens: estimatedInputTokens + accumulatedOutputTokens + 20,
-            maxContextTokens
-          },
+          metrics: finalMetrics,
           canvasActions: [...canvasActions]
         });
       }
       return {
         success: true,
         canvasActions,
-        metrics: {
-          iteration: currentIteration,
-          toolCallsCount,
-          inputTokens: estimatedInputTokens,
-          outputTokens: accumulatedOutputTokens + 20,
-          totalTokens: estimatedInputTokens + accumulatedOutputTokens + 20,
-          tokenSpeed: 0,
-          contextTokens: estimatedInputTokens + accumulatedOutputTokens + 20,
-          maxContextTokens
-        }
+        metrics: finalMetrics
       };
     }
 

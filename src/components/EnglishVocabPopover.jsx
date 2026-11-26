@@ -112,7 +112,7 @@ function parseVocabEntries(info) {
     const lines = def.split('\n').map((l) => l.trim()).filter(Boolean);
     const lineEntries = [];
     for (const line of lines) {
-      const match = line.match(/^(v\.|n\.|adj\.|adv\.|prep\.|conj\.|pron\.|art\.)\s*[-:：\s]?\s*(.*)$/i);
+      const match = line.match(/^(v\.|n\.|adj\.|adv\.|prep\.|conj\.|pron\.|art\.)\s*(?:-|:|：|\s)?\s*(.*)$/i);
       if (match) {
         lineEntries.push({ pos: match[1].toLowerCase(), meaning: match[2].trim() });
       } else {

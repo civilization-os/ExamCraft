@@ -4,6 +4,122 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --ec-primary: 53 37 205;
+    --ec-primary-hover: 43 30 181;
+    --ec-primary-container: 79 70 229;
+    --ec-primary-fixed: 226 223 255;
+    --ec-primary-fixed-dim: 195 192 255;
+    --ec-on-primary: 255 255 255;
+    --ec-on-primary-container: 218 215 255;
+    --ec-on-primary-fixed: 15 0 105;
+    --ec-on-primary-fixed-variant: 51 35 204;
+    --ec-inverse-primary: 195 192 255;
+
+    --ec-secondary: 0 108 74;
+    --ec-secondary-container: 130 245 193;
+    --ec-secondary-fixed: 133 248 196;
+    --ec-secondary-fixed-dim: 104 219 169;
+    --ec-on-secondary: 255 255 255;
+    --ec-on-secondary-container: 0 113 78;
+    --ec-on-secondary-fixed: 0 33 20;
+    --ec-on-secondary-fixed-variant: 0 81 55;
+
+    --ec-tertiary: 149 0 41;
+    --ec-tertiary-container: 194 0 56;
+    --ec-tertiary-fixed: 255 218 218;
+    --ec-tertiary-fixed-dim: 255 179 182;
+    --ec-on-tertiary: 255 255 255;
+    --ec-on-tertiary-container: 255 208 210;
+    --ec-on-tertiary-fixed: 64 0 12;
+    --ec-on-tertiary-fixed-variant: 146 0 40;
+
+    --ec-surface: 250 248 255;
+    --ec-surface-bright: 250 248 255;
+    --ec-surface-dim: 210 217 244;
+    --ec-surface-tint: 77 68 227;
+    --ec-surface-variant: 218 226 253;
+    --ec-surface-container-lowest: 255 255 255;
+    --ec-surface-container-low: 242 243 255;
+    --ec-surface-container: 234 237 255;
+    --ec-surface-container-high: 226 231 255;
+    --ec-surface-container-highest: 218 226 253;
+
+    --ec-on-surface: 19 27 46;
+    --ec-on-surface-variant: 70 69 85;
+    --ec-inverse-surface: 40 48 68;
+    --ec-inverse-on-surface: 238 240 255;
+
+    --ec-background: 250 248 255;
+    --ec-on-background: 19 27 46;
+
+    --ec-outline: 119 117 135;
+    --ec-outline-variant: 199 196 216;
+
+    --ec-error: 186 26 26;
+    --ec-error-container: 255 218 214;
+    --ec-on-error: 255 255 255;
+    --ec-on-error-container: 147 0 10;
+  }
+
+  .dark {
+    --ec-primary: 102 94 245;
+    --ec-primary-hover: 86 78 230;
+    --ec-primary-container: 82 74 224;
+    --ec-primary-fixed: 47 44 106;
+    --ec-primary-fixed-dim: 82 76 178;
+    --ec-on-primary: 255 255 255;
+    --ec-on-primary-container: 232 230 255;
+    --ec-on-primary-fixed: 226 223 255;
+    --ec-on-primary-fixed-variant: 199 196 255;
+    --ec-inverse-primary: 165 160 255;
+
+    --ec-secondary: 15 148 103;
+    --ec-secondary-container: 14 78 58;
+    --ec-secondary-fixed: 16 92 68;
+    --ec-secondary-fixed-dim: 35 148 110;
+    --ec-on-secondary: 255 255 255;
+    --ec-on-secondary-container: 156 247 207;
+    --ec-on-secondary-fixed: 167 249 213;
+    --ec-on-secondary-fixed-variant: 110 231 183;
+
+    --ec-tertiary: 251 113 133;
+    --ec-tertiary-container: 136 19 55;
+    --ec-tertiary-fixed: 92 17 40;
+    --ec-tertiary-fixed-dim: 159 18 57;
+    --ec-on-tertiary: 255 255 255;
+    --ec-on-tertiary-container: 255 208 214;
+    --ec-on-tertiary-fixed: 255 224 228;
+    --ec-on-tertiary-fixed-variant: 253 164 175;
+
+    --ec-surface: 11 15 26;
+    --ec-surface-bright: 32 39 58;
+    --ec-surface-dim: 8 11 19;
+    --ec-surface-tint: 129 124 255;
+    --ec-surface-variant: 39 46 69;
+    --ec-surface-container-lowest: 17 23 39;
+    --ec-surface-container-low: 23 30 49;
+    --ec-surface-container: 30 38 61;
+    --ec-surface-container-high: 38 48 75;
+    --ec-surface-container-highest: 48 59 90;
+
+    --ec-on-surface: 235 239 250;
+    --ec-on-surface-variant: 169 178 204;
+    --ec-inverse-surface: 22 29 48;
+    --ec-inverse-on-surface: 235 239 250;
+
+    --ec-background: 11 15 26;
+    --ec-on-background: 235 239 250;
+
+    --ec-outline: 133 142 170;
+    --ec-outline-variant: 58 68 96;
+
+    --ec-error: 248 113 113;
+    --ec-error-container: 109 22 28;
+    --ec-on-error: 255 255 255;
+    --ec-on-error-container: 254 202 202;
+  }
+
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
@@ -53,11 +169,11 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: #c7c4d8;
+    background: rgb(var(--ec-outline-variant));
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #777587;
+    background: rgb(var(--ec-outline));
   }
 }
 
@@ -93,7 +209,7 @@
 }
 
 .exam-english-passage .math-markdown strong {
-  color: #3825d8;
+  color: rgb(var(--ec-primary));
   white-space: nowrap;
   font-weight: 700;
 }
@@ -138,6 +254,57 @@ math-field.exam-math-field::part(menu-toggle) {
 
 .dark .exam-vocab-highlight:hover {
   background-color: rgba(245, 158, 11, 0.42);
+}
+
+@layer utilities {
+  .outline-hidden {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+
+  .animate-in {
+    animation: examcraft-enter 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .fade-in {
+    --enter-opacity: 0;
+  }
+  .zoom-in-95 {
+    --enter-scale: 0.95;
+  }
+  .slide-in-from-top-3 {
+    --enter-y: -0.75rem;
+  }
+  .slide-in-from-top-4 {
+    --enter-y: -1rem;
+  }
+  .slide-in-from-bottom-2 {
+    --enter-y: 0.5rem;
+  }
+  .slide-in-from-bottom-5 {
+    --enter-y: 1.25rem;
+  }
+}
+
+@keyframes examcraft-enter {
+  from {
+    opacity: var(--enter-opacity, 1);
+    transform: translate3d(0, var(--enter-y, 0), 0) scale(var(--enter-scale, 1));
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .animate-fade-in,
+  .animate-scale-up,
+  .animate-shake,
+  .exam-submit-progress-sweep {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* Print Styles */

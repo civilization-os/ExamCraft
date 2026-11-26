@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.5.0"><img src="https://img.shields.io/badge/Release-v1.5.0-blue.svg?logo=github" alt="Release v1.5.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/Release-v1.6.0-blue.svg?logo=github" alt="Release v1.6.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0. In-Exam AI Vocab Lookup & Anti-Spoiler Dual-Switch System (v1.5.0) 🆕
+### 0. Unified File-First Exam Generator, Guarded Scratchpad Agent & Dual-Theme UI Polish (v1.6.0) 🆕
+- **File-First Exam Generator Workbench**: Consolidated separate upload & Markdown editor tabs into one drag-and-drop workbench (`PDF / MD / TXT / TEX`) with a collapsible inline raw source drawer, UTF-8/GB18030 smart decoding, dynamic PDF line grouping, range-score rules, `120s` LLM batch timeouts, controlled 2-worker concurrency, per-batch retry, and automatic KaTeX wrapping for bare TeX answers.
+- **Scratchpad Agent Loop & Platform Polish**: Guarded single-tool reasoning loop with anti-cheat tutoring, unified dark/light/system theme polarity, global toast notifications, error boundaries, and mobile viewport responsiveness.
+
+### 0.1 In-Exam AI Vocab Lookup & Anti-Spoiler Dual-Switch System (v1.5.0)
 - **Anti-Spoiler Dual-Switch Framework**:
   - Global Header toggle allows learners to choose between pure marking capsule mode and instant lookup mode;
   - Local card-level toggle enables quick `[ 👁️ View Meaning / 🙈 Collapse ]` switches on demand;
