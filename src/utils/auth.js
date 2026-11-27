@@ -320,3 +320,71 @@ export async function apiDeleteExamSession(paperId) {
   }
   return true;
 }
+
+export async function apiAdminGetModelConfig() {
+  const res = await authFetch('/api/model/config');
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '读取模型配置失败');
+  return data;
+}
+
+export async function apiAdminSaveModelConfig(payload) {
+  const res = await authFetch('/api/model/config', {
+    method: 'POST',
+    body: payload
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '保存模型配置失败');
+  return data;
+}
+
+export async function apiAdminTestModelConfig(payload) {
+  const res = await authFetch('/api/model/test', {
+    method: 'POST',
+    body: payload
+  });
+  const data = await res.json();
+  if (!res.ok) return { ...data, success: false };
+  return data;
+}
+
+export async function apiAdminGetModelStatus(forceRefresh = false) {
+  const res = await authFetch(`/api/model/status${forceRefresh ? '?refresh=1' : ''}`);
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '读取模型状态失败');
+  return data;
+}
+
+export async function apiAdminGetModelUsage() {
+  const res = await authFetch('/api/model/usage');
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '读取模型调用流水失败');
+  return data;
+}
+
+export async function apiAdminListUsers() {
+  const res = await authFetch('/api/admin/users');
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '读取平台用户列表失败');
+  return data;
+}
+
+export async function apiAdminUpdateUserRole(userId, role) {
+  const res = await authFetch(`/api/admin/users/${encodeURIComponent(userId)}/role`, {
+    method: 'POST',
+    body: { role }
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '调整用户角色失败');
+  return data;
+}
+
+export async function apiAdminResetUserPassword(userId, newPassword) {
+  const res = await authFetch(`/api/admin/users/${encodeURIComponent(userId)}/reset-password`, {
+    method: 'POST',
+    body: { newPassword }
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) throw new Error(data.error || '重置用户密码失败');
+  return data;
+}

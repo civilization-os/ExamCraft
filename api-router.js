@@ -27,6 +27,12 @@ import {
   saveUserSubjects,
   migrateUserLocalData,
   requireAuth,
+  requireAdmin,
+  getRequestUserIfAuthenticated,
+  getBuiltInAdminUsername,
+  listAllUsersForAdmin,
+  updateUserRoleByAdmin,
+  resetUserPasswordByAdmin,
   verifyToken,
   getTotalUserCount
 } from './user-storage.js';
@@ -223,12 +229,21 @@ function maskKey(key) {
   return key.slice(0, 4) + '••••••••' + key.slice(-4);
 }
 
-function getPublicModelConfig() {
+function getAdminModelConfig() {
   const { apiKey, ...safeConfig } = currentConfig;
   return {
     ...safeConfig,
     apiKeyMasked: maskKey(apiKey),
     hasApiKey: Boolean(apiKey && apiKey.trim())
+  };
+}
+
+function getCompactUserModelConfig() {
+  return {
+    providerMode: currentConfig.providerMode,
+    modelName: currentConfig.modelName,
+    hasApiKey: Boolean(currentConfig.apiKey && currentConfig.apiKey.trim()),
+    structuredRetryLimit: currentConfig.structuredRetryLimit
   };
 }
 
@@ -1267,11 +1282,13 @@ ${questionsSnippet}
 // 用户认证与账号管理接口 (Auth Endpoints)
 // ==========================================
 
-// GET /api/auth/status — 获取平台用户状态（是否已有管理员等）
+// GET /api/auth/status — 获取平台用户状态（包含内置管理员标识）
 apiRouter.get('/auth/status', (req, res) => {
   res.json({
     success: true,
-    hasUsers: getTotalUserCount() > 0
+    hasUsers: getTotalUserCount() > 0,
+    hasBuiltInAdmin: true,
+    builtInAdminUsername: getBuiltInAdminUsername()
   });
 });
 
@@ -1627,16 +1644,39 @@ apiRouter.delete('/user/exam-session/:paperId', requireAuth, (req, res) => {
   }
 });
 
-// GET /api/model/config
+// GET /api/model/config — 管理员获取完整路由参数，普通用户/游客仅获取最小能力摘要
 apiRouter.get('/model/config', (req, res) => {
-  res.json({
+  const user = getRequestUserIfAuthenticated(req);
+  if (user?.role === 'admin') {
+    return res.json({
+      success: true,
+      scope: 'admin',
+      config: getAdminModelConfig()
+    });
+  }
+  return res.json({
     success: true,
-    config: getPublicModelConfig()
+    scope: 'user',
+    config: getCompactUserModelConfig()
   });
 });
 
-// GET /api/model/usage — local token and call ledger; prompts and API keys are never stored.
+// GET /api/model/status — 普通用户仅感知引擎可用状态，管理员获取今日费用与钱包余额
 apiRouter.get('/model/status', async (req, res) => {
+  const user = getRequestUserIfAuthenticated(req);
+  const publicModel = {
+    providerMode: currentConfig.providerMode,
+    modelName: currentConfig.modelName,
+    hasApiKey: Boolean(currentConfig.apiKey?.trim())
+  };
+  if (user?.role !== 'admin') {
+    return res.json({
+      success: true,
+      scope: 'user',
+      model: publicModel
+    });
+  }
+
   const today = getShanghaiDateKey(new Date());
   const dailyUsage = loadDailyUsage();
   const firstDay = new Date(`${today}T00:00:00Z`);
@@ -1653,11 +1693,8 @@ apiRouter.get('/model/status', async (req, res) => {
     : { checkedAt: 0, data: null, error: '' };
   res.json({
     success: true,
-    model: {
-      providerMode: currentConfig.providerMode,
-      modelName: currentConfig.modelName,
-      hasApiKey: Boolean(currentConfig.apiKey?.trim())
-    },
+    scope: 'admin',
+    model: publicModel,
     today: dailyUsage[today] || { date: today, calls: 0, inputTokens: 0, outputTokens: 0, tokens: 0, pricedCalls: 0, estimatedCostCny: 0 },
     allTime: sumDailyUsage(Object.values(dailyUsage)),
     recentDays,
@@ -1667,7 +1704,7 @@ apiRouter.get('/model/status', async (req, res) => {
   });
 });
 
-apiRouter.get('/model/usage', (req, res) => {
+apiRouter.get('/model/usage', requireAdmin, (req, res) => {
   try {
     const records = fs.existsSync(MODEL_USAGE_FILE)
       ? JSON.parse(fs.readFileSync(MODEL_USAGE_FILE, 'utf8'))
@@ -1685,22 +1722,9 @@ apiRouter.get('/model/usage', (req, res) => {
   }
 });
 
-// POST /api/model/config
-apiRouter.post('/model/config', (req, res) => {
+// POST /api/model/config — 仅管理员可修改全平台模型与 API Key 配置
+apiRouter.post('/model/config', requireAdmin, (req, res) => {
   try {
-    // 平台已有注册用户时，严格保护模型密钥，仅允许管理员修改全局模型配置
-    if (getTotalUserCount() > 0) {
-      const authHeader = req.headers.authorization;
-      if (!authHeader || !authHeader.startsWith('Bearer ')) {
-        return res.status(401).json({ success: false, error: '修改全局模型配置需先登录管理员账号' });
-      }
-      const token = authHeader.slice(7).trim();
-      const decoded = verifyToken(token);
-      if (!decoded || decoded.role !== 'admin') {
-        return res.status(403).json({ success: false, error: '权限不足：仅管理员账号有权修改平台模型与 API Key' });
-      }
-    }
-
     const newConfig = req.body;
     if (newConfig.apiKey && newConfig.apiKey.includes('••••••••')) {
       newConfig.apiKey = currentConfig.apiKey;
@@ -1731,7 +1755,7 @@ apiRouter.post('/model/config', (req, res) => {
     res.json({
       success: true,
       message: '模型与 API Key 配置保存成功',
-      config: getPublicModelConfig()
+      config: getAdminModelConfig()
     });
   } catch (err) {
     res.status(400).json({
@@ -1741,8 +1765,8 @@ apiRouter.post('/model/config', (req, res) => {
   }
 });
 
-// POST /api/model/test
-apiRouter.post('/model/test', async (req, res) => {
+// POST /api/model/test — 仅管理员可测试上游大模型连通性
+apiRouter.post('/model/test', requireAdmin, async (req, res) => {
   const startTime = Date.now();
   try {
     const configToTest = req.body?.modelName ? { ...req.body, maxRetries: 0, maxTokens: 256 } : currentConfig;
@@ -1782,6 +1806,60 @@ apiRouter.post('/model/test', async (req, res) => {
       success: false,
       latencyMs,
       error: `模型连接测试失败: ${err.message}`
+    });
+  }
+});
+
+// ==========================================
+// 平台管理员控制台接口 (Admin Management Endpoints)
+// ==========================================
+
+apiRouter.get('/admin/users', requireAdmin, (req, res) => {
+  try {
+    res.json({
+      success: true,
+      builtInAdminUsername: getBuiltInAdminUsername(),
+      users: listAllUsersForAdmin()
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message || '读取平台用户列表失败'
+    });
+  }
+});
+
+apiRouter.post('/admin/users/:id/role', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { role } = req.body || {};
+    const updated = updateUserRoleByAdmin(id, role, req.user.id);
+    res.json({
+      success: true,
+      message: updated.role === 'admin' ? `已将 ${updated.username} 设为管理员` : `已将 ${updated.username} 调整为普通用户`,
+      user: updated
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error.message || '调整用户角色失败'
+    });
+  }
+});
+
+apiRouter.post('/admin/users/:id/reset-password', requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { newPassword } = req.body || {};
+    const target = resetUserPasswordByAdmin(id, newPassword);
+    res.json({
+      success: true,
+      message: `已重置账号 ${target.username} 的登录密码`
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error.message || '重置用户密码失败'
     });
   }
 });

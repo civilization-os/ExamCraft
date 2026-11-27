@@ -9,6 +9,7 @@ import ExamResultReportView from './views/ExamResultReportView';
 import MistakeNotebookView from './views/MistakeNotebookView';
 import VocabularyFlashcardsView from './views/VocabularyFlashcardsView';
 import SettingsView from './views/SettingsView';
+import AdminConsoleView from './views/AdminConsoleView';
 import AuthView from './views/AuthView';
 import UserProfileModal from './components/UserProfileModal';
 import GlobalToastHost from './components/GlobalToastHost';
@@ -33,7 +34,7 @@ import { inferPaperSubject } from './utils/paperSubject';
 import { mergeAnswersSmartly } from './stores/useExamSessionStore';
 import { DEFAULT_TEST_MATH_PAPER, DEFAULT_MOCK_PAPERS } from './data/mockPapers';
 
-const APP_PATHS = new Set(['dashboard', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'exam-room', 'exam-result', 'login']);
+const APP_PATHS = new Set(['dashboard', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'admin', 'exam-room', 'exam-result', 'login']);
 
 function getPathFromLocation() {
   const hashPath = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
@@ -734,6 +735,7 @@ export default function App() {
         {currentPath === 'dashboard' && (
           <DashboardView
             papers={papers}
+            currentUser={currentUser}
             onNavigate={setCurrentPath}
             onStartExam={handleStartExam}
           />
@@ -772,7 +774,19 @@ export default function App() {
         )}
 
         {currentPath === 'settings' && (
-          <SettingsView />
+          <SettingsView
+            currentUser={currentUser}
+            onNavigate={setCurrentPath}
+            onOpenAuth={() => setCurrentPath('login')}
+          />
+        )}
+
+        {currentPath === 'admin' && (
+          <AdminConsoleView
+            currentUser={currentUser}
+            onNavigate={setCurrentPath}
+            onOpenAuth={() => setCurrentPath('login')}
+          />
         )}
 
         {currentPath === 'exam-room' && (

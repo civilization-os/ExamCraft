@@ -26,7 +26,8 @@
 
 ## 🌟 Key Features
 
-### 0. Unified File-First Exam Generator, Guarded Scratchpad Agent & Dual-Theme UI Polish (v1.6.0) 🆕
+### 0. Role-Layered Settings & Built-in Admin, Unified File-First Exam Generator & Guarded Scratchpad Agent (v1.6.0) 🆕
+- **Role-Layered Settings & Built-in Administrator (`admin`)**: Separated personal study preferences (`#/settings`) from the dedicated Administrator Console (`#/admin`, protected by RBAC `requireAdmin` middleware). Regular users and guests only see personal appearance/exam settings and engine readiness; only admins manage global LLM routing, API keys, billing ledgers, DeepSeek wallet balance, and user roles/password resets.
 - **File-First Exam Generator Workbench**: Consolidated separate upload & Markdown editor tabs into one drag-and-drop workbench (`PDF / MD / TXT / TEX`) with a collapsible inline raw source drawer, UTF-8/GB18030 smart decoding, dynamic PDF line grouping, range-score rules, `120s` LLM batch timeouts, controlled 2-worker concurrency, per-batch retry, and automatic KaTeX wrapping for bare TeX answers.
 - **Scratchpad Agent Loop & Platform Polish**: Guarded single-tool reasoning loop with anti-cheat tutoring, unified dark/light/system theme polarity, global toast notifications, error boundaries, and mobile viewport responsiveness.
 

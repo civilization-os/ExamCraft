@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { APP_VERSION } from '../config/version';
 import { UserAvatar } from './UserProfileModal';
-import { getGuestProfile } from '../utils/auth';
+import { authFetch, getGuestProfile, getToken } from '../utils/auth';
 import {
   getThemePreference,
   resolveEffectiveTheme,
@@ -61,13 +61,16 @@ export default function Header({
     };
   }, [isUserMenuOpen, isMobileNavOpen]);
 
+  const isAdmin = currentUser?.role === 'admin';
+
   useEffect(() => {
     let active = true;
     let requestPending = false;
     const refresh = () => {
       if (requestPending) return;
       requestPending = true;
-      fetch('/api/model/status')
+      const req = getToken() ? authFetch('/api/model/status') : fetch('/api/model/status');
+      req
       .then((res) => res.json())
       .then((data) => {
         if (active && data.success) setModelStatus(data);
@@ -80,19 +83,22 @@ export default function Header({
     const onConfigUpdated = () => refresh();
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') refresh(); };
     window.addEventListener('examcraft-model-config-updated', onConfigUpdated);
+    window.addEventListener('examcraft-auth-changed', onConfigUpdated);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(intervalId);
       window.removeEventListener('examcraft-model-config-updated', onConfigUpdated);
+      window.removeEventListener('examcraft-auth-changed', onConfigUpdated);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.role]);
 
   const refreshBalance = async () => {
+    if (!isAdmin) return;
     setIsRefreshingStatus(true);
     try {
-      const res = await fetch('/api/model/status?refresh=1');
+      const res = await authFetch('/api/model/status?refresh=1');
       const data = await res.json();
       if (data.success) setModelStatus(data);
     } catch {}
@@ -110,14 +116,15 @@ export default function Header({
     { path: 'paper-library', label: '试卷库', icon: 'library_books' },
     { path: 'question-bank', label: '我的题集', icon: 'collections_bookmark' },
     { path: 'vocabulary', label: '词汇/背单词', icon: 'menu_book' },
-    { path: 'settings', label: '系统设置', icon: 'settings' }
+    { path: 'settings', label: '偏好设置', icon: 'tune' },
+    ...(isAdmin ? [{ path: 'admin', label: '管理后台', icon: 'admin_panel_settings' }] : [])
   ];
 
   return (
     <header ref={headerRef} className="fixed top-0 w-full z-50 bg-surface-container-lowest/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container/60 transition-all">
       <div className="h-14 w-full px-3 sm:px-margin-desktop flex items-center justify-between gap-2">
         {/* Brand / Logo */}
-        <div className="flex items-center gap-3 xl:gap-space-xl min-w-0">
+        <div className="flex items-center gap-2 xl:gap-5 min-w-0 flex-1">
           <button
             onClick={() => setCurrentPath('dashboard')}
             className="flex items-center gap-2 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md shrink-0 whitespace-nowrap"
@@ -136,7 +143,7 @@ export default function Header({
           </button>
 
           {/* Desktop Nav */}
-          <nav className="hidden lg:flex items-center gap-1 relative shrink-0">
+          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 relative min-w-0 shrink-0">
             {navItems.map((item) => {
               const isActive = currentPath === item.path;
               return (
@@ -145,7 +152,7 @@ export default function Header({
                   onClick={() => setCurrentPath(item.path)}
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.96 }}
-                  className={`relative px-2.5 xl:px-space-md py-1.5 rounded-lg font-label-md text-label-md transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  className={`relative px-2 xl:px-2.5 py-1.5 rounded-lg font-label-md text-[13px] xl:text-label-md transition-colors cursor-pointer flex items-center gap-1 xl:gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-primary font-semibold'
                       : 'text-on-surface-variant hover:text-on-surface'
@@ -158,7 +165,7 @@ export default function Header({
                       transition={{ type: 'spring', bounce: 0.16, duration: 0.38 }}
                     />
                   )}
-                  <span className="relative z-10 material-symbols-outlined text-[17px] opacity-75 shrink-0" aria-hidden="true">{item.icon}</span>
+                  <span className="relative z-10 hidden xl:inline-block material-symbols-outlined text-[16px] opacity-75 shrink-0" aria-hidden="true">{item.icon}</span>
                   <span className="relative z-10 whitespace-nowrap">{item.label}</span>
                 </motion.button>
               );
@@ -168,39 +175,43 @@ export default function Header({
 
         {/* Right Telemetry & Actions */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {/* Model Core Engine Status Indicator */}
+          {/* Model Core Engine Status Indicator (Admin sees full cost & wallet; normal users see concise readiness only) */}
           <button
-            onClick={() => setCurrentPath('settings')}
-            title="点击前往设置模型与 API Key"
+            onClick={() => setCurrentPath(isAdmin ? 'admin' : 'settings')}
+            title={isAdmin ? '点击进入管理员控制台配置模型与密钥' : '查看个人偏好与引擎状态'}
             className={`hidden 2xl:flex items-center gap-space-xs py-1 px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               modelStatus?.model?.hasApiKey
                 ? 'bg-secondary/10 border-secondary/30 text-secondary hover:bg-secondary/20'
-                : 'bg-tertiary/10 border-tertiary/30 text-tertiary hover:bg-tertiary/20 animate-pulse'
+                : 'bg-tertiary/10 border-tertiary/30 text-tertiary hover:bg-tertiary/20'
             }`}
           >
             <span className={`w-2 h-2 rounded-full ${modelStatus?.model?.hasApiKey ? 'bg-secondary' : 'bg-tertiary'}`}></span>
             <span>
               {modelStatus?.model?.hasApiKey
-                ? `${modelStatus.model.providerMode === 'deepseek-official' ? 'DeepSeek 官方' : '模型就绪'} · ${modelStatus.model.modelName}`
-                : '未输入 API Key (点击配置)'}
+                ? `${isAdmin ? (modelStatus.model.providerMode === 'deepseek-official' ? 'DeepSeek 官方' : '模型就绪') : 'AI 引擎就绪'} · ${modelStatus.model.modelName}`
+                : (isAdmin ? '未输入 API Key (点击配置)' : 'AI 未启用 (本地模式)')}
             </span>
           </button>
 
-          <div className="hidden 2xl:flex items-center gap-1.5 rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-2.5 py-1 font-label-mono text-[11px] text-on-surface-variant whitespace-nowrap shrink-0" title="自本地用量记录启用后的估算数据；实际扣款请以服务商账单为准">
-            <span className="material-symbols-outlined text-[14px] text-primary">payments</span>
-            <span>今日 {todayCostKnown ? `¥${todayCost.toFixed(4)}` : '¥—'}</span>
-            <span className="text-outline">·</span>
-            <span>{todayTokens.toLocaleString()} tokens</span>
-          </div>
+          {isAdmin && (
+            <>
+              <div className="hidden 2xl:flex items-center gap-1.5 rounded-lg border border-outline-variant/30 bg-surface-container-lowest px-2.5 py-1 font-label-mono text-[11px] text-on-surface-variant whitespace-nowrap shrink-0" title="自本地用量记录启用后的估算数据；实际扣款请以服务商账单为准">
+                <span className="material-symbols-outlined text-[14px] text-primary">payments</span>
+                <span>今日 {todayCostKnown ? `¥${todayCost.toFixed(4)}` : '¥—'}</span>
+                <span className="text-outline">·</span>
+                <span>{todayTokens.toLocaleString()} tokens</span>
+              </div>
 
-          {modelStatus?.model?.providerMode === 'deepseek-official' && (
-            <div className="hidden 2xl:flex items-center gap-1 rounded-lg border border-secondary/25 bg-secondary/5 px-2 py-1 font-label-mono text-[11px] text-secondary whitespace-nowrap shrink-0" title={modelStatus.balanceError || (modelStatus.balanceCheckedAt ? `余额查询于 ${new Date(modelStatus.balanceCheckedAt).toLocaleTimeString()} 更新` : '查询 DeepSeek 官方账户余额')}>
-              <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
-              <span>{walletBalance ? `钱包 ${walletBalance.currency === 'CNY' ? '¥' : '$'}${walletBalance.totalBalance.toFixed(2)}` : (modelStatus.balanceError ? '钱包查询失败' : '读取钱包…')}</span>
-              <button type="button" aria-label="刷新 DeepSeek 钱包余额" onClick={refreshBalance} className="ml-0.5 inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-secondary/10 transition-colors cursor-pointer" title="刷新余额">
-                <span className={`material-symbols-outlined text-[15px] ${isRefreshingStatus ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
-              </button>
-            </div>
+              {modelStatus?.model?.providerMode === 'deepseek-official' && (
+                <div className="hidden 2xl:flex items-center gap-1 rounded-lg border border-secondary/25 bg-secondary/5 px-2 py-1 font-label-mono text-[11px] text-secondary whitespace-nowrap shrink-0" title={modelStatus.balanceError || (modelStatus.balanceCheckedAt ? `余额查询于 ${new Date(modelStatus.balanceCheckedAt).toLocaleTimeString()} 更新` : '查询 DeepSeek 官方账户余额')}>
+                  <span className="material-symbols-outlined text-[14px]">account_balance_wallet</span>
+                  <span>{walletBalance ? `钱包 ${walletBalance.currency === 'CNY' ? '¥' : '$'}${walletBalance.totalBalance.toFixed(2)}` : (modelStatus.balanceError ? '钱包查询失败' : '读取钱包…')}</span>
+                  <button type="button" aria-label="刷新 DeepSeek 钱包余额" onClick={refreshBalance} className="ml-0.5 inline-flex items-center justify-center w-7 h-7 rounded-md hover:bg-secondary/10 transition-colors cursor-pointer" title="刷新余额">
+                    <span className={`material-symbols-outlined text-[15px] ${isRefreshingStatus ? 'animate-spin' : ''}`} aria-hidden="true">refresh</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           {/* Quick Enter Exam Room Button */}
@@ -275,7 +286,7 @@ export default function Header({
                     className="w-8 h-8 group-hover:scale-105 transition-transform"
                     textFallback={currentUser.username}
                   />
-                  <div className="hidden sm:flex flex-col text-left">
+                  <div className="hidden sm:flex lg:hidden xl:flex flex-col text-left">
                     <span className="text-xs font-semibold text-on-surface leading-tight flex items-center gap-1">
                       {currentUser.nickname || currentUser.username}
                       {currentUser.role === 'admin' && (
@@ -319,6 +330,33 @@ export default function Header({
                       </div>
 
                       <div className="py-1">
+                        {isAdmin && (
+                          <>
+                            <div className="mx-3 my-1.5 px-2.5 py-2 rounded-lg bg-surface-container-low border border-outline-variant/25 text-[11px] font-mono space-y-1">
+                              <div className="flex items-center justify-between text-on-surface-variant">
+                                <span>今日消耗</span>
+                                <span className="font-semibold text-on-surface">{todayCostKnown ? `¥${todayCost.toFixed(4)}` : '¥—'} · {todayTokens.toLocaleString()}</span>
+                              </div>
+                              {modelStatus?.model?.providerMode === 'deepseek-official' && (
+                                <div className="flex items-center justify-between text-secondary">
+                                  <span>DeepSeek 钱包</span>
+                                  <span className="font-bold">{walletBalance ? `${walletBalance.currency === 'CNY' ? '¥' : '$'}${walletBalance.totalBalance.toFixed(2)}` : (modelStatus.balanceError || '查询中')}</span>
+                                </div>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsUserMenuOpen(false);
+                                setCurrentPath('admin');
+                              }}
+                              className="w-full text-left px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/10 flex items-center gap-2 cursor-pointer transition-colors"
+                            >
+                              <span className="material-symbols-outlined text-[16px]">admin_panel_settings</span>
+                              <span>管理员控制台</span>
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => {

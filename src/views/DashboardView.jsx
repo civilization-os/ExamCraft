@@ -1,10 +1,12 @@
 import React from 'react';
 import { motion } from 'motion/react';
 import { APP_VERSION } from '../config/version';
+import { authFetch, getToken } from '../utils/auth';
 
 const TOKEN_DAY_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 
-export default function DashboardView({ onNavigate, papers, onStartExam }) {
+export default function DashboardView({ onNavigate, papers, onStartExam, currentUser = null }) {
+  const isAdmin = currentUser?.role === 'admin';
   const [modelStatus, setModelStatus] = React.useState(null);
 
   React.useEffect(() => {
@@ -13,7 +15,8 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
     const refresh = () => {
       if (requestPending) return;
       requestPending = true;
-      fetch('/api/model/status')
+      const req = getToken() ? authFetch('/api/model/status') : fetch('/api/model/status');
+      req
         .then((res) => res.json())
         .then((data) => { if (active && data.success) setModelStatus(data); })
         .catch(() => {})
@@ -23,14 +26,16 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
     const intervalId = window.setInterval(refresh, 15_000);
     const onVisibilityChange = () => { if (document.visibilityState === 'visible') refresh(); };
     window.addEventListener('examcraft-model-config-updated', refresh);
+    window.addEventListener('examcraft-auth-changed', refresh);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
       window.clearInterval(intervalId);
       window.removeEventListener('examcraft-model-config-updated', refresh);
+      window.removeEventListener('examcraft-auth-changed', refresh);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, []);
+  }, [currentUser?.id, currentUser?.role]);
 
   // Dynamically compute stats from actual papers, submissions, and mistake notebook
   const submissions = React.useMemo(() => {
@@ -172,23 +177,24 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
           ))}
         </section>
 
+        {isAdmin ? (
         <section className="min-w-0 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-3 sm:p-space-lg shadow-sm" aria-label="AI Token 用量">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <span className="material-symbols-outlined text-primary text-[22px]">token</span>
               <div>
-                <h2 className="font-headline-sm text-headline-sm font-semibold text-on-surface">AI 用量</h2>
-                <p className="text-label-sm text-on-surface-variant">本地调用统计 · 每 15 秒更新</p>
+                <h2 className="font-headline-sm text-headline-sm font-semibold text-on-surface">平台 AI 用量与钱包监控</h2>
+                <p className="text-label-sm text-on-surface-variant">管理员专属全局调用统计 · 每 15 秒更新</p>
               </div>
             </div>
-            <button type="button" onClick={() => onNavigate('settings')} className="text-label-sm text-primary hover:underline">调用明细与模型设置 →</button>
+            <button type="button" onClick={() => onNavigate('admin')} className="text-label-sm text-primary hover:underline cursor-pointer">前往管理后台配置 →</button>
           </div>
           <div className="mt-space-md grid grid-cols-2 lg:grid-cols-5 gap-2">
             {[
-              ['今日 Token', modelStatus ? Number(modelStatus.today.tokens || 0).toLocaleString() : '读取中…'],
-              ['今日输入 / 输出', modelStatus ? `${Number(modelStatus.today.inputTokens || 0).toLocaleString()} / ${Number(modelStatus.today.outputTokens || 0).toLocaleString()}` : '—'],
+              ['今日 Token', modelStatus?.today ? Number(modelStatus.today.tokens || 0).toLocaleString() : '读取中…'],
+              ['今日输入 / 输出', modelStatus?.today ? `${Number(modelStatus.today.inputTokens || 0).toLocaleString()} / ${Number(modelStatus.today.outputTokens || 0).toLocaleString()}` : '—'],
               ['今日费用估算', modelStatus?.today?.pricedCalls ? `¥${Number(modelStatus.today.estimatedCostCny || 0).toFixed(4)}` : '暂无单价'],
-              ['累计 Token', modelStatus ? Number(modelStatus.allTime.tokens || 0).toLocaleString() : '读取中…'],
+              ['累计 Token', modelStatus?.allTime ? Number(modelStatus.allTime.tokens || 0).toLocaleString() : '读取中…'],
               ['累计费用估算', modelStatus?.allTime?.pricedCalls ? `¥${Number(modelStatus.allTime.estimatedCostCny || 0).toFixed(4)}` : '暂无单价']
             ].map(([label, value]) => (
               <div key={label} className="min-w-0 rounded-lg bg-surface-container-low px-3 py-2.5">
@@ -254,6 +260,31 @@ export default function DashboardView({ onNavigate, papers, onStartExam }) {
             </p>
           )}
         </section>
+        ) : (
+        <section className="min-w-0 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-4 sm:p-space-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-label="引擎就绪状态">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${modelStatus?.model?.hasApiKey ? 'bg-secondary/12 text-secondary' : 'bg-surface-container text-on-surface-variant'}`}>
+              <span className="material-symbols-outlined text-[22px]">neurology</span>
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-headline-sm text-sm sm:text-base font-semibold text-on-surface">
+                {modelStatus?.model?.hasApiKey ? `AI 智能考练引擎已就绪 (${modelStatus.model.modelName})` : '当前为纯本地离线解析模式'}
+              </h2>
+              <p className="text-xs text-on-surface-variant truncate">
+                {modelStatus?.model?.hasApiKey ? '平台已统一配置智能组卷、草稿助教与智能阅卷能力，无需个人额外配置密钥。' : '支持 0 Token 纯本地试卷解析与全真模考；如需开启 AI 批阅请联系管理员。'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button type="button" onClick={() => onNavigate('exam-generator')} className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer transition-colors">
+              开始智能组卷
+            </button>
+            <button type="button" onClick={() => onNavigate('settings')} className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer transition-colors">
+              偏好设置
+            </button>
+          </div>
+        </section>
+        )}
 
         {/* Quick Launch & Recommendation Deck */}
         <section className="grid grid-cols-1 lg:grid-cols-3 gap-space-xl">

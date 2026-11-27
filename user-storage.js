@@ -68,6 +68,10 @@ function getUserFilePath(userId, fileName) {
   return path.join(getUserDir(userId), fileName);
 }
 
+export const BUILTIN_ADMIN_ID = 'u_builtin_admin';
+export const BUILTIN_ADMIN_USERNAME = String(process.env.EXAMCRAFT_ADMIN_USERNAME || 'admin').trim() || 'admin';
+const BUILTIN_ADMIN_INITIAL_PASSWORD = String(process.env.EXAMCRAFT_ADMIN_PASSWORD || 'ExamCraft@Admin2026');
+
 function loadUsers() {
   return readJsonFile(USERS_FILE, []);
 }
@@ -75,6 +79,66 @@ function loadUsers() {
 function saveUsers(users) {
   atomicWriteJson(USERS_FILE, users);
 }
+
+export function ensureBuiltInAdmin() {
+  const users = loadUsers();
+  const targetLower = BUILTIN_ADMIN_USERNAME.toLowerCase();
+  const existingIndex = users.findIndex(
+    (u) => u.id === BUILTIN_ADMIN_ID || u.isBuiltInAdmin === true || String(u.username || '').toLowerCase() === targetLower
+  );
+
+  if (existingIndex === -1) {
+    const salt = crypto.randomBytes(16).toString('hex');
+    const passwordHash = crypto.scryptSync(BUILTIN_ADMIN_INITIAL_PASSWORD, salt, 64).toString('hex');
+    const builtInAdmin = {
+      id: BUILTIN_ADMIN_ID,
+      username: BUILTIN_ADMIN_USERNAME,
+      nickname: '系统管理员',
+      avatar: 'scholar',
+      targetExam: '平台系统管理',
+      motto: '统筹配置平台 AI 引擎与账号权限',
+      email: '',
+      passwordHash,
+      salt,
+      role: 'admin',
+      roleType: 'teacher',
+      isBuiltInAdmin: true,
+      createdAt: Date.now()
+    };
+    users.unshift(builtInAdmin);
+    saveUsers(users);
+    getUserDir(builtInAdmin.id);
+    return builtInAdmin;
+  }
+
+  const existing = users[existingIndex];
+  let dirty = false;
+  if (existing.role !== 'admin') {
+    existing.role = 'admin';
+    dirty = true;
+  }
+  if (!existing.isBuiltInAdmin) {
+    existing.isBuiltInAdmin = true;
+    dirty = true;
+  }
+  if (!existing.nickname) {
+    existing.nickname = '系统管理员';
+    dirty = true;
+  }
+  if (dirty) {
+    existing.updatedAt = Date.now();
+    users[existingIndex] = existing;
+    saveUsers(users);
+  }
+  getUserDir(existing.id);
+  return existing;
+}
+
+export function getBuiltInAdminUsername() {
+  return BUILTIN_ADMIN_USERNAME;
+}
+
+ensureBuiltInAdmin();
 
 export function signToken(payload, expiresInMs = 14 * 24 * 60 * 60 * 1000) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -131,9 +195,31 @@ export function requireAuth(req, res, next) {
     motto: user.motto || '',
     role: user.role,
     roleType: user.roleType || 'teacher',
+    isBuiltInAdmin: Boolean(user.isBuiltInAdmin),
     email: user.email || ''
   };
   next();
+}
+
+export function requireAdmin(req, res, next) {
+  requireAuth(req, res, () => {
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        error: '权限不足：仅管理员账号可执行此系统操作'
+      });
+    }
+    next();
+  });
+}
+
+export function getRequestUserIfAuthenticated(req) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const decoded = verifyToken(token);
+  if (!decoded || !decoded.userId) return null;
+  return findUserById(decoded.userId);
 }
 
 export function registerUser(username, password, roleType = 'teacher', email = '') {
@@ -160,6 +246,9 @@ export function registerUser(username, password, roleType = 'teacher', email = '
 
   const users = loadUsers();
   const lowerName = cleanUsername.toLowerCase();
+  if (lowerName === BUILTIN_ADMIN_USERNAME.toLowerCase()) {
+    throw new Error('该保留管理员用户名不可用于普通注册');
+  }
   const exists = users.find((u) => u.username.toLowerCase() === lowerName);
   if (exists) {
     throw new Error('该用户名已被注册，请直接登录或换一个用户名');
@@ -174,7 +263,6 @@ export function registerUser(username, password, roleType = 'teacher', email = '
 
   const salt = crypto.randomBytes(16).toString('hex');
   const passwordHash = crypto.scryptSync(password, salt, 64).toString('hex');
-  const isFirstUser = users.length === 0;
 
   const newUser = {
     id: `u_${crypto.randomBytes(6).toString('hex')}`,
@@ -182,8 +270,9 @@ export function registerUser(username, password, roleType = 'teacher', email = '
     email: cleanEmail,
     passwordHash,
     salt,
-    role: isFirstUser ? 'admin' : 'user',
+    role: 'user',
     roleType: cleanRoleType,
+    isBuiltInAdmin: false,
     createdAt: Date.now()
   };
 
@@ -214,6 +303,7 @@ export function registerUser(username, password, roleType = 'teacher', email = '
 }
 
 export function authenticateUser(identity, password) {
+  ensureBuiltInAdmin();
   const cleanIdentity = String(identity || '').trim().toLowerCase();
   if (!cleanIdentity || !password) {
     throw new Error('请输入用户名/邮箱和密码');
@@ -844,5 +934,86 @@ export function migrateUserLocalData(userId, { papers = [], submissions = [], no
 }
 
 export function getTotalUserCount() {
+  ensureBuiltInAdmin();
   return loadUsers().length;
+}
+
+export function listAllUsersForAdmin() {
+  ensureBuiltInAdmin();
+  const users = loadUsers();
+  return users.map((u) => {
+    const papers = readJsonFile(getUserFilePath(u.id, 'papers.json'), []);
+    const submissions = readJsonFile(getUserFilePath(u.id, 'submissions.json'), []);
+    const notebook = readJsonFile(getUserFilePath(u.id, 'notebook.json'), { items: [] });
+    return {
+      id: u.id,
+      username: u.username,
+      nickname: u.nickname || u.username,
+      avatar: u.avatar || 'scholar',
+      targetExam: u.targetExam || '',
+      email: u.email || '',
+      role: u.role === 'admin' ? 'admin' : 'user',
+      roleType: u.roleType || 'teacher',
+      isBuiltInAdmin: Boolean(u.isBuiltInAdmin),
+      createdAt: u.createdAt || null,
+      updatedAt: u.updatedAt || null,
+      stats: {
+        papersCount: Array.isArray(papers) ? papers.length : 0,
+        submissionsCount: Array.isArray(submissions) ? submissions.length : 0,
+        mistakesCount: Array.isArray(notebook?.items) ? notebook.items.length : 0
+      }
+    };
+  });
+}
+
+export function updateUserRoleByAdmin(targetUserId, newRole, operatorUserId = '') {
+  if (!['admin', 'user'].includes(newRole)) {
+    throw new Error('无效的角色类型，仅支持 admin 或 user');
+  }
+  const users = loadUsers();
+  const index = users.findIndex((u) => u.id === targetUserId);
+  if (index < 0) {
+    throw new Error('目标用户不存在');
+  }
+  const target = users[index];
+  if (target.isBuiltInAdmin && newRole !== 'admin') {
+    throw new Error('内置系统管理员账号受保护，不能降级为普通用户');
+  }
+  if (operatorUserId && target.id === operatorUserId && newRole !== 'admin') {
+    throw new Error('不能在当前会话中取消自己的管理员权限');
+  }
+  target.role = newRole;
+  target.updatedAt = Date.now();
+  users[index] = target;
+  saveUsers(users);
+  return {
+    id: target.id,
+    username: target.username,
+    nickname: target.nickname || target.username,
+    role: target.role,
+    isBuiltInAdmin: Boolean(target.isBuiltInAdmin)
+  };
+}
+
+export function resetUserPasswordByAdmin(targetUserId, newPassword) {
+  if (!newPassword || String(newPassword).length < 6) {
+    throw new Error('新密码长度不能少于 6 位');
+  }
+  const users = loadUsers();
+  const index = users.findIndex((u) => u.id === targetUserId);
+  if (index < 0) {
+    throw new Error('目标用户不存在');
+  }
+  const newSalt = crypto.randomBytes(16).toString('hex');
+  users[index].passwordHash = crypto.scryptSync(String(newPassword), newSalt, 64).toString('hex');
+  users[index].salt = newSalt;
+  delete users[index].resetToken;
+  delete users[index].resetTokenExpires;
+  delete users[index].resetTokenCreatedAt;
+  users[index].updatedAt = Date.now();
+  saveUsers(users);
+  return {
+    id: users[index].id,
+    username: users[index].username
+  };
 }
