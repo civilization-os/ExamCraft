@@ -19,7 +19,9 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     addFolder,
     addWords,
     getFilteredWords,
-    getCategoryCounts
+    getCategoryCounts,
+    getFolderCounts,
+    getRetentionRate
   } = useVocabularyStore();
 
   const [isFlipped, setIsFlipped] = useState(false);
@@ -33,6 +35,15 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [toastMessage, setToastMessage] = useState(null);
   const [isStudyMode, setIsStudyMode] = useState(false);
   const [alwaysShowBack, setAlwaysShowBack] = useState(false);
+  // 流程阶段: 'home' (词库主页) | 'studying' (背诵中) | 'completed' (完成结果页)
+  const [viewPhase, setViewPhase] = useState('home');
+  const [sessionWords, setSessionWords] = useState([]);
+  const [sessionIndex, setSessionIndex] = useState(0);
+  const [sessionResults, setSessionResults] = useState({}); // { [wordId]: ratingLevel }
+  const [sessionStartTime, setSessionStartTime] = useState(null);
+  const [previewSearch, setPreviewSearch] = useState('');
+  const [previewLetter, setPreviewLetter] = useState('ALL');
+  const [previewPage, setPreviewPage] = useState(1);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -41,8 +52,43 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
   const filteredWords = useMemo(() => getFilteredWords(), [words, activeFolderId, activeCategory]);
   const counts = useMemo(() => getCategoryCounts(), [words, activeFolderId]);
+  const folderCounts = useMemo(() => getFolderCounts(), [words]);
+  const retentionRate = useMemo(() => getRetentionRate(), [words]);
   const activeFolder = folders.find((f) => f.id === activeFolderId) || folders[0];
-  const currentWord = filteredWords[currentIndex] || filteredWords[0];
+  const currentWord =
+    viewPhase === 'studying'
+      ? sessionWords[sessionIndex] || null
+      : filteredWords[currentIndex] || filteredWords[0];
+
+  // 开始一轮背诵
+  const startSession = useCallback((customList) => {
+    const list = Array.isArray(customList) && customList.length > 0 ? customList : filteredWords;
+    if (list.length === 0) {
+      showToast('当前分类暂无可背诵的生词');
+      return;
+    }
+    setSessionWords(list);
+    setSessionIndex(0);
+    setSessionResults({});
+    setSessionStartTime(Date.now());
+    setIsFlipped(false);
+    setViewPhase('studying');
+  }, [filteredWords]);
+
+  // 背诵中评级并推进（到达最后一个词时进入完成页）
+  const handleSessionRate = useCallback((wordId, level) => {
+    rateWord(wordId, level);
+    setSessionResults((prev) => ({ ...prev, [wordId]: level }));
+    setIsFlipped(false);
+    if (viewPhase === 'studying') {
+      if (sessionIndex + 1 >= sessionWords.length) {
+        setIsStudyMode(false);
+        setViewPhase('completed');
+      } else {
+        setSessionIndex((prev) => prev + 1);
+      }
+    }
+  }, [rateWord, viewPhase, sessionIndex, sessionWords.length]);
 
   // 切换单词或分类时自动重置翻面至正面
   useEffect(() => {
@@ -108,37 +154,41 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       if (isAiModalOpen || isNewFolderModalOpen) return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
 
+      if (viewPhase !== 'studying') return;
+
       if (e.key === '1') {
         e.preventDefault();
-        if (currentWord) rateWord(currentWord.id, 1);
+        if (currentWord) handleSessionRate(currentWord.id, 1);
         showToast('已标记：完全忘记（1天后复现）');
       } else if (e.key === '2') {
         e.preventDefault();
-        if (currentWord) rateWord(currentWord.id, 2);
+        if (currentWord) handleSessionRate(currentWord.id, 2);
         showToast('已标记：模糊犹豫（3天后巩固）');
       } else if (e.key === '3') {
         e.preventDefault();
-        if (currentWord) rateWord(currentWord.id, 3);
+        if (currentWord) handleSessionRate(currentWord.id, 3);
         showToast('已标记：基本掌握（7天后检验）');
       } else if (e.key === '4') {
         e.preventDefault();
-        if (currentWord) rateWord(currentWord.id, 4);
+        if (currentWord) handleSessionRate(currentWord.id, 4);
         showToast('已标记：轻松秒杀（14天后归档）');
       } else if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
         setIsFlipped((prev) => !prev);
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
-        nextCard();
+        setSessionIndex((prev) => Math.min(sessionWords.length - 1, prev + 1));
+        setIsFlipped(false);
       } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
-        prevCard();
+        setSessionIndex((prev) => Math.max(0, prev - 1));
+        setIsFlipped(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentWord, rateWord, nextCard, prevCard, isAiModalOpen, isNewFolderModalOpen, isStudyMode]);
+  }, [currentWord, handleSessionRate, viewPhase, sessionWords.length, isAiModalOpen, isNewFolderModalOpen, isStudyMode]);
 
   // AI 智能提取词汇
   const handleAiExtract = async () => {
@@ -278,9 +328,9 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         )}
       </AnimatePresence>
 
-      {/* 左侧：词库体系分类与文件夹导航栏 (沉浸模式下收起) */}
+      {/* 左侧：词库体系分类与文件夹导航栏 (沉浸模式或移动端非主页时收起) */}
       {!isStudyMode && (
-      <aside className="w-full md:w-72 lg:w-80 border-r border-surface-container bg-surface-container-lowest/80 backdrop-blur-md flex flex-col shrink-0 select-none">
+      <aside className={`w-full md:w-72 lg:w-80 border-r border-surface-container bg-surface-container-lowest/80 backdrop-blur-md flex-col shrink-0 select-none ${viewPhase !== 'home' ? 'hidden md:flex' : 'flex'}`}>
         <div className="p-4 space-y-6 flex-1 flex flex-col overflow-y-auto">
           {/* Section 1: 词库体系分类 */}
           <div>
@@ -361,7 +411,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       <span className="truncate">{f.name}</span>
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${isActive ? 'bg-primary text-on-primary font-bold' : 'bg-surface-container text-on-surface-variant'}`}>
-                      {f.count}
+                      {folderCounts[f.id] ?? 0}
                     </span>
                   </button>
                 );
@@ -455,8 +505,422 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
           </div>
         </div>
 
-        {/* 核心闪卡容器 (Flashcard Card) */}
-        {currentWord ? (
+        {/* 核心内容区：主页 / 背诵中 / 完成结果页 */}
+        {viewPhase === 'home' ? (
+          <div className="flex-1 flex flex-col gap-5 mt-6">
+            {/* 概览卡片 */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
+                <div className="text-[11px] text-on-surface-variant font-medium">词单总词数</div>
+                <div className="text-2xl font-bold text-on-surface mt-1 font-mono">{filteredWords.length}</div>
+                <div className="text-[11px] text-outline mt-1">全部词库共 {words.length} 词</div>
+              </div>
+              <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
+                <div className="text-[11px] text-on-surface-variant font-medium">待复习</div>
+                <div className="text-2xl font-bold text-rose-600 dark:text-rose-400 mt-1 font-mono">{counts.ebbinghaus_due}</div>
+                <div className="text-[11px] text-outline mt-1">需优先巩固</div>
+              </div>
+              <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
+                <div className="text-[11px] text-on-surface-variant font-medium">已掌握 / 斩获</div>
+                <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">{counts.mastered}</div>
+                <div className="text-[11px] text-outline mt-1">14天记忆归档</div>
+              </div>
+              <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
+                <div className="text-[11px] text-on-surface-variant font-medium">记忆留存率</div>
+                <div className="text-2xl font-bold text-primary mt-1 font-mono">{retentionRate}%</div>
+                <div className="text-[11px] text-outline mt-1">今日已背 {studyStats.todayReviewed}/{words.length}</div>
+              </div>
+            </div>
+
+            {/* 今日进度 + 艾宾浩斯阶段分布看板 */}
+            {(() => {
+              const s1 = filteredWords.filter((w) => (w.ebbinghausStage || 1) === 1 && !w.mastered).length;
+              const s2 = filteredWords.filter((w) => w.ebbinghausStage === 2 && !w.mastered).length;
+              const s3 = filteredWords.filter((w) => w.ebbinghausStage === 3 && !w.mastered).length;
+              const s4 = filteredWords.filter((w) => w.mastered || w.ebbinghausStage === 4).length;
+              const todayPct = Math.min(100, Math.round((studyStats.todayReviewed / Math.max(1, words.length)) * 100));
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-on-surface">今日学习进度</span>
+                      <span className="font-mono font-semibold text-primary">
+                        {studyStats.todayReviewed} / {words.length} 词 ({todayPct}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-surface-container overflow-hidden">
+                      <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${todayPct}%` }} />
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
+                      <span>考研核心高频：{counts.kaoyan_core} 词</span>
+                      <span>AI 错题提取：{counts.ai_extracted} 词</span>
+                    </div>
+                  </div>
+
+                  <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-on-surface">艾宾浩斯记忆阶段分布</span>
+                      <span className="text-[11px] text-on-surface-variant">共 {filteredWords.length} 词</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 text-center">
+                      <div className="p-2 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-800">
+                        <div className="text-[10px]">1天复现</div>
+                        <div className="text-sm font-bold font-mono">{s1}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-800">
+                        <div className="text-[10px]">3天巩固</div>
+                        <div className="text-sm font-bold font-mono">{s2}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-800">
+                        <div className="text-[10px]">7天检验</div>
+                        <div className="text-sm font-bold font-mono">{s3}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
+                        <div className="text-[10px]">已掌握</div>
+                        <div className="text-sm font-bold font-mono">{s4}</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* 开始背诵行动卡 */}
+            <div className="p-6 rounded-3xl bg-gradient-to-br from-primary/10 via-surface-container-lowest to-secondary/10 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-on-surface">准备好开始本轮背诵了吗？</h2>
+                <p className="text-xs text-on-surface-variant mt-1">
+                  本轮共 <strong className="text-on-surface">{filteredWords.length}</strong> 个词汇，逐词自测并评级后将自动进入完成结算页。
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  disabled={filteredWords.length === 0}
+                  onClick={() => startSession(filteredWords)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-40"
+                >
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
+                  <span>开始本轮背诵 ({filteredWords.length} 词)</span>
+                </button>
+              </div>
+            </div>
+
+            {/* 单词列表预览（支持搜索 + A-Z 首字母分类 + 分页总览） */}
+            {(() => {
+              const q = previewSearch.trim().toLowerCase();
+              const previewList = filteredWords.filter((w) => {
+                if (previewLetter !== 'ALL' && !(w.word || '').toUpperCase().startsWith(previewLetter)) {
+                  return false;
+                }
+                if (q) {
+                  const matchWord = (w.word || '').toLowerCase().includes(q);
+                  const matchDef = (w.definition || '').toLowerCase().includes(q);
+                  if (!matchWord && !matchDef) return false;
+                }
+                return true;
+              });
+              const pageSize = 30;
+              const totalPages = Math.max(1, Math.ceil(previewList.length / pageSize));
+              const safePage = Math.min(previewPage, totalPages);
+              const pageItems = previewList.slice((safePage - 1) * pageSize, safePage * pageSize);
+              const letters = ['ALL', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+
+              return (
+                <div className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-5 shadow-2xs space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <h3 className="text-xs font-bold text-on-surface-variant tracking-wider uppercase">
+                      词单词汇总览 ({previewList.length} / {filteredWords.length})
+                    </h3>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:w-56">
+                        <span className="material-symbols-outlined absolute left-2.5 top-1/2 -translate-y-1/2 text-[16px] text-outline">search</span>
+                        <input
+                          type="text"
+                          value={previewSearch}
+                          onChange={(e) => { setPreviewSearch(e.target.value); setPreviewPage(1); }}
+                          placeholder="搜索单词或中文释义..."
+                          className="w-full h-8 pl-8 pr-3 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                        />
+                      </div>
+                      {(previewLetter !== 'ALL' || previewSearch.trim()) && previewList.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => startSession(previewList)}
+                          className="shrink-0 h-8 px-3 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-semibold cursor-pointer transition-colors"
+                        >
+                          背这 {previewList.length} 词
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* A-Z 首字母分类条 */}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {letters.map((lt) => {
+                      const active = previewLetter === lt;
+                      return (
+                        <button
+                          key={lt}
+                          type="button"
+                          onClick={() => { setPreviewLetter(lt); setPreviewPage(1); }}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-primary text-on-primary'
+                              : 'bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface'
+                          }`}
+                        >
+                          {lt === 'ALL' ? '全部' : lt}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {pageItems.length > 0 ? (
+                    <>
+                      <div className="divide-y divide-surface-container/60">
+                        {pageItems.map((w, idx) => (
+                          <div key={w.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                <span className="text-[11px] font-mono text-outline">{(safePage - 1) * pageSize + idx + 1}.</span>
+                                <span className="font-serif font-bold text-base text-on-surface">{w.word}</span>
+                                <span className="text-xs font-mono text-on-surface-variant">{w.phoneticUs}</span>
+                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant italic">
+                                  {w.pos}
+                                </span>
+                                <span
+                                  className={`sm:hidden ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    w.mastered
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {w.mastered ? '已掌握' : '待巩固'}
+                                </span>
+                              </div>
+                              <p className="text-xs text-on-surface-variant mt-1 sm:pl-6 leading-relaxed">{w.definition}</p>
+                            </div>
+                            <span
+                              className={`hidden sm:inline-block shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                w.mastered
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                              }`}
+                            >
+                              {w.mastered ? '已掌握' : '待巩固'}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* 分页控制 */}
+                      {totalPages > 1 && (
+                        <div className="pt-3 border-t border-surface-container/60 flex items-center justify-between text-xs text-on-surface-variant">
+                          <span>
+                            第 <strong className="text-on-surface">{safePage}</strong> / {totalPages} 页
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={safePage <= 1}
+                              onClick={() => setPreviewPage((p) => Math.max(1, p - 1))}
+                              className="px-3 py-1 rounded-lg border border-outline-variant/40 bg-surface-container-low hover:bg-surface-container disabled:opacity-40 cursor-pointer"
+                            >
+                              上一页
+                            </button>
+                            <button
+                              type="button"
+                              disabled={safePage >= totalPages}
+                              onClick={() => setPreviewPage((p) => Math.min(totalPages, p + 1))}
+                              className="px-3 py-1 rounded-lg border border-outline-variant/40 bg-surface-container-low hover:bg-surface-container disabled:opacity-40 cursor-pointer"
+                            >
+                              下一页
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="py-10 text-center text-xs text-on-surface-variant">
+                      未找到匹配的词汇，试试切换字母或清空搜索框。
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        ) : viewPhase === 'completed' ? (
+          (() => {
+            const total = sessionWords.length;
+            const values = Object.values(sessionResults);
+            const count1 = values.filter((v) => v === 1).length;
+            const count2 = values.filter((v) => v === 2).length;
+            const count3 = values.filter((v) => v === 3).length;
+            const count4 = values.filter((v) => v === 4).length;
+            const weakWords = sessionWords.filter((w) => (sessionResults[w.id] || 0) <= 2);
+            const masteredInSession = count3 + count4;
+            const sessionMasteryRate = total > 0 ? Math.round((masteredInSession / total) * 100) : 0;
+            const elapsedSec = sessionStartTime ? Math.max(1, Math.round((Date.now() - sessionStartTime) / 1000)) : 0;
+            const avgSec = total > 0 ? (elapsedSec / total).toFixed(1) : '0.0';
+            const mins = Math.floor(elapsedSec / 60);
+            const secs = elapsedSec % 60;
+
+            const ratingMeta = {
+              1: { label: '完全忘记', next: '1天后复现', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
+              2: { label: '模糊犹豫', next: '3天后巩固', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
+              3: { label: '基本掌握', next: '7天后检验', badge: 'bg-blue-100 text-blue-800 border-blue-200' },
+              4: { label: '轻松秒杀', next: '14天后归档', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+            };
+
+            return (
+              <div className="flex-1 flex flex-col gap-5 mt-6">
+                <motion.div
+                  initial={{ opacity: 0, scale: 0.98 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-6 sm:p-8 shadow-md space-y-6"
+                >
+                  {/* 顶部标题 */}
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-surface-container/60">
+                    <div className="flex items-center gap-3.5">
+                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                        <span className="material-symbols-outlined text-[28px]">task_alt</span>
+                      </div>
+                      <div>
+                        <h2 className="text-xl font-bold text-on-surface">本轮背诵已完成！</h2>
+                        <p className="text-xs text-on-surface-variant mt-0.5">
+                          共完成 <strong className="text-on-surface">{total}</strong> 个词汇自测 · 总用时{' '}
+                          <strong className="text-on-surface">{mins > 0 ? `${mins}分${secs}秒` : `${secs}秒`}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setViewPhase('home')}
+                        className="px-4 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-on-surface cursor-pointer transition-colors"
+                      >
+                        返回词库主页
+                      </button>
+                      {weakWords.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => startSession(weakWords)}
+                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer transition-colors shadow-xs"
+                        >
+                          仅巩固未掌握词 ({weakWords.length} 词)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => startSession(sessionWords)}
+                        className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer transition-colors shadow-xs"
+                      >
+                        再背一轮 ({total} 词)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 核心指标看板 */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
+                      <div className="text-[11px] text-on-surface-variant">本轮掌握率</div>
+                      <div className="text-2xl font-bold font-mono text-primary mt-1">{sessionMasteryRate}%</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
+                      <div className="text-[11px] text-on-surface-variant">平均每词耗时</div>
+                      <div className="text-2xl font-bold font-mono text-on-surface mt-1">{avgSec}s</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
+                      <div className="text-[11px] text-on-surface-variant">待巩固词汇</div>
+                      <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">{weakWords.length} 词</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
+                      <div className="text-[11px] text-on-surface-variant">今日累计进度</div>
+                      <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+                        {studyStats.todayReviewed} / {words.length}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 四档分布条 + 卡片 */}
+                  <div className="space-y-3">
+                    <div className="h-2.5 w-full rounded-full bg-surface-container overflow-hidden flex">
+                      {total > 0 && count1 > 0 && (
+                        <div className="bg-rose-500 h-full" style={{ width: `${(count1 / total) * 100}%` }} title={`完全忘记 ${count1} 词`} />
+                      )}
+                      {total > 0 && count2 > 0 && (
+                        <div className="bg-amber-400 h-full" style={{ width: `${(count2 / total) * 100}%` }} title={`模糊犹豫 ${count2} 词`} />
+                      )}
+                      {total > 0 && count3 > 0 && (
+                        <div className="bg-blue-500 h-full" style={{ width: `${(count3 / total) * 100}%` }} title={`基本掌握 ${count3} 词`} />
+                      )}
+                      {total > 0 && count4 > 0 && (
+                        <div className="bg-emerald-500 h-full" style={{ width: `${(count4 / total) * 100}%` }} title={`轻松秒杀 ${count4} 词`} />
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
+                      <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-rose-800">
+                        <div className="text-[11px] font-medium">完全忘记 · 1天后复现</div>
+                        <div className="text-xl font-bold font-mono mt-1">{count1} 词</div>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-800">
+                        <div className="text-[11px] font-medium">模糊犹豫 · 3天后巩固</div>
+                        <div className="text-xl font-bold font-mono mt-1">{count2} 词</div>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 text-blue-800">
+                        <div className="text-[11px] font-medium">基本掌握 · 7天后检验</div>
+                        <div className="text-xl font-bold font-mono mt-1">{count3} 词</div>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
+                        <div className="text-[11px] font-medium">轻松秒杀 · 14天后归档</div>
+                        <div className="text-xl font-bold font-mono mt-1">{count4} 词</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 本轮词汇复盘明细 */}
+                  <div className="pt-2 border-t border-surface-container/60">
+                    <h3 className="text-xs font-bold text-on-surface-variant tracking-wider uppercase mb-3">
+                      本轮词汇复盘明细 ({total})
+                    </h3>
+                    <div className="divide-y divide-surface-container/60">
+                      {sessionWords.map((w, idx) => {
+                        const r = sessionResults[w.id] || 1;
+                        const meta = ratingMeta[r] || ratingMeta[1];
+                        return (
+                          <div key={w.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4">
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[11px] font-mono text-outline">{idx + 1}.</span>
+                                <span className="font-serif font-bold text-sm text-on-surface">{w.word}</span>
+                                <span className="text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant italic">
+                                  {w.pos}
+                                </span>
+                                <span className={`sm:hidden ml-auto px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.badge}`}>
+                                  {meta.label}
+                                </span>
+                              </div>
+                              <p className="text-xs text-on-surface-variant mt-0.5 sm:pl-6 leading-relaxed">{w.definition}</p>
+                            </div>
+                            <div className="hidden sm:flex items-center gap-2 shrink-0">
+                              <span className="text-[11px] text-on-surface-variant">{meta.next}</span>
+                              <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${meta.badge}`}>
+                                {meta.label}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </motion.div>
+              </div>
+            );
+          })()
+        ) : currentWord ? (
           <div className="flex-1 flex flex-col justify-center mt-6">
             <motion.div
               key={currentWord.id}
@@ -469,7 +933,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-container/60">
                 <div className="flex items-center gap-2">
                   <span className="text-[11px] font-mono font-bold tracking-wider text-outline uppercase">
-                    第 {filteredWords.length > 0 ? `${currentIndex + 1} / ${filteredWords.length}` : '0 / 0'} 词
+                    第 {sessionWords.length > 0 ? `${sessionIndex + 1} / ${sessionWords.length}` : '0 / 0'} 词
                   </span>
                   <button
                     type="button"
@@ -663,20 +1127,24 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={prevCard}
-                    disabled={filteredWords.length <= 1}
+                    onClick={() => { setSessionIndex((p) => Math.max(0, p - 1)); setIsFlipped(false); }}
+                    disabled={sessionIndex <= 0}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low hover:bg-surface-container text-xs font-medium text-on-surface disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_left</span>
                     <span>上一词</span>
                   </button>
-                  <span className="text-[11px] text-on-surface-variant hidden sm:inline">
-                    按数字键 1–4 快速标记掌握度并自动跳转下一词
-                  </span>
                   <button
                     type="button"
-                    onClick={nextCard}
-                    disabled={filteredWords.length <= 1}
+                    onClick={() => { setIsStudyMode(false); setViewPhase('home'); }}
+                    className="text-[11px] text-on-surface-variant hover:text-primary font-medium cursor-pointer"
+                  >
+                    返回词库主页
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setSessionIndex((p) => Math.min(sessionWords.length - 1, p + 1)); setIsFlipped(false); }}
+                    disabled={sessionIndex >= sessionWords.length - 1}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low hover:bg-surface-container text-xs font-medium text-on-surface disabled:opacity-40 cursor-pointer transition-colors"
                   >
                     <span>下一词</span>
@@ -688,7 +1156,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   <button
                     type="button"
                     onClick={() => {
-                      rateWord(currentWord.id, 1);
+                      handleSessionRate(currentWord.id, 1);
                       showToast('已标记：完全忘记（1天后复现）');
                     }}
                     className="p-3 rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
@@ -704,7 +1172,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   <button
                     type="button"
                     onClick={() => {
-                      rateWord(currentWord.id, 2);
+                      handleSessionRate(currentWord.id, 2);
                       showToast('已标记：模糊犹豫（3天后巩固）');
                     }}
                     className="p-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
@@ -720,7 +1188,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   <button
                     type="button"
                     onClick={() => {
-                      rateWord(currentWord.id, 3);
+                      handleSessionRate(currentWord.id, 3);
                       showToast('已标记：基本掌握（7天后检验）');
                     }}
                     className="p-3 rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
@@ -736,7 +1204,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   <button
                     type="button"
                     onClick={() => {
-                      rateWord(currentWord.id, 4);
+                      handleSessionRate(currentWord.id, 4);
                       showToast('已标记：轻松秒杀（14天后归档）');
                     }}
                     className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
@@ -754,23 +1222,23 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
             {/* 底部复习进度与快捷键提示 */}
             <div className="flex flex-wrap items-center justify-between text-xs text-on-surface-variant gap-3 mt-4 px-2">
               <div className="flex flex-wrap items-center gap-2.5">
-                <span>今日完成率:</span>
+                <span>当前进展:</span>
                 <div className="w-28 sm:w-36 h-2 rounded-full bg-surface-container overflow-hidden">
                   <div
                     className="h-full bg-primary rounded-full transition-all"
-                    style={{ width: `${Math.min(100, (studyStats.todayReviewed / studyStats.dailyGoal) * 100)}%` }}
+                    style={{ width: `${Math.min(100, (Object.keys(sessionResults).length / Math.max(1, sessionWords.length)) * 100)}%` }}
                   ></div>
                 </div>
                 <span className="font-mono font-semibold">
-                  {studyStats.todayReviewed} / {studyStats.dailyGoal}
+                  {Object.keys(sessionResults).length} / {sessionWords.length}
                 </span>
-                <span className="text-outline-variant" aria-hidden="true">·</span>
+                <span className="text-outline-variant hidden sm:inline" aria-hidden="true">·</span>
                 <span className="text-secondary font-semibold">
-                  记忆留存率: {studyStats.retentionRate}%
+                  记忆留存率: {retentionRate}%
                 </span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-[11px] text-outline">
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] text-outline">
                 <span className="material-symbols-outlined text-[14px]" aria-hidden="true">keyboard</span>
                 <span>快捷键：Space 翻面 · 1/2/3/4 评级 · ←/→ 切词</span>
               </div>

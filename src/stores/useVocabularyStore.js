@@ -1,20 +1,40 @@
 import { create } from 'zustand';
+import kaoyanCoreWords from '../data/kaoyanCoreWords.json';
 
 const STORAGE_KEY_VOCAB = 'examcraft_vocab_data';
 const STORAGE_KEY_FOLDERS = 'examcraft_vocab_folders';
+const STORAGE_KEY_STUDY_STATS = 'examcraft_study_stats';
+
+function getTodayStr() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function readStoredStudyStats() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_STUDY_STATS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      // 如果不是今天的数据，重置今日完成数
+      if (parsed.date !== getTodayStr()) {
+        return { todayReviewed: 0, reviewedIds: [], date: getTodayStr() };
+      }
+      const reviewedIds = Array.isArray(parsed.reviewedIds) ? parsed.reviewedIds : [];
+      return { todayReviewed: reviewedIds.length, reviewedIds, date: getTodayStr() };
+    }
+  } catch {}
+  return { todayReviewed: 0, reviewedIds: [], date: getTodayStr() };
+}
 
 export const INITIAL_FOLDERS = [
   {
     id: 'folder-default',
     name: '默认生词本',
-    count: 428,
     isDefault: true,
     createdAt: '2026-10-01'
   },
   {
     id: 'folder-2024-en1',
     name: '2024英语一 强化冲刺',
-    count: 94,
     isDefault: false,
     createdAt: '2026-10-15'
   }
@@ -236,18 +256,483 @@ export const INITIAL_WORDS = [
     mastered: false,
     reviewCount: 2,
     lastReviewedAt: '2026-10-25'
+  },
+  {
+    id: 'vocab-mitigate',
+    word: 'mitigate',
+    phoneticUk: "/ˈmɪt.ɪ.ɡeɪt/",
+    phoneticUs: "/ˈmɪt̬.ə.ɡeɪt/",
+    pos: 'v.',
+    definition: '缓和，减轻，使……不那么严重',
+    examFrequency: 5,
+    examFrequencyCount: 9,
+    examSource: '2023真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2023 阅读理解 Text 3',
+      difficulty: 3,
+      sentence: "Urban green corridors help mitigate the heat-island effect while improving residents' mental resilience.",
+      highlightWord: 'mitigate',
+      translation: '城市绿化走廊有助于缓解热岛效应，同时提升居民的心理韧性。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: '词根 miti-（温和、柔软，同 mild）+ -gate（动词后缀）→ 使变得温和 → 缓和，减轻。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['alleviate: 多指减轻痛苦、压力或贫困', 'assuage: 缓和焦虑、怒气或饥渴等主观感受', 'curb: 侧重于控制、抑制不良趋势']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-exacerbate',
+    word: 'exacerbate',
+    phoneticUk: "/ɪɡˈzæs.ə.beɪt/",
+    phoneticUs: "/ɪɡˈzæs.ɚ.beɪt/",
+    pos: 'v.',
+    definition: '使恶化，使加剧，激怒',
+    examFrequency: 5,
+    examFrequencyCount: 8,
+    examSource: '2022真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2022 阅读理解 Text 4',
+      difficulty: 4,
+      sentence: "Unchecked algorithmic echo chambers can exacerbate social polarization across generational divides.",
+      highlightWord: 'exacerbate',
+      translation: '不受约束的算法信息茧房会加剧代际鸿沟之间的社会极化。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'ex-（加强）+ acerb（尖锐、酸苦，同 acrid）+ -ate → 使更加尖锐苦涩 → 使恶化。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['aggravate: 最常用的“使病情或局势恶化”', 'deteriorate: 不及物为主，指自身逐步变坏', 'intensify: 增强程度或激烈度（中性偏多）']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-scrutinize',
+    word: 'scrutinize',
+    phoneticUk: "/ˈskruː.tɪ.naɪz/",
+    phoneticUs: "/ˈskruː.t̬ən.aɪz/",
+    pos: 'v.',
+    definition: '仔细检查，细看，审视',
+    examFrequency: 4,
+    examFrequencyCount: 7,
+    examSource: '2021真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2021 阅读理解 Text 1',
+      difficulty: 3,
+      sentence: "Regulators vowed to scrutinize cross-border data transfers under stricter privacy frameworks.",
+      highlightWord: 'scrutinize',
+      translation: '监管机构誓言将在更严格的隐私框架下仔细审查跨境数据传输。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'scrut-（拉丁语“翻找垃圾堆”）+ -ize → 像翻找细节一样去查 → 仔细审查。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['inspect: 侧重官方视察或安全检查', 'examine: 通用词，指检查、检验或诊察', 'probe: 深入探究、调查隐情']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-incentive',
+    word: 'incentive',
+    phoneticUk: "/ɪnˈsen.tɪv/",
+    phoneticUs: "/ɪnˈsen.t̬ɪv/",
+    pos: 'n.',
+    definition: '激励，刺激，动机；奖励',
+    examFrequency: 5,
+    examFrequencyCount: 12,
+    examSource: '2024真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语二 2024 阅读理解 Text 2',
+      difficulty: 3,
+      sentence: "Without clear financial incentives, small enterprises rarely invest heavily in green transition.",
+      highlightWord: 'incentive',
+      translation: '如果没有明确的财政激励，中小企业很少会在绿色转型上投入重金。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'in-（进入）+ cent（唱、激发，同 chant）+ -ive → 唱起战歌激励士气 → 激励，动机。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['stimulus: 生理或经济上的刺激物', 'motive: 做某事的内在动机', 'inducement: 带有利益诱导性质的动因']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-resilient',
+    word: 'resilient',
+    phoneticUk: "/rɪˈzɪl.i.ənt/",
+    phoneticUs: "/rɪˈzɪl.jənt/",
+    pos: 'adj.',
+    definition: '有弹性的，有韧性的；能迅速恢复的',
+    examFrequency: 4,
+    examFrequencyCount: 7,
+    examSource: '2023真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2023 阅读理解 Text 2',
+      difficulty: 3,
+      sentence: "Diversified supply chains proved far more resilient when confronted with sudden geopolitical shocks.",
+      highlightWord: 'resilient',
+      translation: '在面对突发的地缘政治冲击时，多元化的供应链表现出了更强的韧性。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 're-（向回）+ sil（跳，同 salient）+ -ient → 压下去还能跳回来 → 有弹性的、有韧性的。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['flexible: 侧重灵活可变通', 'robust: 强壮的、系统健壮不易崩溃的', 'tenacious: 顽强执着、不肯放弃的']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-undermine',
+    word: 'undermine',
+    phoneticUk: "/ˌʌn.dəˈmaɪn/",
+    phoneticUs: "/ˌʌn.dɚˈmaɪn/",
+    pos: 'v.',
+    definition: '逐渐削弱，暗中破坏，动摇……的基础',
+    examFrequency: 5,
+    examFrequencyCount: 11,
+    examSource: '2022真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2022 阅读理解 Text 3',
+      difficulty: 3,
+      sentence: "Persistent misinformation campaigns can quietly undermine public trust in scientific consensus.",
+      highlightWord: 'undermine',
+      translation: '持续的虚假信息传播会悄然动摇公众对科学共识的信任。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'under-（在下面）+ mine（挖矿、挖地道）→ 在城墙下面挖地道 → 暗中破坏、动摇根基。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['erode: 像流水侵蚀岩石一样逐步削弱', 'sabotage: 蓄意破坏设备或计划', 'compromise: 因妥协而损害（声誉/安全）']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-advocate',
+    word: 'advocate',
+    phoneticUk: "/ˈæd.və.keɪt/",
+    phoneticUs: "/ˈæd.və.keɪt/",
+    pos: 'v./n.',
+    definition: '提倡，拥护，鼓吹；拥护者，辩护律师',
+    examFrequency: 5,
+    examFrequencyCount: 13,
+    examSource: '2020真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2020 阅读理解 Text 1',
+      difficulty: 3,
+      sentence: "Many urbanists advocate pedestrian-only zones to revitalize historic downtown districts.",
+      highlightWord: 'advocate',
+      translation: '许多城市规划师提倡设立纯步行区，以重振历史悠久的市中心街区。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'ad-（去）+ voc（声音、喊，同 vocal）+ -ate → 站出来为之发声 → 提倡，拥护。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['champion: 像卫士一样大力捍卫或支持', 'endorse: 公开背书、赞同', 'propose: 提出建议或方案']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-skeptical',
+    word: 'skeptical',
+    phoneticUk: "/ˈskep.tɪ.kəl/",
+    phoneticUs: "/ˈskep.tɪ.kəl/",
+    pos: 'adj.',
+    definition: '持怀疑态度的，不轻信的',
+    examFrequency: 5,
+    examFrequencyCount: 10,
+    examSource: '2023真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2023 阅读理解 Text 1',
+      difficulty: 3,
+      sentence: "Economists remain skeptical that short-term subsidies alone can solve structural labor shortages.",
+      highlightWord: 'skeptical',
+      translation: '经济学家对仅靠短期补贴就能解决结构性劳动力短缺仍持怀疑态度。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'skept-（观察、审视，同 scope）+ -ical → 凡事都要审视一番才信 → 怀疑的。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['dubious: 拿不准、觉得可疑的', 'cynical: 愤世嫉俗、不相信人性善意的', 'suspicious: 带有猜疑、戒备心理的']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-plausible',
+    word: 'plausible',
+    phoneticUk: "/ˈplɔː.zə.bəl/",
+    phoneticUs: "/ˈplɑː.zə.bəl/",
+    pos: 'adj.',
+    definition: '看似合理的，有道理的；花言巧语的',
+    examFrequency: 4,
+    examFrequencyCount: 7,
+    examSource: '2021真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2021 完形填空',
+      difficulty: 3,
+      sentence: "The committee offered a plausible explanation for the delay, though critics demanded raw audit logs.",
+      highlightWord: 'plausible',
+      translation: '委员会对延误给出了一个看似合理的解释，但批评者要求查看原始审计日志。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'plaus（鼓掌，同 applaud）+ -ible → 让人想鼓掌叫好的 → 貌似合理、说得通的。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['credible: 可信的、有据可查的', 'feasible: 行动上可行的', 'specious: 似是而非、表面合理实则荒谬的']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-unprecedented',
+    word: 'unprecedented',
+    phoneticUk: "/ʌnˈpres.ɪ.den.tɪd/",
+    phoneticUs: "/ʌnˈpres.ə.den.t̬ɪd/",
+    pos: 'adj.',
+    definition: '史无前例的，空前的，前所未有的',
+    examFrequency: 5,
+    examFrequencyCount: 9,
+    examSource: '2022真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语二 2022 阅读理解 Text 1',
+      difficulty: 3,
+      sentence: "Remote collaboration tools experienced unprecedented adoption during the global shift to hybrid work.",
+      highlightWord: 'unprecedented',
+      translation: '在全球转向混合办公期间，远程协作工具迎来了史无前例的普及。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'un-（没有）+ pre-（在前面）+ ced（走）+ -ent + -ed → 前面没人走过的 → 史无前例的。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['unparalleled: 无与伦比、无可匹敌的', 'novel: 新颖的、以前未曾见过的', 'historic: 具有重大历史意义的']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-consensus',
+    word: 'consensus',
+    phoneticUk: "/kənˈsen.səs/",
+    phoneticUs: "/kənˈsen.səs/",
+    pos: 'n.',
+    definition: '共识，一致意见',
+    examFrequency: 5,
+    examFrequencyCount: 10,
+    examSource: '2024真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2024 阅读理解 Text 4',
+      difficulty: 3,
+      sentence: "Despite heated debate on implementation details, a broad consensus emerged around AI safety standards.",
+      highlightWord: 'consensus',
+      translation: '尽管在实施细节上存在激烈争论，但围绕人工智能安全标准已形成广泛共识。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'con-（共同）+ sens（感觉、想法，同 sense）+ -us → 大家的想法一致 → 共识。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['unanimity: 全体一致（程度比 consensus 更绝对）', 'compromise: 各退一步达成的妥协', 'accord: 正式协议或意见一致']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-discrepancy',
+    word: 'discrepancy',
+    phoneticUk: "/dɪˈskrep.ən.si/",
+    phoneticUs: "/dɪˈskrep.ən.si/",
+    pos: 'n.',
+    definition: '差异，不一致，不符（尤指数据或说法之间）',
+    examFrequency: 4,
+    examFrequencyCount: 6,
+    examSource: '2020真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2020 阅读理解 Text 3',
+      difficulty: 4,
+      sentence: "Auditors flagged a glaring discrepancy between reported emissions and satellite sensor readings.",
+      highlightWord: 'discrepancy',
+      translation: '审计人员指出了申报排放量与卫星传感器读数之间存在明显不符。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'dis-（分开）+ crep（发出声音、裂响）+ -ancy → 声音不和谐、各唱各的调 → 差异，不符。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['divergence: 路线或观点的分歧、偏离', 'disparity: 强调地位、收入等悬殊的不平等', 'contradiction: 逻辑上的直接矛盾']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-obsolete',
+    word: 'obsolete',
+    phoneticUk: "/ˌɒb.səlˈiːt/",
+    phoneticUs: "/ˌɑːb.səlˈiːt/",
+    pos: 'adj.',
+    definition: '过时的，被淘汰的，废弃的',
+    examFrequency: 4,
+    examFrequencyCount: 7,
+    examSource: '2021真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语二 2021 阅读理解 Text 3',
+      difficulty: 3,
+      sentence: "Rapid advances in cloud-native tooling have rendered many legacy desktop workflows obsolete.",
+      highlightWord: 'obsolete',
+      translation: '云原生工具的飞速发展使许多传统的桌面工作流变得过时。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'ob-（离开）+ sol（习惯使用）+ -ete → 离开日常使用习惯 → 过时的，淘汰的。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['outdated: 单纯指时间或款式上老旧', 'archaic: 古老得近乎文物级别的', 'redundant: 多余的、被裁撤的']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
+  },
+  {
+    id: 'vocab-perpetuate',
+    word: 'perpetuate',
+    phoneticUk: "/pəˈpetʃ.u.eɪt/",
+    phoneticUs: "/pɚˈpetʃ.u.eɪt/",
+    pos: 'v.',
+    definition: '使永久化，使延续，使长存（常指不良现象）',
+    examFrequency: 4,
+    examFrequencyCount: 6,
+    examSource: '2022真题源词',
+    folderId: 'folder-default',
+    tags: ['kaoyan_core', 'ebbinghaus_due'],
+    contextSlice: {
+      source: '考研英语一 2022 阅读理解 Text 2',
+      difficulty: 4,
+      sentence: "Biased training datasets risk perpetuating historical inequalities under the guise of objectivity.",
+      highlightWord: 'perpetuate',
+      translation: '带有偏见的训练数据集可能会打着客观的幌子，使历史上的不平等长期延续下去。'
+    },
+    morphologyMnemonic: {
+      title: 'DeepSeek 构词与联想记忆',
+      analysis: 'per-（贯穿到底）+ pet（追求、前往）+ -uate → 一直延续到底 → 使永久化。'
+    },
+    synonymsComparison: {
+      title: '考研同义替换高频辨析',
+      items: ['sustain: 维持、支撑使不中断', 'prolong: 拉长某事持续的时间', 'preserve: 保护使免受破坏']
+    },
+    ebbinghausStage: 1,
+    mastered: false,
+    reviewCount: 0,
+    lastReviewedAt: null
   }
 ];
+
+const existingWordSet = new Set(INITIAL_WORDS.map((w) => w.word.toLowerCase()));
+const EXTRA_KAOYAN_WORDS = (Array.isArray(kaoyanCoreWords) ? kaoyanCoreWords : []).filter(
+  (w) => w.word && !existingWordSet.has(w.word.toLowerCase())
+);
+export const ALL_INITIAL_WORDS = [...INITIAL_WORDS, ...EXTRA_KAOYAN_WORDS];
 
 function readStoredVocab() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_VOCAB);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const existingIds = new Set(parsed.map((w) => w.id));
+        const missing = ALL_INITIAL_WORDS.filter((w) => !existingIds.has(w.id));
+        if (missing.length > 0) {
+          const merged = [...parsed, ...missing];
+          try {
+            localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(merged));
+          } catch {}
+          return merged;
+        }
+        return parsed;
+      }
     }
   } catch {}
-  return INITIAL_WORDS;
+  return ALL_INITIAL_WORDS;
 }
 
 function readStoredFolders() {
@@ -268,11 +753,7 @@ export const useVocabularyStore = create((set, get) => ({
   activeCategory: 'all', // 'all', 'ebbinghaus_due', 'kaoyan_core', 'ai_extracted', 'mastered'
   currentIndex: 0,
   isReviewMode: false,
-  studyStats: {
-    todayReviewed: 36,
-    dailyGoal: 50,
-    retentionRate: 88.4
-  },
+  studyStats: readStoredStudyStats(),
 
   setActiveFolder: (folderId) => {
     set({ activeFolderId: folderId, currentIndex: 0 });
@@ -334,14 +815,22 @@ export const useVocabularyStore = create((set, get) => ({
       };
     });
 
+    const prevIds = Array.isArray(studyStats.reviewedIds) && studyStats.date === nowStr
+      ? studyStats.reviewedIds
+      : [];
+    const nextIds = prevIds.includes(wordId) ? prevIds : [...prevIds, wordId];
+
     const newStats = {
       ...studyStats,
-      todayReviewed: studyStats.todayReviewed + 1
+      reviewedIds: nextIds,
+      todayReviewed: nextIds.length,
+      date: nowStr
     };
 
     set({ words: updated, studyStats: newStats });
     try {
       localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(updated));
+      localStorage.setItem(STORAGE_KEY_STUDY_STATS, JSON.stringify(newStats));
     } catch {}
 
     // 自动切到下一张
@@ -435,18 +924,9 @@ export const useVocabularyStore = create((set, get) => ({
       }
     });
 
-    // 更新 folder count
-    const nextFolders = folders.map((f) => {
-      if (f.id === destFolder) {
-        return { ...f, count: (f.count || 0) + addedCount };
-      }
-      return f;
-    });
-
-    set({ words: nextWords, folders: nextFolders });
+    set({ words: nextWords, folders });
     try {
       localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(nextWords));
-      localStorage.setItem(STORAGE_KEY_FOLDERS, JSON.stringify(nextFolders));
     } catch {}
   },
 
@@ -490,5 +970,24 @@ export const useVocabularyStore = create((set, get) => ({
       ai_extracted: folderWords.filter((w) => w.tags?.includes('ai_extracted')).length,
       mastered: folderWords.filter((w) => w.mastered || w.tags?.includes('mastered')).length
     };
+  },
+
+  // 动态计算每个文件夹的真实词数
+  getFolderCounts: () => {
+    const { words } = get();
+    const map = {};
+    words.forEach((w) => {
+      const fid = w.folderId || 'folder-default';
+      map[fid] = (map[fid] || 0) + 1;
+    });
+    return map;
+  },
+
+  // 动态计算记忆留存率（已掌握词 / 总词数）
+  getRetentionRate: () => {
+    const { words } = get();
+    if (words.length === 0) return 0;
+    const mastered = words.filter((w) => w.mastered || w.tags?.includes('mastered')).length;
+    return Math.round((mastered / words.length) * 1000) / 10;
   }
 }));

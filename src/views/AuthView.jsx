@@ -279,8 +279,12 @@ export default function AuthView({
         setErrorMsg('用户名长度需在 2 到 32 个字符之间');
         return;
       }
-      if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-        setErrorMsg('请输入正确的安全邮箱格式（如 yourname@qq.com）');
+      if (!email.trim()) {
+        setErrorMsg('请填写安全邮箱，用于找回密码');
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        setErrorMsg('请输入正确的邮箱格式（如 yourname@qq.com）');
         return;
       }
       if (password.length < 6) {
@@ -657,11 +661,13 @@ export default function AuthView({
                 <div className="space-y-4 py-1">
                   <div className="p-4 rounded-2xl bg-surface-container-low border border-surface-container-high space-y-3">
                     <div className="flex items-start gap-3">
-                      <span className="material-symbols-outlined text-primary text-[28px] shrink-0 mt-0.5">
-                        mark_email_read
+                      <span className={`material-symbols-outlined text-[28px] shrink-0 mt-0.5 ${forgotSuccessInfo.hasEmail ? 'text-primary' : 'text-on-surface-variant'}`}>
+                        {forgotSuccessInfo.hasEmail ? 'mark_email_read' : 'mail_off'}
                       </span>
                       <div className="space-y-1">
-                        <h3 className="text-sm font-bold text-on-surface">密码重置凭证已生成！</h3>
+                        <h3 className="text-sm font-bold text-on-surface">
+                          {forgotSuccessInfo.hasEmail ? '重置邮件已发送！' : '无法发送重置邮件'}
+                        </h3>
                         <p className="text-xs text-on-surface-variant leading-relaxed">
                           {forgotSuccessInfo.hasEmail ? (
                             <>
@@ -669,14 +675,14 @@ export default function AuthView({
                             </>
                           ) : (
                             <>
-                              目标账号 <strong className="text-on-surface">{forgotSuccessInfo.username}</strong> 未绑定安全邮箱，已为您生成直达重置链接。
+                              账号 <strong className="text-on-surface">{forgotSuccessInfo.username}</strong> 未绑定安全邮箱，无法通过邮件找回密码。
                             </>
                           )}
                         </p>
                       </div>
                     </div>
 
-                    {/* SPAM REMINDER CALLOUT (if email exists) */}
+                    {/* 有邮箱：垃圾箱提示 */}
                     {forgotSuccessInfo.hasEmail ? (
                       <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs leading-relaxed space-y-1.5">
                         <div className="flex items-center gap-1.5 font-bold">
@@ -688,27 +694,15 @@ export default function AuthView({
                         </p>
                       </div>
                     ) : (
-                      <div className="p-3.5 rounded-xl bg-surface-container-high/60 border border-surface-container-highest text-on-surface-variant text-xs leading-relaxed space-y-1">
-                        <div className="flex items-center gap-1.5 font-bold text-on-surface">
-                          <span className="material-symbols-outlined text-[18px] text-primary">info</span>
-                          <span>提示：账号尚未绑定安全邮箱</span>
+                      /* 无邮箱：提示联系管理员，不显示直达链接 */
+                      <div className="p-3.5 rounded-xl bg-error/8 border border-error/25 text-error text-xs leading-relaxed space-y-1">
+                        <div className="flex items-center gap-1.5 font-bold">
+                          <span className="material-symbols-outlined text-[18px]">error</span>
+                          <span>该账号未绑定安全邮箱</span>
                         </div>
                         <p className="text-[11px] opacity-90">
-                          为保障您不丢失操作进度，您可直接点击下方按钮前往设置新密码。
+                          请联系管理员协助重置密码，或通过管理员后台为账号绑定邮箱后再试。
                         </p>
-                      </div>
-                    )}
-
-                    {/* Dev/Local Shortcut if available */}
-                    {forgotSuccessInfo.resetUrl && (
-                      <div className="pt-1">
-                        <a
-                          href={forgotSuccessInfo.resetUrl}
-                          className="w-full py-2 px-3 rounded-xl bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm hover:opacity-95 transition-all"
-                        >
-                          <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-                          <span>前往重置页面 (直达链接)</span>
-                        </a>
                       </div>
                     )}
                   </div>
@@ -913,8 +907,8 @@ export default function AuthView({
                       <label className="block text-xs font-semibold text-on-surface" htmlFor="security-email-input">
                         安全邮箱
                       </label>
-                      <span className="text-[11px] text-on-surface-variant font-normal">
-                        选填 · 用于接收找回密码邮件
+                      <span className="text-[11px] text-rose-500 font-semibold">
+                        必填 · 用于找回密码
                       </span>
                     </div>
                     <div className="relative flex items-center">
@@ -927,7 +921,8 @@ export default function AuthView({
                         autoComplete="email"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
-                        placeholder="如 yourname@qq.com (选填)"
+                        placeholder="如 yourname@qq.com"
+                        required
                         disabled={isLoading}
                         className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-xs sm:text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
                       />

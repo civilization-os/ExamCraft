@@ -1296,7 +1296,17 @@ apiRouter.get('/auth/status', (req, res) => {
 apiRouter.post('/auth/register', (req, res) => {
   try {
     const { username, password, roleType, email } = req.body || {};
-    const result = registerUser(username, password, roleType, email);
+
+    // 邮箱必填校验
+    const cleanEmail = String(email || '').trim();
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, error: '注册必须填写安全邮箱，用于接收找回密码邮件' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return res.status(400).json({ success: false, error: '邮箱格式不正确，请填写有效邮箱' });
+    }
+
+    const result = registerUser(username, password, roleType, cleanEmail);
     res.json({
       success: true,
       message: '注册成功',
@@ -1368,8 +1378,8 @@ apiRouter.post('/auth/forgot-password', async (req, res) => {
       targetEmailMasked: maskEmail(targetEmail),
       message: targetEmail
         ? `重置邮件已成功派发至安全邮箱（${maskEmail(targetEmail)}）！若未在收件箱收到，请务必查看【垃圾箱】。`
-        : `重置凭证已生成！该账号未绑定安全邮箱，已为您生成直达重置链接（可在控制台或下方直达）。`,
-      resetUrl,
+        : `该账号未绑定安全邮箱，无法通过邮件找回密码，请联系管理员协助重置。`,
+      resetUrl: targetEmail ? resetUrl : null,
       delivered: mailResult.delivered,
       user: result.user
     });

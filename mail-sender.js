@@ -1,4 +1,5 @@
 import nodemailer from 'nodemailer';
+import dns from 'dns';
 
 /**
  * ExamCraft AI 官方邮件服务模块
@@ -114,29 +115,36 @@ export async function sendPasswordResetMail({ toEmail, username, resetUrl, token
     }
   }
 
-  // 若未配置外部 SMTP，尝试以直发方式投递，或优雅记录本地
+  // 若未配置外部 SMTP，通过 DNS 查询对方域名的 MX 记录，直接连接 25 端口投递（自建野邮箱直发）
   if (targetRecipient.includes('@')) {
+    const domain = targetRecipient.split('@')[1].trim();
     try {
-      // 尝试直发 (direct send)
-      const directTransporter = nodemailer.createTransport({
-        direct: true,
-        name: 'examcraft.ai',
-        port: 25,
-        connectionTimeout: 4000
-      });
-      directTransporter.sendMail({
-        from: senderHeader,
-        to: targetRecipient,
-        subject: `【ExamCraft AI】重置密码动态链接`,
-        text: textContent,
-        html: htmlContent
-      }).then((res) => {
-        console.log('[ExamCraft Mailer] 野邮箱直发完成 (请查收垃圾箱):', res?.messageId || 'OK');
-      }).catch((e) => {
-        console.log('[ExamCraft Mailer] 野邮箱直发受阻 (各大邮箱/运营商封锁25端口属正常现象，已控制台输出):', e.message);
-      });
+      const mxRecords = await dns.promises.resolveMx(domain);
+      mxRecords.sort((a, b) => a.priority - b.priority);
+      if (mxRecords.length > 0) {
+        const mxHost = mxRecords[0].exchange;
+        const directTransporter = nodemailer.createTransport({
+          host: mxHost,
+          port: 25,
+          secure: false,
+          name: 'examcraft.ai',
+          connectionTimeout: 6000,
+          greetingTimeout: 6000,
+          tls: { rejectUnauthorized: false }
+        });
+        const info = await directTransporter.sendMail({
+          from: senderHeader,
+          to: targetRecipient,
+          subject: `【ExamCraft AI】重置密码动态链接`,
+          text: textContent,
+          html: htmlContent
+        });
+        console.log(`[ExamCraft Mailer] MX 直发成功 (${mxHost}:25，请查收垃圾箱):`, info?.messageId || 'OK');
+        return { success: true, delivered: true, method: 'mx_direct', mxHost };
+      }
     } catch (e) {
-      // ignore
+      console.log('[ExamCraft Mailer] MX 直发受阻:', e.message);
+      return { success: true, delivered: false, method: 'mx_direct_failed', error: e.message };
     }
   }
 
