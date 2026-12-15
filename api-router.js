@@ -26,6 +26,8 @@ import {
   saveUserSubmission,
   saveUserNotebook,
   saveUserSubjects,
+  getUserBlobs,
+  mergeUserBlobs,
   migrateUserLocalData,
   requireAuth,
   requireAdmin,
@@ -1778,6 +1780,57 @@ apiRouter.post('/user/subjects', requireAuth, (req, res) => {
     res.status(400).json({
       success: false,
       error: error.message || '保存学科分类失败'
+    });
+  }
+});
+
+// GET /api/user/blobs — 拉取当前用户的客户端本地存储同步包（白名单 key 整包）
+// 传 ?meta=1 时只返回各 key 的 updatedAt，便于客户端做轻量增量探测
+apiRouter.get('/user/blobs', requireAuth, (req, res) => {
+  try {
+    const blobs = getUserBlobs(req.user.id);
+    if (String(req.query?.meta || '') === '1') {
+      const meta = {};
+      Object.entries(blobs).forEach(([key, blob]) => {
+        meta[key] = Number(blob?.updatedAt) || 0;
+      });
+      return res.json({
+        success: true,
+        meta
+      });
+    }
+    res.json({
+      success: true,
+      blobs
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      error: error.message || '获取本地数据同步包失败'
+    });
+  }
+});
+
+// POST /api/user/blobs — 按 blobKey 逐条 last-write-wins 合并上传
+apiRouter.post('/user/blobs', requireAuth, (req, res) => {
+  try {
+    const { blobs } = req.body || {};
+    const result = mergeUserBlobs(req.user.id, blobs);
+    // 只回传被拒的条目（云端更新），避免整包回传造成大响应
+    const rejectedBlobs = {};
+    (result.rejectedKeys || []).forEach((key) => {
+      if (result.blobs?.[key]) rejectedBlobs[key] = result.blobs[key];
+    });
+    res.json({
+      success: true,
+      acceptedKeys: result.acceptedKeys,
+      rejectedKeys: result.rejectedKeys,
+      rejectedBlobs
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error.message || '保存本地数据同步包失败'
     });
   }
 });

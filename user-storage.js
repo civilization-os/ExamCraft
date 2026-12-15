@@ -910,6 +910,70 @@ export function saveUserSubjects(userId, subjects) {
   return safeSubjects;
 }
 
+// ============================================================
+// 通用客户端本地存储（localStorage 白名单 key）整包同步
+// 文件：data/users/<userId>/blobs.json
+// 结构：{ [blobKey]: { value: string, updatedAt: number } }
+// ============================================================
+const USER_BLOBS_FILE = 'blobs.json';
+const MAX_BLOB_VALUE_LENGTH = 4 * 1024 * 1024; // 单条 4MB 保护上限
+
+export function getUserBlobs(userId) {
+  const filePath = getUserFilePath(userId, USER_BLOBS_FILE);
+  const blobs = readJsonFile(filePath, {});
+  if (!blobs || typeof blobs !== 'object' || Array.isArray(blobs)) return {};
+  return blobs;
+}
+
+/**
+ * 按 blobKey 逐条 last-write-wins 合并写入。
+ * 客户端传入的 updatedAt 不新于云端记录时丢弃该条，保证多端不会互相回退。
+ */
+export function mergeUserBlobs(userId, incomingBlobs) {
+  const filePath = getUserFilePath(userId, USER_BLOBS_FILE);
+  const current = getUserBlobs(userId);
+  const next = { ...current };
+  const acceptedKeys = [];
+  const rejectedKeys = [];
+
+  const entries = incomingBlobs && typeof incomingBlobs === 'object' && !Array.isArray(incomingBlobs)
+    ? Object.entries(incomingBlobs)
+    : [];
+
+  for (const [rawKey, rawBlob] of entries) {
+    const blobKey = String(rawKey || '').trim();
+    if (!blobKey || blobKey.length > 200) continue;
+
+    const value = typeof rawBlob?.value === 'string' ? rawBlob.value : '';
+    const updatedAt = Number(rawBlob?.updatedAt) || 0;
+    if (value.length > MAX_BLOB_VALUE_LENGTH) {
+      rejectedKeys.push(blobKey);
+      continue;
+    }
+
+    const existing = current[blobKey];
+    const existingUpdatedAt = Number(existing?.updatedAt) || 0;
+    // 云端已有且不旧于本次上传时，保留云端版本，避免旧设备覆盖新数据
+    if (existing && updatedAt <= existingUpdatedAt) {
+      rejectedKeys.push(blobKey);
+      continue;
+    }
+
+    next[blobKey] = { value, updatedAt: updatedAt || Date.now() };
+    acceptedKeys.push(blobKey);
+  }
+
+  if (acceptedKeys.length > 0) {
+    atomicWriteJson(filePath, next);
+  }
+
+  return {
+    blobs: next,
+    acceptedKeys,
+    rejectedKeys
+  };
+}
+
 export function migrateUserLocalData(userId, { papers = [], submissions = [], notebook = { items: [] }, subjects = [] }) {
   const userPapersPath = getUserFilePath(userId, 'papers.json');
   const userSubsPath = getUserFilePath(userId, 'submissions.json');

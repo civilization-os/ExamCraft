@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Release-v1.8.0-blue.svg?logo=github" alt="Release v1.8.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.9.0"><img src="https://img.shields.io/badge/Release-v1.9.0-blue.svg?logo=github" alt="Release v1.9.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0) 🆕
+### 0.00 PostgreSQL 统一存储、本地数据云同步与纯净科目书架 (v1.9.0) 🆕
+- **存储底座迁移至 PostgreSQL**：持久化适配层（`cloudrun-storage.js`）由 MySQL 改写为 PostgreSQL（`pg`），沿用 `ec_kv_store` 文档表、启动全量水合、防抖双写与 `STORAGE_DRIVER=json` 本地回退；连接可用 `DATABASE_URL` 或 `PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE`（`PGSSL` 控制 SSL）。新增 `scripts/import-json-to-pg.mjs`，可幂等把既有 `data/*.json`（含 `data/auth-secret.key`）一次性导入新库。
+- **客户端本地数据上云（`/api/user/blobs`）**：课程书架、单词本、界面/考试偏好、卷内题目标记等白名单 localStorage key，登录后以整包形式同步到账号，按 key 做 last-write-wins 合并，并用 `?meta=1` 做轻量增量探测；未登录 / 游客模式仍然纯本地。已由独立云通道同步的 papers / submissions / notebook / subjects / exam_sessions 以及草稿纸位图、AI 查词缓存被明确排除，避免两套通道互相覆盖。
+- **科目书架清理内置 Demo 数据**：移除 6 本内置示例教材，浏览器 localStorage 里残留的旧示例书本在加载时自动剔除；「恢复默认书架」入口一并下线。
+
+### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0)
 - **物理空间四分导航（`书桌 / 自习室 / 档案室 / 考场`）**：将学习与考试按真实学习空间归类，自习室聚合「课程」「词汇卡盒」「错题手账」，档案室聚合「3D 试卷柜」「制卷工坊」。
 - **科目课程书架 & 联网标准教材大纲（DeepSeek Search API + Tavily 双引擎）**：
   - 按科目分架陈列 3D 精装书册，支持新建科目与书本（联网按标准教材生成 / 手动编写目录双模式）；

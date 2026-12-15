@@ -7,7 +7,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function bootstrap() {
-  // 先初始化持久层（未配置 MySQL 时自动保留 Docker/本地 JSON 文件模式）
+  // 先初始化持久层（未配置 PostgreSQL 时自动保留 Docker/本地 JSON 文件模式）
   await initCloudStorage();
 
   // 动态加载 apiRouter，确保初始化时能读到从云端水合的最新配置与用户数据
@@ -17,8 +17,9 @@ async function bootstrap() {
   const PORT = process.env.PORT || 3000;
   const HOST = process.env.HOST || '0.0.0.0';
 
-  app.use(express.json({ limit: '5mb' }));
-  app.use(express.urlencoded({ limit: '5mb', extended: true }));
+  // 客户端本地存储整包同步（/api/user/blobs）可能携带课程书架、单词本等较大 JSON，放宽请求体上限
+  app.use(express.json({ limit: '20mb' }));
+  app.use(express.urlencoded({ limit: '20mb', extended: true }));
 
   // Mount model_core API router
   app.use('/api', apiRouter);

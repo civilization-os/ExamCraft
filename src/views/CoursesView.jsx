@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import {
   BOOK_COVER_THEMES,
-  DEFAULT_SUBJECT_BOOKS,
+  LEGACY_DEMO_BOOK_IDS,
   buildChaptersFromLines,
   getThemeForSubject,
   normalizeCourseBook
@@ -19,19 +19,23 @@ import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
 import { showAppToast } from '../utils/toast';
 
 const STORAGE_KEY = 'examcraft_subject_books_v1';
+const LEGACY_DEMO_BOOK_ID_SET = new Set(LEGACY_DEMO_BOOK_IDS);
 
 function loadStoredBooks() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook);
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      return parsed.map(normalizeCourseBook);
+      // 顺手剔除旧版本内置的示例书本，避免 demo 数据继续留在书架上
+      return parsed
+        .filter((book) => book && !LEGACY_DEMO_BOOK_ID_SET.has(book.id))
+        .map(normalizeCourseBook);
     }
   } catch (e) {
-    console.warn('读取课程书架数据失败，将使用默认科目书目:', e);
+    console.warn('读取课程书架数据失败:', e);
   }
-  return DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook);
+  return [];
 }
 
 async function requestAiCourseOutline({ subject, title, referenceTextbook, targetGoal, focusNote, chapterCount = null, useWebSearch = true }) {
@@ -569,16 +573,6 @@ export default function CoursesView() {
     playPaperSlideSound();
   };
 
-  const handleRestoreDefaults = () => {
-    setBooks(DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook));
-    playPaperSlideSound();
-    showAppToast({
-      type: 'success',
-      title: '已恢复默认科目书架',
-      message: `已重新上架 ${DEFAULT_SUBJECT_BOOKS.length} 本示例科目教材。`
-    });
-  };
-
   // 点击书架上的书本后，直接切换为正常整页大纲学习视图（非弹窗）
   if (activeBook) {
     return (
@@ -784,7 +778,7 @@ export default function CoursesView() {
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             {books.length === 0
-              ? '你可以点击下方按钮新建科目书本并让 AI 生成大纲，或恢复默认示例书架。'
+              ? '点击下方按钮新建科目书本，并让 AI 自动生成完整学习大纲。'
               : '点击下方按钮即可为当前科目新建书本，并让 AI 自动生成完整学习大纲。'}
           </p>
           <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
@@ -795,15 +789,7 @@ export default function CoursesView() {
             >
               新建书本并生成大纲
             </button>
-            {books.length === 0 ? (
-              <button
-                type="button"
-                onClick={handleRestoreDefaults}
-                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-              >
-                恢复默认书架
-              </button>
-            ) : (
+            {books.length > 0 && (
               <button
                 type="button"
                 onClick={() => {

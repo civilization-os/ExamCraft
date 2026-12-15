@@ -34,6 +34,7 @@ import {
 import { deduplicateQuestions } from './utils/questionTypes';
 import { inferPaperSubject } from './utils/paperSubject';
 import { mergeAnswersSmartly } from './stores/useExamSessionStore';
+import { startBlobSync, stopBlobSync } from './utils/blobSync';
 import { DEFAULT_TEST_MATH_PAPER, DEFAULT_MOCK_PAPERS } from './data/mockPapers';
 
 const APP_PATHS = new Set(['dashboard', 'courses', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'admin', 'exam-room', 'exam-result', 'login']);
@@ -271,6 +272,7 @@ export default function App() {
         if (!isMounted) return;
         if (user) {
           setCurrentUser(user);
+          startBlobSync();
           const cloudData = await apiSyncUserData();
           if (!isMounted) return;
           if (cloudData && Array.isArray(cloudData.papers)) {
@@ -395,6 +397,7 @@ export default function App() {
     setIsGuestMode(false);
     localStorage.removeItem('examcraft_guest_mode');
     setCurrentPath('dashboard');
+    startBlobSync();
 
     try {
       const cloudData = await apiSyncUserData();
@@ -444,6 +447,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    stopBlobSync();
     clearToken();
     setCurrentUser(null);
     setIsGuestMode(false);

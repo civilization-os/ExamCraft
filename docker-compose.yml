@@ -13,14 +13,38 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - HOST=0.0.0.0
+      # PostgreSQL 持久化连接（留空该变量则退化为纯本地 JSON 文件模式）
+      - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
       # 支持通过环境变量直接注入模型密钥与端点配置（可覆盖配置文件）
       # - MODEL_API_KEY=sk-your-api-key-here
       # - MODEL_NAME=deepseek-chat
       # - MODEL_BASE_URL=https://api.deepseek.com/v1
       # - MODEL_PROTOCOL=openai-compatible
+    depends_on:
+      postgres:
+        condition: service_healthy
     volumes:
       # 持久化挂载配置文件（在 Web 界面中调整模型配置后可实时落盘持久化）
       # 建议启动前先准备好文件: cp examcraft-config.example.json examcraft-config.json
       - ./examcraft-config.json:/app/examcraft-config.json
       # 持久化挂载多用户数据目录（账号密码哈希、用户私有试卷库、考试答卷记录与错题本）
       - ./data:/app/data
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: examcraft-postgres
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-examcraft}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-examcraft}
+      - POSTGRES_DB=${POSTGRES_DB:-examcraft}
+    volumes:
+      - examcraft-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-examcraft} -d ${POSTGRES_DB:-examcraft}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  examcraft-pgdata:

@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Release-v1.8.0-blue.svg?logo=github" alt="Release v1.8.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.9.0"><img src="https://img.shields.io/badge/Release-v1.9.0-blue.svg?logo=github" alt="Release v1.9.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0) 🆕
+### 0.00 PostgreSQL Unified Storage, Local-to-Cloud Data Sync & Clean Subject Bookshelf (v1.9.0) 🆕
+- **PostgreSQL Storage Backend**: The persistence adapter (`cloudrun-storage.js`) now targets PostgreSQL via `pg` instead of MySQL, keeping the `ec_kv_store` document table, startup hydration, debounced dual-write and the `STORAGE_DRIVER=json` local-fallback mode. Connection is configured with `DATABASE_URL` or `PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE` (plus `PGSSL`); a bundled `scripts/import-json-to-pg.mjs` idempotently imports existing `data/*.json` (including `data/auth-secret.key`).
+- **Local-to-Cloud Blob Sync (`/api/user/blobs`)**: Whitelisted localStorage keys — subject bookshelf, vocabulary decks, UI/exam preferences and per-paper marks — are synced to the signed-in account as whole blobs with per-key last-write-wins merging and a lightweight `?meta=1` delta probe. Guest / signed-out sessions stay purely local, and keys already covered by dedicated cloud channels (papers, submissions, notebook, subjects, exam sessions) are deliberately excluded.
+- **Clean Subject Bookshelf**: Removed the six bundled demo textbooks; legacy demo books still cached in a browser's localStorage are filtered out on load.
+
+### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0)
 - **物理空间四分导航（`书桌 / 自习室 / 档案室 / 考场`）**：按真实学习与考试空间重构导航结构，打通「课程学习 → 刷词巩固 → 错题复盘 → 组卷实战」全链路。
 - **科目课程书架 & 双引擎联网标准教材大纲（DeepSeek Search API + Tavily）**：支持按科目上架 3D 精装书册，联网检索网上权威标准教材与最新统考大纲并按真实章数自动编排，附可追溯参考来源链接；管理后台支持 `auto / deepseek / tavily / off` 切换与连通性测试。
 - **三栏在线课堂工作台**：左栏可折叠标准教材目录、中栏纯净单节正文（核心要点、易错辨析、引入背景、定义、直观理解、7 套交互式 SVG 理工插图、分步推导、例题与随堂检验）、右栏独立停靠「AI 助教 / 课堂笔记」伴学面板，不打断阅读位置。
