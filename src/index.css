@@ -63,18 +63,18 @@
   }
 
   .dark {
-    --ec-primary: 102 94 245;
-    --ec-primary-hover: 86 78 230;
+    --ec-primary: 139 148 255;
+    --ec-primary-hover: 118 128 248;
     --ec-primary-container: 82 74 224;
     --ec-primary-fixed: 47 44 106;
     --ec-primary-fixed-dim: 82 76 178;
-    --ec-on-primary: 255 255 255;
+    --ec-on-primary: 15 23 42;
     --ec-on-primary-container: 232 230 255;
     --ec-on-primary-fixed: 226 223 255;
     --ec-on-primary-fixed-variant: 199 196 255;
     --ec-inverse-primary: 165 160 255;
 
-    --ec-secondary: 15 148 103;
+    --ec-secondary: 52 211 153;
     --ec-secondary-container: 14 78 58;
     --ec-secondary-fixed: 16 92 68;
     --ec-secondary-fixed-dim: 35 148 110;
@@ -308,6 +308,11 @@ math-field.exam-math-field::part(menu-toggle) {
 }
 
 /* Print Styles */
+@page {
+  size: A4;
+  margin: 14mm 15mm;
+}
+
 @media print {
   header, nav, .no-print {
     display: none !important;
@@ -315,5 +320,179 @@ math-field.exam-math-field::part(menu-toggle) {
   body {
     background: white !important;
     color: black !important;
+  }
+  body.examcraft-printing-a4 #root {
+    display: none !important;
+  }
+  body.examcraft-printing-a4 .examcraft-a4-print-portal {
+    position: static !important;
+    inset: auto !important;
+    background: white !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+  }
+  body.examcraft-printing-a4 .examcraft-a4-paper {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+    color: #111827 !important;
+  }
+  .a4-page-break-before {
+    break-before: page;
+    page-break-before: always;
+  }
+  .a4-question-block {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+/* Realistic Printed Exam Paper Sheet & 2B Graphite OMR Fill */
+.writing-vertical-rl {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+}
+
+.exam-paper-sheet {
+  background-color: #fdfaf2;
+  background-image:
+    radial-gradient(rgba(120, 90, 50, 0.035) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(244, 236, 218, 0.25) 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+.dark .exam-paper-sheet {
+  background-color: #131826;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 0),
+    linear-gradient(180deg, rgba(30, 41, 59, 0.22) 0%, rgba(15, 23, 42, 0.35) 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+.scratchpad-grid-paper {
+  background-color: #fffef7;
+  background-image:
+    linear-gradient(to right, rgba(59, 130, 246, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(59, 130, 246, 0.08) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.dark .scratchpad-grid-paper {
+  background-color: #101726;
+  background-image:
+    linear-gradient(to right, rgba(99, 102, 241, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.11) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.omr-graphite-fill {
+  background: radial-gradient(circle at 38% 35%, #475569 0%, #1e293b 65%, #0f172a 100%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.22), 0 1px 3px rgba(15, 23, 42, 0.35);
+}
+
+.dark .omr-graphite-fill {
+  background: radial-gradient(circle at 38% 35%, #818cf8 0%, #4f46e5 65%, #3730a3 100%);
+  box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.25), 0 1px 4px rgba(79, 70, 229, 0.45);
+}
+
+/* Tactile Realism & CSS 3D Utilities */
+.perspective-1200 {
+  perspective: 1200px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.kraft-envelope-surface {
+  background-color: #f3e6cf;
+  background-image:
+    radial-gradient(rgba(139, 98, 57, 0.08) 1px, transparent 0),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.36) 0%, rgba(188, 149, 102, 0.12) 100%);
+  background-size: 14px 14px, 100% 100%;
+}
+
+.dark .kraft-envelope-surface {
+  background-color: #2b241c;
+  background-image:
+    radial-gradient(rgba(235, 200, 150, 0.05) 1px, transparent 0),
+    linear-gradient(135deg, rgba(255, 232, 198, 0.06) 0%, rgba(16, 12, 8, 0.32) 100%);
+  background-size: 14px 14px, 100% 100%;
+}
+
+.kraft-flap-surface {
+  background: linear-gradient(180deg, #ecd8b8 0%, #dfc49a 100%);
+}
+
+.dark .kraft-flap-surface {
+  background: linear-gradient(180deg, #372d22 0%, #2a2219 100%);
+}
+
+.looseleaf-paper-surface {
+  background-color: #fffdf7;
+  background-image:
+    linear-gradient(to right, rgba(225, 29, 72, 0.14) 1px, transparent 1px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(59, 130, 246, 0.07) 27px,
+      rgba(59, 130, 246, 0.07) 28px
+    );
+  background-position: 44px 0, 0 0;
+  background-size: 100% 100%, 100% 28px;
+}
+
+.dark .looseleaf-paper-surface {
+  background-color: #151b2c;
+  background-image:
+    linear-gradient(to right, rgba(251, 113, 133, 0.16) 1px, transparent 1px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent 27px,
+      rgba(129, 140, 248, 0.08) 27px,
+      rgba(129, 140, 248, 0.08) 28px
+    );
+  background-position: 44px 0, 0 0;
+  background-size: 100% 100%, 100% 28px;
+}
+
+.wood-shelf-ledge {
+  background: linear-gradient(180deg, #b88456 0%, #8b5a34 55%, #663f22 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 209, 0.35),
+    0 10px 20px -6px rgba(42, 24, 10, 0.35);
+}
+
+.dark .wood-shelf-ledge {
+  background: linear-gradient(180deg, #533a27 0%, #3b281a 55%, #24170e 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 215, 170, 0.14),
+    0 12px 24px -6px rgba(0, 0, 0, 0.6);
+}
+
+.wax-seal-badge {
+  background: radial-gradient(circle at 32% 30%, #ef4444 0%, #b91c1c 62%, #7f1d1d 100%);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 210, 210, 0.45),
+    inset 0 -2px 4px rgba(69, 10, 10, 0.55),
+    0 3px 8px rgba(127, 29, 29, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tactile-3d-transition {
+    transition: none !important;
+    transform: none !important;
   }
 }

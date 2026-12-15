@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
+import { showAppToast } from '../utils/toast';
 
 export default function VocabularyFlashcardsView({ onNavigate }) {
   const {
@@ -10,9 +11,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     activeCategory,
     currentIndex,
     studyStats,
+    studyPlan,
     setActiveFolder,
     setActiveCategory,
     setCurrentIndex,
+    setDailyTarget,
     nextCard,
     prevCard,
     rateWord,
@@ -21,8 +24,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     getFilteredWords,
     getCategoryCounts,
     getFolderCounts,
-    getRetentionRate
+    getRetentionRate,
+    getTodayPlanQueue,
+    loadCoreWords
   } = useVocabularyStore();
+
+  useEffect(() => {
+    loadCoreWords();
+  }, [loadCoreWords]);
 
   const [isFlipped, setIsFlipped] = useState(false);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -32,7 +41,6 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [newFolderName, setNewFolderName] = useState('');
   const [aiInputText, setAiInputText] = useState('');
   const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
   const [isStudyMode, setIsStudyMode] = useState(false);
   const [alwaysShowBack, setAlwaysShowBack] = useState(false);
   // 流程阶段: 'home' (词库主页) | 'studying' (背诵中) | 'completed' (完成结果页)
@@ -46,14 +54,17 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [previewPage, setPreviewPage] = useState(1);
 
   const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    showAppToast({ type: 'info', title: msg, duration: 3000 });
   };
 
   const filteredWords = useMemo(() => getFilteredWords(), [words, activeFolderId, activeCategory]);
   const counts = useMemo(() => getCategoryCounts(), [words, activeFolderId]);
   const folderCounts = useMemo(() => getFolderCounts(), [words]);
   const retentionRate = useMemo(() => getRetentionRate(), [words]);
+  const todayPlan = useMemo(
+    () => getTodayPlanQueue(filteredWords),
+    [filteredWords, studyPlan, studyStats, activeCategory, getTodayPlanQueue]
+  );
   const activeFolder = folders.find((f) => f.id === activeFolderId) || folders[0];
   const currentWord =
     viewPhase === 'studying'
@@ -311,23 +322,6 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
   return (
     <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100dvh-3.5rem)] bg-background text-on-surface">
-      {/* Toast 提示 */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            role="status"
-            aria-live="polite"
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-18 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-surface-container-highest/95 text-on-surface border border-primary/20 shadow-lg backdrop-blur-md text-xs font-semibold flex items-center gap-2"
-          >
-            <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">info</span>
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* 左侧：词库体系分类与文件夹导航栏 (沉浸模式或移动端非主页时收起) */}
       {!isStudyMode && (
       <aside className={`w-full md:w-72 lg:w-80 border-r border-surface-container bg-surface-container-lowest/80 backdrop-blur-md flex-col shrink-0 select-none ${viewPhase !== 'home' ? 'hidden md:flex' : 'flex'}`}>
@@ -480,15 +474,23 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 title="导出当前生词本为 PDF 或打印"
               >
                 <span className="material-symbols-outlined text-[16px] text-on-surface-variant" aria-hidden="true">download</span>
-                <span>导出 PDF (含解析)</span>
+                <span>导出词单 PDF</span>
               </button>
             )}
 
             <button
               type="button"
               onClick={() => {
-                setIsStudyMode((prev) => !prev);
-                showToast(isStudyMode ? '已退出沉浸闪卡模式' : '已进入沉浸闪卡复习模式');
+                if (isStudyMode) {
+                  setIsStudyMode(false);
+                  showToast('已退出沉浸闪卡模式');
+                } else {
+                  setIsStudyMode(true);
+                  if (viewPhase !== 'studying' && todayPlan.queue.length > 0) {
+                    startSession(todayPlan.queue);
+                  }
+                  showToast(`已进入沉浸闪卡模式（本组 ${todayPlan.queue.length} 词）`);
+                }
               }}
               aria-pressed={isStudyMode}
               className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer shadow-xs hover:shadow-sm active:scale-[0.99] ${
@@ -528,7 +530,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
                 <div className="text-[11px] text-on-surface-variant font-medium">记忆留存率</div>
                 <div className="text-2xl font-bold text-primary mt-1 font-mono">{retentionRate}%</div>
-                <div className="text-[11px] text-outline mt-1">今日已背 {studyStats.todayReviewed}/{words.length}</div>
+                <div className="text-[11px] text-outline mt-1">今日目标 {studyStats.todayReviewed}/{todayPlan.dailyTarget} 词</div>
               </div>
             </div>
 
@@ -538,22 +540,52 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               const s2 = filteredWords.filter((w) => w.ebbinghausStage === 2 && !w.mastered).length;
               const s3 = filteredWords.filter((w) => w.ebbinghausStage === 3 && !w.mastered).length;
               const s4 = filteredWords.filter((w) => w.mastered || w.ebbinghausStage === 4).length;
-              const todayPct = Math.min(100, Math.round((studyStats.todayReviewed / Math.max(1, words.length)) * 100));
+              const todayPct = Math.min(100, Math.round((studyStats.todayReviewed / Math.max(1, todayPlan.dailyTarget)) * 100));
+              const targetPresets = [15, 20, 30, 50, 80, 100];
               return (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs space-y-2.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-on-surface">今日学习进度</span>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-on-surface flex items-center gap-1.5">
+                        <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">calendar_today</span>
+                        每日学习计划
+                      </span>
                       <span className="font-mono font-semibold text-primary">
-                        {studyStats.todayReviewed} / {words.length} 词 ({todayPct}%)
+                        {studyStats.todayReviewed} / {todayPlan.dailyTarget} 词 ({todayPct}%)
                       </span>
                     </div>
                     <div className="h-2.5 w-full rounded-full bg-surface-container overflow-hidden">
-                      <div className="h-full bg-primary rounded-full transition-all" style={{ width: `${todayPct}%` }} />
+                      <div
+                        className={`h-full rounded-full transition-all ${todayPlan.isGoalMet ? 'bg-emerald-500' : 'bg-primary'}`}
+                        style={{ width: `${todayPct}%` }}
+                      />
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-on-surface-variant">
-                      <span>考研核心高频：{counts.kaoyan_core} 词</span>
-                      <span>AI 错题提取：{counts.ai_extracted} 词</span>
+                    <div className="flex items-center justify-between flex-wrap gap-2 pt-0.5">
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="text-[11px] text-on-surface-variant mr-1">每日目标:</span>
+                        {targetPresets.map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => {
+                              setDailyTarget(n);
+                              showToast(`已调整每日目标为 ${n} 词/天`);
+                            }}
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold transition-all cursor-pointer ${
+                              todayPlan.dailyTarget === n
+                                ? 'bg-primary text-on-primary shadow-2xs'
+                                : 'bg-surface-container text-on-surface-variant hover:bg-surface-container-high'
+                            }`}
+                          >
+                            {n}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-on-surface-variant">
+                        {todayPlan.estimatedDays > 0
+                          ? `预计还需 ${todayPlan.estimatedDays} 天（${todayPlan.estimatedFinishDate}）`
+                          : '当前词单已全部掌握'}
+                      </span>
                     </div>
                   </div>
 
@@ -563,19 +595,19 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       <span className="text-[11px] text-on-surface-variant">共 {filteredWords.length} 词</span>
                     </div>
                     <div className="grid grid-cols-4 gap-2 text-center">
-                      <div className="p-2 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-800">
+                      <div className="p-2 rounded-xl bg-rose-50/70 dark:bg-rose-950/35 border border-rose-200 dark:border-rose-800/50 text-rose-800 dark:text-rose-200">
                         <div className="text-[10px]">1天复现</div>
                         <div className="text-sm font-bold font-mono">{s1}</div>
                       </div>
-                      <div className="p-2 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-800">
+                      <div className="p-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-800/50 text-amber-800 dark:text-amber-200">
                         <div className="text-[10px]">3天巩固</div>
                         <div className="text-sm font-bold font-mono">{s2}</div>
                       </div>
-                      <div className="p-2 rounded-xl bg-blue-50/70 border border-blue-200 text-blue-800">
+                      <div className="p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/35 border border-blue-200 dark:border-blue-800/50 text-blue-800 dark:text-blue-200">
                         <div className="text-[10px]">7天检验</div>
                         <div className="text-sm font-bold font-mono">{s3}</div>
                       </div>
-                      <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
+                      <div className="p-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/50 text-emerald-800 dark:text-emerald-200">
                         <div className="text-[10px]">已掌握</div>
                         <div className="text-sm font-bold font-mono">{s4}</div>
                       </div>
@@ -585,23 +617,39 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               );
             })()}
 
-            {/* 开始背诵行动卡 */}
+            {/* 开始背诵行动卡（按每日计划分批，不再一次塞入 6000+ 词） */}
             <div className="p-6 rounded-3xl bg-gradient-to-br from-primary/10 via-surface-container-lowest to-secondary/10 border border-primary/20 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
               <div>
-                <h2 className="text-lg font-bold text-on-surface">准备好开始本轮背诵了吗？</h2>
+                <h2 className="text-lg font-bold text-on-surface">
+                  {todayPlan.isGoalMet ? '今日学习目标已达成！' : '今日学习任务已就绪'}
+                </h2>
                 <p className="text-xs text-on-surface-variant mt-1">
-                  本轮共 <strong className="text-on-surface">{filteredWords.length}</strong> 个词汇，逐词自测并评级后将自动进入完成结算页。
+                  {todayPlan.isGoalMet ? (
+                    <>
+                      今日已完成 <strong className="text-emerald-600 dark:text-emerald-400">{todayPlan.todayReviewed}</strong> 词，
+                      如需继续冲刺可加练一组 <strong className="text-on-surface">{todayPlan.queue.length}</strong> 词（待学池剩余 {todayPlan.remainingTotal} 词）。
+                    </>
+                  ) : (
+                    <>
+                      本组已按每日计划（{todayPlan.dailyTarget} 词/天）为你精选 <strong className="text-on-surface">{todayPlan.queue.length}</strong> 词
+                      （含复习 <strong className="text-rose-600 dark:text-rose-400">{todayPlan.reviewCount}</strong> 词 + 新词 <strong className="text-primary">{todayPlan.newCount}</strong> 词）。
+                    </>
+                  )}
                 </p>
               </div>
               <div className="flex items-center gap-2.5 shrink-0">
                 <button
                   type="button"
-                  disabled={filteredWords.length === 0}
-                  onClick={() => startSession(filteredWords)}
+                  disabled={todayPlan.queue.length === 0}
+                  onClick={() => startSession(todayPlan.queue)}
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold shadow-sm transition-all cursor-pointer disabled:opacity-40"
                 >
                   <span className="material-symbols-outlined text-[18px]" aria-hidden="true">play_arrow</span>
-                  <span>开始本轮背诵 ({filteredWords.length} 词)</span>
+                  <span>
+                    {todayPlan.isGoalMet
+                      ? `加练一组 (${todayPlan.queue.length} 词)`
+                      : `开始今日学习 (${todayPlan.queue.length} 词)`}
+                  </span>
                 </button>
               </div>
             </div>

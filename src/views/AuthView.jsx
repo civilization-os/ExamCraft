@@ -11,7 +11,7 @@ const SLIDES = [
   {
     num: "MODULE 01 / 03",
     category: "多模态试卷重构",
-    title: "1:1 完整真题 PDF 原样精确克隆与排版解析",
+    title: "1:1 完整真题 PDF 原样克隆与智能排版",
     desc: "支持直接导入历年期末或考研真题 PDF 试卷，多模态大模型即刻原位提取数学公式、题型分值结构与双栏排版。",
     filename: "高等数学期末统考真题卷.pdf",
     statusTag: "双栏题型版面原位还原",

@@ -88,7 +88,7 @@ export default function DashboardView({ onNavigate, papers, onStartExam, current
     },
     {
       label: '自动核对平均得分',
-      value: avgScore === null ? '暂无数据' : `${avgScore} 分`,
+      value: avgScore === null ? '—' : `${avgScore} 分`,
       icon: 'military_tech',
       color: 'text-primary',
       change: submissions.length > 0 ? `基于 ${submissions.length} 次交卷记录` : '完成首次模考后显示'
@@ -213,8 +213,8 @@ export default function DashboardView({ onNavigate, papers, onStartExam, current
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-on-surface-variant" aria-label="颜色越深，Token 消耗越多">
                 <span>少</span>
-                {['bg-surface-container-high', 'bg-green-200', 'bg-green-400', 'bg-green-600', 'bg-green-800'].map((color) => (
-                  <span key={color} className={`h-3 w-3 rounded-[3px] border border-black/5 ${color}`} />
+                {['bg-surface-container-high', 'bg-emerald-200 dark:bg-emerald-950/80', 'bg-emerald-400 dark:bg-emerald-800', 'bg-emerald-600 dark:bg-emerald-600', 'bg-emerald-800 dark:bg-emerald-400'].map((color) => (
+                  <span key={color} className={`h-3 w-3 rounded-[3px] border border-outline-variant/30 ${color}`} />
                 ))}
                 <span>多</span>
               </div>
@@ -240,9 +240,9 @@ export default function DashboardView({ onNavigate, papers, onStartExam, current
                         if (!day) return <span key={`empty-${weekIndex}-${dayIndex}`} className="h-3 w-3" aria-hidden="true" />;
                         const tokens = Number(day.tokens) || 0;
                         const level = tokens === 0 ? 0 : tokens <= tokenThresholds[0] ? 1 : tokens <= tokenThresholds[1] ? 2 : tokens <= tokenThresholds[2] ? 3 : 4;
-                        const shades = ['bg-surface-container-high', 'bg-green-200', 'bg-green-400', 'bg-green-600', 'bg-green-800'];
+                        const shades = ['bg-surface-container-high', 'bg-emerald-200 dark:bg-emerald-950/80', 'bg-emerald-400 dark:bg-emerald-800', 'bg-emerald-600 dark:bg-emerald-600', 'bg-emerald-800 dark:bg-emerald-400'];
                         const dateLabel = TOKEN_DAY_FORMATTER.format(new Date(`${day.date}T00:00:00Z`));
-                        return <span key={day.date} className={`h-3 w-3 rounded-[3px] border border-black/5 ${shades[level]}`} title={`${dateLabel} · ${tokens.toLocaleString()} tokens · ${day.calls || 0} 次调用`} aria-label={`${dateLabel}，${tokens.toLocaleString()} tokens`} />;
+                        return <span key={day.date} className={`h-3 w-3 rounded-[3px] border border-outline-variant/30 ${shades[level]}`} title={`${dateLabel} · ${tokens.toLocaleString()} tokens · ${day.calls || 0} 次调用`} aria-label={`${dateLabel}，${tokens.toLocaleString()} tokens`} />;
                       }))}
                     </div>
                   </div>

@@ -10,7 +10,7 @@ const TONE_MAP = {
   },
   warning: {
     container: 'bg-surface-container-lowest border-amber-500/40 text-on-surface',
-    iconWrap: 'bg-amber-500/15 text-amber-700',
+    iconWrap: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
     icon: 'warning'
   },
   error: {

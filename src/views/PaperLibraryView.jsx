@@ -1,5 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { Suspense, lazy, useState, useMemo, useRef, useEffect } from 'react';
+import { showAppToast } from '../utils/toast';
 import SelectMenu from '../components/SelectMenu';
+const PaperBookshelf3D = lazy(() => import('../components/three/PaperBookshelf3D'));
+import KraftPaperEnvelopeCard from '../components/tactile/KraftPaperEnvelopeCard';
+import PaperExtractionOverlay from '../components/tactile/PaperExtractionOverlay';
+import PrintPaperModal from '../components/tactile/PrintPaperModal';
+import { isTactileSoundEnabled, setTactileSoundEnabled } from '../utils/tactileSound';
 import { calculatePaperMetrics } from '../utils/paperMetrics';
 import { getQuestionTypeClass, isPseudoPassage } from '../utils/questionTypes';
 import {
@@ -121,7 +127,12 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   const [activeCategory, setActiveCategory] = useState('全部');
   const [activeSubject, setActiveSubject] = useState('全部科目');
   const [sortBy, setSortBy] = useState('date-desc');
-  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'list'
+  const [viewMode, setViewMode] = useState('shelf'); // 'shelf' | 'grid' | 'list'
+  const [selectedShelfPaperId, setSelectedShelfPaperId] = useState(null);
+  const [extractingPaper, setExtractingPaper] = useState(null);
+  const [printingPaper, setPrintingPaper] = useState(null);
+  const [soundEnabled, setSoundEnabled] = useState(isTactileSoundEnabled);
+  const extractTimerRef = useRef(null);
   const [paperList, setPaperList] = useState(() => (papers || []));
   const [customSubjects, setCustomSubjects] = useState(getCustomSubjects);
   const [isAddSubjectModalOpen, setIsAddSubjectModalOpen] = useState(false);
@@ -151,7 +162,6 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   const [selectedHistoryPaper, setSelectedHistoryPaper] = useState(null);
   const [submissionToDelete, setSubmissionToDelete] = useState(null);
   const [activeMenuPaperId, setActiveMenuPaperId] = useState(null);
-  const [toastMessage, setToastMessage] = useState('');
   const [paperToDelete, setPaperToDelete] = useState(null);
   const searchInputRef = React.useRef(null);
 
@@ -168,8 +178,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   }, []);
 
   const showToast = (msg) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(''), 3000);
+    showAppToast({ type: 'success', title: msg, duration: 3000 });
   };
 
   const confirmDeletePaper = () => {
@@ -398,6 +407,157 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
     setEditingNoteId(null);
   };
 
+  useEffect(() => () => {
+    if (extractTimerRef.current) window.clearTimeout(extractTimerRef.current);
+  }, []);
+
+  const handleExtractAndStart = (paper) => {
+    if (!paper) return;
+    const prefersReduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || viewMode !== 'shelf') {
+      onStartExam(paper);
+      return;
+    }
+    setExtractingPaper(paper);
+    if (extractTimerRef.current) window.clearTimeout(extractTimerRef.current);
+    extractTimerRef.current = window.setTimeout(() => {
+      setExtractingPaper(null);
+      onStartExam(paper);
+    }, 460);
+  };
+
+  const handleSelectFrom3DShelf = (paper) => {
+    if (!paper?.id) return;
+    setSelectedShelfPaperId(paper.id);
+    const el = document.querySelector(`[data-paper-id="${CSS.escape(String(paper.id))}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
+
+  const handleToggleTactileSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    setTactileSoundEnabled(next);
+    showToast(next ? '已开启纸张与印章拟真音效' : '已静音拟真音效');
+  };
+
+  const renderPaperMoreMenu = (paper, paperSubs) => (
+    <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
+      <button
+        type="button"
+        aria-label={`打开《${paper.title}》更多操作`}
+        aria-expanded={activeMenuPaperId === paper.id}
+        aria-haspopup="menu"
+        onClick={(e) => {
+          e.stopPropagation();
+          setActiveMenuPaperId(activeMenuPaperId === paper.id ? null : paper.id);
+        }}
+        className="text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
+        title="更多操作"
+      >
+        <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
+      </button>
+
+      {activeMenuPaperId === paper.id && (
+        <div
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          className="absolute right-0 bottom-full mb-1 w-48 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150 text-body-sm text-on-surface"
+        >
+          {paperSubs.length > 0 && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setActiveMenuPaperId(null);
+                setSelectedHistoryPaper({ paper, submissions: paperSubs });
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">history</span>
+              <span>历次作答记录 ({paperSubs.length})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              setPrintingPaper(paper);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">print</span>
+            <span>A4 打印 / 导出 PDF</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              handleExportPaperMarkdown(paper);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">file_download</span>
+            <span>导出本卷 Markdown</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              handleToggleStar(paper.id);
+              showToast(paper.starred ? `已取消星标《${paper.title}》` : `已星标收藏《${paper.title}》`);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-tertiary">
+              {paper.starred ? 'star_half' : 'star'}
+            </span>
+            <span>{paper.starred ? '取消星标' : '设为重点星标'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              setSelectedPreviewPaper(paper);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-outline">visibility</span>
+            <span>大试卷排版总览</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              setSubjectEditingPaper(paper);
+              setEditingPaperSubject(getPaperSubject(paper));
+              setCustomInputInModal('');
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px] text-secondary">school</span>
+            <span>修改科目分类</span>
+          </button>
+          <div className="my-1 border-t border-outline-variant/30" />
+          <button
+            type="button"
+            onClick={() => {
+              setActiveMenuPaperId(null);
+              setPaperToDelete(paper);
+            }}
+            className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-error-container/50 text-error transition-colors text-left cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]">delete</span>
+            <span>删除试卷</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div className="flex min-w-0 flex-col w-full pb-16">
       <div className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-margin-desktop py-4 sm:py-space-xl flex flex-col gap-4 sm:gap-space-xl">
@@ -482,24 +642,51 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                 />
               </div>
 
-              {/* View Mode Toggles */}
-              <div className="flex items-center bg-surface-container-low p-0.5 rounded border border-outline-variant/30">
+              {/* View Mode Toggles & Tactile Sound */}
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setViewMode('grid')}
-                  className={`p-1.5 rounded transition-all cursor-pointer ${viewMode === 'grid' ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}`}
-                  title="网格卡片视图"
+                  onClick={handleToggleTactileSound}
+                  className={`px-2.5 py-1 rounded border text-[11px] font-label-mono flex items-center gap-1 transition-colors cursor-pointer ${
+                    soundEnabled
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-700/25'
+                      : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30'
+                  }`}
+                  title={soundEnabled ? '点击关闭纸张拟真音效' : '点击开启纸张拟真音效'}
                 >
-                  <span className="material-symbols-outlined text-[18px] block">grid_view</span>
+                  <span className="material-symbols-outlined text-[15px]">
+                    {soundEnabled ? 'volume_up' : 'volume_off'}
+                  </span>
+                  <span className="hidden sm:inline">{soundEnabled ? '拟真音效' : '静音'}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('list')}
-                  className={`p-1.5 rounded transition-all cursor-pointer ${viewMode === 'list' ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}`}
-                  title="紧凑列表视图"
-                >
-                  <span className="material-symbols-outlined text-[18px] block">view_headline</span>
-                </button>
+
+                <div className="flex items-center bg-surface-container-low p-0.5 rounded border border-outline-variant/30">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('shelf')}
+                    className={`px-2 py-1 rounded transition-all cursor-pointer flex items-center gap-1 text-[11px] font-medium ${viewMode === 'shelf' ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}`}
+                    title="3D 书架与牛皮纸档案袋视图"
+                  >
+                    <span className="material-symbols-outlined text-[16px] block">shelves</span>
+                    <span className="hidden sm:inline">3D 书架</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={`p-1.5 rounded transition-all cursor-pointer ${viewMode === 'grid' ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}`}
+                    title="网格卡片视图"
+                  >
+                    <span className="material-symbols-outlined text-[18px] block">grid_view</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('list')}
+                    className={`p-1.5 rounded transition-all cursor-pointer ${viewMode === 'list' ? 'bg-surface-container-lowest text-primary shadow-xs' : 'text-on-surface-variant hover:text-on-surface'}`}
+                    title="紧凑列表视图"
+                  >
+                    <span className="material-symbols-outlined text-[18px] block">view_headline</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -580,8 +767,26 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           </div>
         </section>
 
-        {/* 3. Exam Card Matrix Grid */}
-        <div className={viewMode === 'grid' ? 'grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-3 sm:gap-space-lg' : 'flex min-w-0 flex-col gap-space-md'}>
+        {/* 2.5 Interactive 3D Bookshelf Showcase in Shelf Mode */}
+        {viewMode === 'shelf' && filteredPapers.length > 0 && (
+          <Suspense
+            fallback={
+              <div className="h-[265px] sm:h-[300px] rounded-2xl border border-amber-900/20 bg-gradient-to-b from-[#f5efe4] to-[#dfd0b6] dark:from-[#161a28] dark:to-[#0d1019] flex items-center justify-center text-sm text-amber-900/70 dark:text-amber-200/70">
+                正在摆设 3D 实景档案书架...
+              </div>
+            }
+          >
+            <PaperBookshelf3D
+              papers={filteredPapers}
+              selectedPaperId={selectedShelfPaperId}
+              onSelectPaper={handleSelectFrom3DShelf}
+              onStartExam={handleExtractAndStart}
+            />
+          </Suspense>
+        )}
+
+        {/* 3. Exam Card Matrix Grid / Kraft Archive Envelopes */}
+        <div className={viewMode === 'shelf' || viewMode === 'grid' ? 'grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-space-lg' : 'flex min-w-0 flex-col gap-space-md'}>
           {filteredPapers.length === 0 ? (
             <div className="col-span-full py-16 flex flex-col items-center justify-center text-center p-8 bg-surface-container-lowest rounded-2xl border border-dashed border-outline-variant/40">
               <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-4">
@@ -606,6 +811,48 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
             filteredPapers.map((paper) => {
               const isEditingNote = editingNoteId === paper.id;
               const paperMetrics = calculatePaperMetrics(paper);
+              const paperSubs = submissions.filter(
+                (s) => s.paperId === paper.id || s.paperTitle === paper.title
+              );
+
+              if (viewMode === 'shelf') {
+                return (
+                  <KraftPaperEnvelopeCard
+                    key={paper.id}
+                    paper={paper}
+                    subjectLabel={getPaperSubject(paper)}
+                    subjectBadgeStyle={getSubjectBadgeStyle(getPaperSubject(paper))}
+                    paperMetrics={paperMetrics}
+                    paperSubs={paperSubs}
+                    isSelected={selectedShelfPaperId === paper.id}
+                    isEditingNote={isEditingNote}
+                    noteText={noteText}
+                    onChangeNoteText={setNoteText}
+                    onStartEditNote={(target) => {
+                      setEditingNoteId(target.id);
+                      setNoteText(target.note || '');
+                    }}
+                    onSaveNote={handleSaveNote}
+                    onCancelEditNote={() => setEditingNoteId(null)}
+                    onToggleStar={handleToggleStar}
+                    onEditSubject={(target) => {
+                      setSubjectEditingPaper(target);
+                      setEditingPaperSubject(getPaperSubject(target));
+                      setCustomInputInModal('');
+                    }}
+                    onExtractAndStart={handleExtractAndStart}
+                    onPreviewPaper={setSelectedPreviewPaper}
+                    onViewReport={(target, latest) => {
+                      if (latest && onViewSubmission) onViewSubmission(latest);
+                      else setSelectedReportPaper(target);
+                    }}
+                    onViewSubmission={onViewSubmission}
+                    onOpenHistory={(target, subs) => setSelectedHistoryPaper({ paper: target, submissions: subs })}
+                    renderMoreMenu={renderPaperMoreMenu}
+                  />
+                );
+              }
+
               return (
                 <article
                   key={paper.id}
@@ -894,107 +1141,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                       </div>
 
                       {/* Modern Dropdown Popover Action */}
-                      <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
-                        <button
-                          type="button"
-                          aria-label={`打开《${paper.title}》更多操作`}
-                          aria-expanded={activeMenuPaperId === paper.id}
-                          aria-haspopup="menu"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveMenuPaperId(activeMenuPaperId === paper.id ? null : paper.id);
-                          }}
-                          className="text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-                          title="更多操作"
-                        >
-                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">more_horiz</span>
-                        </button>
-
-                        {activeMenuPaperId === paper.id && (
-                          <div
-                            role="menu"
-                            onClick={(e) => e.stopPropagation()}
-                            className="absolute right-0 bottom-full mb-1 w-48 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/40 p-1.5 z-30 animate-in fade-in zoom-in-95 duration-150 text-body-sm text-on-surface"
-                          >
-                            {paperSubs.length > 0 && (
-                              <button
-                                type="button"
-                                role="menuitem"
-                                onClick={() => {
-                                  setActiveMenuPaperId(null);
-                                  setSelectedHistoryPaper({ paper, submissions: paperSubs });
-                                }}
-                                className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
-                              >
-                                <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">history</span>
-                                <span>历次作答记录 ({paperSubs.length})</span>
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setActiveMenuPaperId(null);
-                                handleExportPaperMarkdown(paper);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">file_download</span>
-                              <span>导出本卷 Markdown</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuPaperId(null);
-                                handleToggleStar(paper.id);
-                                showToast(paper.starred ? `已取消星标《${paper.title}》` : `已星标收藏《${paper.title}》`);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[16px] text-tertiary">
-                                {paper.starred ? 'star_half' : 'star'}
-                              </span>
-                              <span>{paper.starred ? '取消星标' : '设为重点星标'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuPaperId(null);
-                                setSelectedPreviewPaper(paper);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[16px] text-outline">visibility</span>
-                              <span>大试卷排版总览</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuPaperId(null);
-                                setSubjectEditingPaper(paper);
-                                setEditingPaperSubject(getPaperSubject(paper));
-                                setCustomInputInModal('');
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[16px] text-secondary">school</span>
-                              <span>修改科目分类</span>
-                            </button>
-                            <div className="my-1 border-t border-outline-variant/30" />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setActiveMenuPaperId(null);
-                                setPaperToDelete(paper);
-                              }}
-                              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-error-container/50 text-error transition-colors text-left cursor-pointer"
-                            >
-                              <span className="material-symbols-outlined text-[16px]">delete</span>
-                              <span>删除试卷</span>
-                            </button>
-                          </div>
-                        )}
-                      </div>
+                      {renderPaperMoreMenu(paper, paperSubs)}
                     </div>
                   );
                 })()}
@@ -1003,6 +1150,13 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           }))}
         </div>
       </div>
+
+      <PaperExtractionOverlay extractingPaper={extractingPaper} />
+      <PrintPaperModal
+        isOpen={Boolean(printingPaper)}
+        paper={printingPaper}
+        onClose={() => setPrintingPaper(null)}
+      />
 
       {/* Modal 1: 大试卷总览 Modal */}
       {selectedPreviewPaper && (
@@ -1695,13 +1849,6 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
         </div>
       )}
 
-      {/* Global Toast Floating Notification */}
-      {toastMessage && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-on-surface text-surface px-4 py-2 rounded-full shadow-2xl font-label-md flex items-center space-x-2 animate-in fade-in slide-in-from-bottom-2 duration-200">
-          <span className="material-symbols-outlined text-[18px] text-secondary">check_circle</span>
-          <span>{toastMessage}</span>
-        </div>
-      )}
     </div>
   );
 }

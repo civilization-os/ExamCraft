@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
+import { syncFileToCloud } from './cloudrun-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -28,6 +29,7 @@ function getJwtSecret() {
     }
     const secret = crypto.randomBytes(32).toString('hex');
     fs.writeFileSync(SECRET_FILE, secret, 'utf8');
+    syncFileToCloud(SECRET_FILE, secret);
     return secret;
   } catch (err) {
     console.warn('[UserStorage] Failed to persist auth-secret.key, using memory secret:', err.message);
@@ -40,9 +42,11 @@ const JWT_SECRET = getJwtSecret();
 function atomicWriteJson(filePath, data) {
   const dir = path.dirname(filePath);
   ensureDir(dir);
+  const serialized = JSON.stringify(data, null, 2);
   const tempPath = `${filePath}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
+  fs.writeFileSync(tempPath, serialized, 'utf8');
   fs.renameSync(tempPath, filePath);
+  syncFileToCloud(filePath, serialized);
 }
 
 function readJsonFile(filePath, defaultValue) {
@@ -58,8 +62,14 @@ function readJsonFile(filePath, defaultValue) {
 }
 
 function getUserDir(userId) {
-  const safeId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '');
-  const dir = path.join(USERS_DIR, safeId);
+  if (typeof userId !== 'string' || !/^(u_[a-f0-9]{12}|u_builtin_admin)$/.test(userId)) {
+    throw new Error(`Invalid userId: ${String(userId)}`);
+  }
+  const dir = path.resolve(USERS_DIR, userId);
+  const rootPrefix = path.resolve(USERS_DIR) + path.sep;
+  if (!dir.startsWith(rootPrefix)) {
+    throw new Error('Invalid user directory path');
+  }
   ensureDir(dir);
   return dir;
 }
@@ -443,6 +453,21 @@ export function changePassword(userId, oldPassword, newPassword) {
   return true;
 }
 
+function hashResetToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function safeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
+}
+
 export function createPasswordResetToken(identity) {
   const clean = String(identity || '').trim().toLowerCase();
   if (!clean) {
@@ -455,13 +480,14 @@ export function createPasswordResetToken(identity) {
   );
 
   if (!user) {
-    throw new Error('未找到该用户名或注册邮箱对应的账号');
+    return null;
   }
 
   const resetToken = crypto.randomBytes(32).toString('hex');
   const resetTokenExpires = Date.now() + 15 * 60 * 1000; // 15 分钟有效
 
-  user.resetToken = resetToken;
+  delete user.resetToken;
+  user.resetTokenHash = hashResetToken(resetToken);
   user.resetTokenExpires = resetTokenExpires;
   user.resetTokenCreatedAt = Date.now();
   saveUsers(users);
@@ -488,8 +514,9 @@ export function verifyPasswordResetToken(token) {
     return { valid: false, error: '重置链接无效，请重新发起' };
   }
 
+  const tokenHash = hashResetToken(cleanToken);
   const users = loadUsers();
-  const user = users.find((u) => u.resetToken === cleanToken);
+  const user = users.find((u) => u.resetTokenHash && safeHexEqual(u.resetTokenHash, tokenHash));
 
   if (!user) {
     return { valid: false, error: '重置链接无效或已被使用' };
@@ -514,8 +541,9 @@ export function resetPasswordWithToken(token, newPassword) {
   }
 
   const cleanToken = String(token || '').trim();
+  const tokenHash = hashResetToken(cleanToken);
   const users = loadUsers();
-  const user = users.find((u) => u.resetToken === cleanToken);
+  const user = users.find((u) => u.resetTokenHash && safeHexEqual(u.resetTokenHash, tokenHash));
 
   if (!user) {
     throw new Error('重置链接无效或已被使用');
@@ -529,6 +557,7 @@ export function resetPasswordWithToken(token, newPassword) {
   user.passwordHash = crypto.scryptSync(newPassword, newSalt, 64).toString('hex');
   user.salt = newSalt;
   delete user.resetToken;
+  delete user.resetTokenHash;
   delete user.resetTokenExpires;
   delete user.resetTokenCreatedAt;
   user.updatedAt = Date.now();

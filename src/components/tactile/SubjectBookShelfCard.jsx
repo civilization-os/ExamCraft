@@ -1,0 +1,121 @@
+import React from 'react';
+import { motion } from 'motion/react';
+import { BOOK_COVER_THEMES } from '../../data/subjectBooks';
+import { playCardFlipSound } from '../../utils/tactileSound';
+
+/**
+ * 书架上的单本 3D 精装科目书本卡片
+ */
+export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
+  const theme = BOOK_COVER_THEMES[book.theme] || BOOK_COVER_THEMES.indigo;
+  const chapterCount = Array.isArray(book.chapters) ? book.chapters.length : 0;
+
+  return (
+    <motion.div
+      layout
+      className="group relative perspective-1200 flex flex-col items-center select-none"
+    >
+      <motion.div
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          playCardFlipSound();
+          onOpen?.(book);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            playCardFlipSound();
+            onOpen?.(book);
+          }
+        }}
+        whileHover={{ y: -12, rotateY: -10, rotateZ: -0.8, scale: 1.03 }}
+        whileTap={{ scale: 0.97 }}
+        transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+        style={{ transformOrigin: 'bottom left' }}
+        className="relative preserve-3d w-[172px] sm:w-[186px] h-[246px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-r-xl"
+        aria-label={`翻开《${book.title}》`}
+      >
+        {/* Cream Page Block Thickness (Right & Bottom edges) */}
+        <div
+          className="absolute inset-0 translate-x-[6px] translate-y-[5px] rounded-r-lg rounded-l-sm bg-[#f5efe0] dark:bg-slate-300 border border-amber-900/20 shadow-md pointer-events-none"
+          style={{
+            backgroundImage: 'repeating-linear-gradient(90deg, rgba(140,100,60,0.12) 0px, rgba(140,100,60,0.12) 1px, transparent 1px, transparent 3px)'
+          }}
+          aria-hidden="true"
+        />
+
+        {/* Hardcover Front Face */}
+        <div
+          className={`relative z-10 w-full h-full rounded-r-xl rounded-l-sm bg-gradient-to-br ${theme.coverClass} border border-white/15 shadow-[4px_10px_22px_rgba(15,23,42,0.34)] flex overflow-hidden`}
+        >
+          {/* Left Spine Ridge + Binding Groove */}
+          <div className={`w-4 shrink-0 ${theme.spineClass} border-r border-white/15 flex flex-col justify-between py-4 items-center shadow-inner`}>
+            <span className="w-full h-[2px] bg-amber-300/45" />
+            <span className="w-full h-[2px] bg-amber-300/45" />
+          </div>
+
+          {/* Inner Cover Frame */}
+          <div className="flex-1 p-3.5 flex flex-col justify-between relative text-white">
+            {/* Subtle Gold Embossed Border */}
+            <div className="absolute inset-2 rounded-md border border-amber-200/25 pointer-events-none" aria-hidden="true" />
+
+            {/* Top Subject Tag & Chapter Count */}
+            <div className="relative z-10 flex items-center justify-between gap-1">
+              <span className={`px-1.5 py-0.5 rounded bg-black/25 border border-white/15 font-label-mono text-[10px] font-bold ${theme.accentText}`}>
+                {book.subject}
+              </span>
+              <span className="text-[10px] font-mono text-white/70">
+                {chapterCount} 章
+              </span>
+            </div>
+
+            {/* Center Gold-Foil Title & Subtitle */}
+            <div className="relative z-10 my-auto space-y-1.5 text-left px-0.5">
+              <div className="w-6 h-[2px] bg-amber-300/60 rounded-full" />
+              <h3 className="font-headline-sm text-[15px] leading-snug font-bold text-white drop-shadow-xs line-clamp-3">
+                {book.title}
+              </h3>
+              {book.subtitle && (
+                <p className="text-[11px] leading-snug text-white/75 line-clamp-2">
+                  {book.subtitle}
+                </p>
+              )}
+            </div>
+
+            {/* Bottom Edition Plate */}
+            <div className="relative z-10 pt-2 border-t border-white/15 flex items-center justify-between gap-1 text-[10px] text-white/70">
+              <span className="truncate font-mono">{book.edition || '科目精讲'}</span>
+              <span className="material-symbols-outlined text-[14px] text-amber-200 opacity-80 group-hover:translate-x-0.5 transition-transform">
+                auto_stories
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Silk Ribbon Bookmark extending below book */}
+        <div
+          className={`absolute -bottom-3 right-6 w-3.5 h-6 ${theme.ribbonClass} rounded-b-sm shadow-sm z-0 group-hover:h-7 transition-all`}
+          style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%)' }}
+          aria-hidden="true"
+        />
+      </motion.div>
+
+      {/* Optional Delete Button on Hover for custom books */}
+      {onDelete && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(book);
+          }}
+          className="absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-outline hover:text-error shadow-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+          title={`移出《${book.title}》`}
+          aria-label={`移出《${book.title}》`}
+        >
+          <span className="material-symbols-outlined text-[14px]">close</span>
+        </button>
+      )}
+    </motion.div>
+  );
+}

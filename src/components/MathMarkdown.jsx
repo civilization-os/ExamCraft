@@ -68,6 +68,16 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       return `@@@INLINE_MATH_${idx}@@@`;
     });
 
+    // 3.5 Escape all raw HTML in non-math text BEFORE Markdown-to-HTML conversion to prevent XSS
+    const escapeHtml = (input) =>
+      String(input ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    str = escapeHtml(str);
+
     // 4. Callout blocks ::: info :bulb:Title ... :::
     str = str.replace(/:::\s*([a-zA-Z0-9_-]+)\s*([^\n]*)\n([\s\S]*?):::/g, (match, type, title, body) => {
       return `<div class="my-3 p-3.5 rounded-xl bg-surface-container-high border border-primary/20 text-body-sm shadow-xs">
@@ -85,11 +95,11 @@ export default function MathMarkdown({ content, className = '', highlightWords =
     // 6. Inline code: `code`
     str = str.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-xs text-primary font-medium">$1</code>');
 
-    // 7. Links: [text](url) — block unsafe javascript: / data: protocols
+    // 7. Links: [text](url) — strictly allow only http(s) or relative paths
     str = str.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, text, url) => {
-      const safeUrl = String(url || '').trim();
-      if (/^(javascript|vbscript|data):/i.test(safeUrl)) return text;
-      return `<a href="${safeUrl.replace(/"/g, '&quot;')}" target="_blank" rel="noreferrer" class="text-primary hover:underline font-medium">${text}</a>`;
+      const safeUrl = String(url || '').trim().replace(/&amp;/g, '&');
+      if (!/^(https?:\/\/|\/)/i.test(safeUrl)) return text;
+      return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline font-medium">${text}</a>`;
     });
 
     // 8. Line breaks & paragraph spacing
@@ -121,11 +131,12 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       try {
         const rendered = katex.renderToString(math, {
           displayMode: true,
-          throwOnError: false
+          throwOnError: false,
+          trust: false
         });
         return `<div class="my-3 overflow-x-auto text-center py-1.5 font-serif">${rendered}</div>`;
       } catch (e) {
-        return `<div class="text-error font-mono text-sm py-1">[公式渲染异常: ${e.message}]</div>`;
+        return `<div class="text-error font-mono text-sm py-1">[公式渲染异常: ${escapeHtml(e.message)}]</div>`;
       }
     });
 
@@ -135,7 +146,8 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       try {
         return katex.renderToString(math, {
           displayMode: false,
-          throwOnError: false
+          throwOnError: false,
+          trust: false
         });
       } catch (e) {
         return `<span class="text-error font-mono text-xs">[公式异常]</span>`;

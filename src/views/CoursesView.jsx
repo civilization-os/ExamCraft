@@ -1,0 +1,1242 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  BOOK_COVER_THEMES,
+  DEFAULT_SUBJECT_BOOKS,
+  buildChaptersFromLines,
+  getThemeForSubject,
+  normalizeCourseBook
+} from '../data/subjectBooks';
+import SubjectBookShelfCard from '../components/tactile/SubjectBookShelfCard';
+import CourseBookPageView from '../components/tactile/CourseBookPageView';
+import {
+  DEFAULT_SUBJECTS,
+  addCustomSubject,
+  getCustomSubjects,
+  getSubjectBadgeStyle
+} from '../utils/paperSubject';
+import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
+import { showAppToast } from '../utils/toast';
+
+const STORAGE_KEY = 'examcraft_subject_books_v1';
+
+function loadStoredBooks() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.map(normalizeCourseBook);
+    }
+  } catch (e) {
+    console.warn('读取课程书架数据失败，将使用默认科目书目:', e);
+  }
+  return DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook);
+}
+
+async function requestAiCourseOutline({ subject, title, referenceTextbook, targetGoal, focusNote, chapterCount = null, useWebSearch = true }) {
+  const res = await fetch('/api/model/generate-course-outline', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject,
+      title,
+      referenceTextbook,
+      targetGoal,
+      focusNote,
+      chapterCount,
+      useWebSearch
+    })
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success || !payload.data) {
+    throw new Error(payload.error || `请求失败 (${res.status})`);
+  }
+  return payload;
+}
+
+async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle }) {
+  const res = await fetch('/api/model/explain-course-topic', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject,
+      bookTitle,
+      referenceTextbook,
+      chapterTitle,
+      topicTitle
+    })
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success || !payload.data) {
+    throw new Error(payload.error || `请求失败 (${res.status})`);
+  }
+  return payload;
+}
+
+async function requestAiCourseTutor({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle, definition, whyNeeded, question, history }) {
+  const res = await fetch('/api/model/ask-course-tutor', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject,
+      bookTitle,
+      referenceTextbook,
+      chapterTitle,
+      topicTitle,
+      definition,
+      whyNeeded,
+      question,
+      history
+    })
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success || !payload.answer) {
+    throw new Error(payload.error || `请求失败 (${res.status})`);
+  }
+  return payload.answer;
+}
+
+/**
+ * 课程模块 — 按科目分架陈列的 3D 书架 + 整页大纲学习视图 + AI 生成课程大纲
+ */
+export default function CoursesView() {
+  const [books, setBooks] = useState(loadStoredBooks);
+  const [customSubjects, setCustomSubjects] = useState(getCustomSubjects);
+  const [selectedSubject, setSelectedSubject] = useState('全部科目');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeBookId, setActiveBookId] = useState(null);
+  const [modelConfig, setModelConfig] = useState(null);
+  const [isAiBusy, setIsAiBusy] = useState(false);
+  const [explainingTopicId, setExplainingTopicId] = useState(null);
+
+  // 新建科目书本弹窗状态
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  const [createMode, setCreateMode] = useState('ai'); // 'ai' | 'manual'
+  const [newSubject, setNewSubject] = useState('数学');
+  const [newTitle, setNewTitle] = useState('');
+  const [newSubtitle, setNewSubtitle] = useState('');
+  const [newEdition, setNewEdition] = useState('');
+  const [newTextbook, setNewTextbook] = useState('');
+  const [newTheme, setNewTheme] = useState('indigo');
+  const [newFocusNote, setNewFocusNote] = useState('');
+  const [newChaptersText, setNewChaptersText] = useState('');
+  const [aiDraftChapters, setAiDraftChapters] = useState(null);
+  const [aiDraftSources, setAiDraftSources] = useState([]);
+  const [aiDraftSearchProvider, setAiDraftSearchProvider] = useState('none');
+  const [createError, setCreateError] = useState('');
+
+  // 新建科目 & AI 生成首本大纲弹窗状态
+  const [isAddSubjectOpen, setIsAddSubjectOpen] = useState(false);
+  const [customSubjectInput, setCustomSubjectInput] = useState('');
+  const [customSubjectTextbook, setCustomSubjectTextbook] = useState('');
+  const [customSubjectGoal, setCustomSubjectGoal] = useState('');
+  const [generateOutlineOnAddSubject, setGenerateOutlineOnAddSubject] = useState(true);
+
+  // 删除确认弹窗状态
+  const [pendingDeleteBook, setPendingDeleteBook] = useState(null);
+
+  useEffect(() => {
+    fetch('/api/model/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((res) => {
+        if (res?.success && res?.config) {
+          setModelConfig(res.config);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+    } catch (e) {
+      console.warn('保存课程书架数据失败:', e);
+    }
+  }, [books]);
+
+  const activeBook = useMemo(
+    () => books.find((b) => b.id === activeBookId) || null,
+    [books, activeBookId]
+  );
+
+  const allSubjects = useMemo(() => {
+    const merged = [...DEFAULT_SUBJECTS, ...customSubjects];
+    books.forEach((book) => {
+      if (book.subject && !merged.includes(book.subject)) {
+        merged.push(book.subject);
+      }
+    });
+    return merged;
+  }, [customSubjects, books]);
+
+  const filteredBooks = useMemo(() => {
+    const keyword = searchQuery.trim().toLowerCase();
+    return books.filter((book) => {
+      const matchesSubject = selectedSubject === '全部科目' || book.subject === selectedSubject;
+      if (!matchesSubject) return false;
+      if (!keyword) return true;
+      return (
+        book.title?.toLowerCase().includes(keyword) ||
+        book.subtitle?.toLowerCase().includes(keyword) ||
+        book.subject?.toLowerCase().includes(keyword) ||
+        (book.chapters || []).some((ch) => ch.title?.toLowerCase().includes(keyword))
+      );
+    });
+  }, [books, selectedSubject, searchQuery]);
+
+  const groupedShelves = useMemo(() => {
+    const groups = new Map();
+    const orderedSubjects = selectedSubject === '全部科目' ? allSubjects : [selectedSubject];
+    orderedSubjects.forEach((sub) => {
+      groups.set(sub, []);
+    });
+    filteredBooks.forEach((book) => {
+      const sub = book.subject || '其他科目';
+      if (!groups.has(sub)) {
+        groups.set(sub, []);
+      }
+      groups.get(sub).push(book);
+    });
+    return Array.from(groups.entries()).filter(([, items]) => items.length > 0);
+  }, [filteredBooks, allSubjects, selectedSubject]);
+
+  const totalChapters = useMemo(
+    () => books.reduce((sum, b) => sum + (Array.isArray(b.chapters) ? b.chapters.length : 0), 0),
+    [books]
+  );
+
+  const handleOpenBookPage = (book) => {
+    if (!book) return;
+    setActiveBookId(book.id);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleUpdateBook = (updatedBook) => {
+    setBooks((prev) => prev.map((b) => (b.id === updatedBook.id ? normalizeCourseBook(updatedBook) : b)));
+  };
+
+  const openCreateModal = (presetSubject = null) => {
+    const initialSubject = presetSubject || (selectedSubject === '全部科目' ? (allSubjects[0] || '数学') : selectedSubject);
+    setCreateMode('ai');
+    setNewSubject(initialSubject);
+    setNewTheme(getThemeForSubject(initialSubject));
+    setNewTitle('');
+    setNewSubtitle('');
+    setNewEdition('');
+    setNewTextbook('');
+    setNewFocusNote('');
+    setNewChaptersText('');
+    setAiDraftChapters(null);
+    setAiDraftSources([]);
+    setAiDraftSearchProvider('none');
+    setCreateError('');
+    setIsCreateOpen(true);
+    playPaperSlideSound();
+  };
+
+  const handleAiGenerateDraftOutline = async () => {
+    const cleanTitle = newTitle.trim();
+    if (!cleanTitle && !newTextbook.trim()) {
+      setCreateError('请至少输入书本/课程名称或参考教材，才能联网检索标准目录。');
+      return null;
+    }
+    setCreateError('');
+    setIsAiBusy(true);
+    try {
+      const payload = await requestAiCourseOutline({
+        subject: newSubject,
+        title: cleanTitle || newTextbook.trim(),
+        referenceTextbook: newTextbook.trim(),
+        focusNote: newFocusNote.trim(),
+        chapterCount: null
+      });
+
+      const generated = payload.data;
+      if (!cleanTitle && generated.title) {
+        setNewTitle(generated.title);
+      }
+      if (generated.subtitle) {
+        setNewSubtitle(generated.subtitle);
+      }
+      if (generated.edition) {
+        setNewEdition(generated.edition);
+      }
+      if (!newTextbook.trim() && generated.referenceTextbook) {
+        setNewTextbook(generated.referenceTextbook);
+      }
+      setAiDraftChapters(generated.chapters);
+      setAiDraftSources(Array.isArray(generated.outlineSources) ? generated.outlineSources : []);
+      setAiDraftSearchProvider(generated.outlineSearchProvider || 'none');
+      setNewChaptersText(generated.chapters.map((ch) => ch.title).join('\n'));
+      playCardFlipSound();
+      const searchHint = payload.searchMeta?.used
+        ? `（已通过 ${payload.searchMeta.provider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'} 参考 ${payload.searchMeta.sources.length} 条网上标准目录）`
+        : '';
+      showAppToast({
+        type: 'success',
+        title: '标准教材大纲已生成',
+        message: `已按标准教材生成 ${generated.chapters.length} 章大纲${searchHint}。`
+      });
+      return payload;
+    } catch (err) {
+      setCreateError(err.message || '生成大纲失败，请重试');
+      showAppToast({
+        type: 'warning',
+        title: '生成大纲未成功',
+        message: err.message
+      });
+      return null;
+    } finally {
+      setIsAiBusy(false);
+    }
+  };
+
+  const handleCreateBook = async (e) => {
+    e.preventDefault();
+    const titleInput = newTitle.trim();
+    if (!titleInput && !newTextbook.trim()) {
+      showAppToast({ type: 'warning', title: '请填写书本名称', message: '请先填写课程/书本名称。' });
+      return;
+    }
+
+    // 在「联网按教材生成」模式下，若尚未先预览生成，点主按钮直接一键联网生成并上架打开
+    if (createMode === 'ai' && (!Array.isArray(aiDraftChapters) || aiDraftChapters.length === 0)) {
+      const payload = await handleAiGenerateDraftOutline();
+      if (!payload?.data) return;
+      const generated = payload.data;
+      const createdBook = normalizeCourseBook({
+        id: `book-${Date.now()}`,
+        subject: newSubject,
+        title: titleInput || generated.title || `${newSubject}标准讲义`,
+        subtitle: generated.subtitle || `${newSubject} · 标准教材体系`,
+        edition: generated.edition || '标准教材大纲',
+        referenceTextbook: generated.referenceTextbook || newTextbook.trim() || undefined,
+        outlineSources: Array.isArray(generated.outlineSources) ? generated.outlineSources : [],
+        outlineSearchProvider: generated.outlineSearchProvider || 'none',
+        theme: newTheme || getThemeForSubject(newSubject),
+        chapters: generated.chapters
+      });
+      setBooks((prev) => [createdBook, ...prev]);
+      setIsCreateOpen(false);
+      setSelectedSubject(newSubject);
+      setActiveBookId(createdBook.id);
+      return;
+    }
+
+    const chapters = createMode === 'ai' && Array.isArray(aiDraftChapters) && aiDraftChapters.length > 0
+      ? aiDraftChapters
+      : buildChaptersFromLines(newChaptersText);
+
+    const createdBook = normalizeCourseBook({
+      id: `book-${Date.now()}`,
+      subject: newSubject,
+      title: titleInput || newTextbook.trim(),
+      subtitle: newSubtitle.trim() || `${newSubject} · 按大纲系统学习`,
+      edition: newEdition.trim() || (createMode === 'ai' ? '标准教材大纲' : '自编目录'),
+      referenceTextbook: newTextbook.trim() || undefined,
+      outlineSources: createMode === 'ai' ? aiDraftSources : [],
+      outlineSearchProvider: createMode === 'ai' ? aiDraftSearchProvider : 'none',
+      theme: newTheme || getThemeForSubject(newSubject),
+      chapters
+    });
+
+    setBooks((prev) => [createdBook, ...prev]);
+    setIsCreateOpen(false);
+    setSelectedSubject(newSubject);
+    setActiveBookId(createdBook.id);
+    playPaperSlideSound();
+    showAppToast({
+      type: 'success',
+      title: '新书已上架',
+      message: `《${createdBook.title}》已放入「${createdBook.subject}」书架。`
+    });
+  };
+
+  const handleAddSubjectSubmit = async (e) => {
+    e.preventDefault();
+    const trimmed = customSubjectInput.trim();
+    if (!trimmed) return;
+
+    const updatedSubjects = addCustomSubject(trimmed);
+    setCustomSubjects(updatedSubjects);
+    setSelectedSubject(trimmed);
+
+    if (!generateOutlineOnAddSubject) {
+      setCustomSubjectInput('');
+      setIsAddSubjectOpen(false);
+      playPaperSlideSound();
+      showAppToast({
+        type: 'success',
+        title: '已添加新科目',
+        message: `科目「${trimmed}」已创建，可随时点击「新建科目书本」补充大纲。`
+      });
+      return;
+    }
+
+    setIsAiBusy(true);
+    try {
+      const payload = await requestAiCourseOutline({
+        subject: trimmed,
+        title: `${trimmed}核心课程大纲`,
+        referenceTextbook: customSubjectTextbook.trim(),
+        targetGoal: customSubjectGoal.trim(),
+        chapterCount: null
+      });
+      const generated = payload.data;
+      const createdBook = normalizeCourseBook({
+        id: `book-${Date.now()}`,
+        subject: trimmed,
+        title: generated.title || `${trimmed}核心课程大纲`,
+        subtitle: generated.subtitle || `${trimmed} · 系统知识大纲`,
+        edition: generated.edition || '标准教材大纲',
+        referenceTextbook: generated.referenceTextbook || customSubjectTextbook.trim() || undefined,
+        outlineSources: Array.isArray(generated.outlineSources) ? generated.outlineSources : [],
+        outlineSearchProvider: generated.outlineSearchProvider || 'none',
+        theme: getThemeForSubject(trimmed),
+        chapters: generated.chapters
+      });
+      setBooks((prev) => [createdBook, ...prev]);
+      setCustomSubjectInput('');
+      setCustomSubjectTextbook('');
+      setIsAddSubjectOpen(false);
+      setActiveBookId(createdBook.id);
+      playCardFlipSound();
+      const searchTag = payload.searchMeta?.used
+        ? `（联网参考 ${payload.searchMeta.sources.length} 条网上目录 · ${payload.searchMeta.provider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'}）`
+        : '';
+      showAppToast({
+        type: 'success',
+        title: '科目与教材大纲已就绪',
+        message: `已创建科目「${trimmed}」并生成 ${createdBook.chapters.length} 章大纲${searchTag}。`
+      });
+    } catch (err) {
+      // 如果未配置 API Key 或接口异常，仍创建科目并使用基础大纲模板保底，避免卡住流程
+      const fallbackBook = normalizeCourseBook({
+        id: `book-${Date.now()}`,
+        subject: trimmed,
+        title: `${trimmed}课程学习大纲`,
+        subtitle: `${trimmed} · 待扩展大纲体系`,
+        edition: '基础模板大纲',
+        referenceTextbook: customSubjectTextbook.trim() || undefined,
+        theme: getThemeForSubject(trimmed),
+        chapters: buildChaptersFromLines('第一章 学科导论与核心概念\n第二章 重点理论与方法体系\n第三章 真题拆解与综合应用')
+      });
+      setBooks((prev) => [fallbackBook, ...prev]);
+      setCustomSubjectInput('');
+      setCustomSubjectTextbook('');
+      setIsAddSubjectOpen(false);
+      setActiveBookId(fallbackBook.id);
+      showAppToast({
+        type: 'warning',
+        title: '已创建科目并启用基础大纲',
+        message: `${err.message}；已先为你建立《${fallbackBook.title}》基础大纲，配置模型后可随时点击「AI 按教材重排大纲」。`
+      });
+    } finally {
+      setIsAiBusy(false);
+    }
+  };
+
+  const handleAiRegenerateForActiveBook = async (targetBook) => {
+    if (!targetBook) return;
+    setIsAiBusy(true);
+    try {
+      const payload = await requestAiCourseOutline({
+        subject: targetBook.subject,
+        title: targetBook.title,
+        referenceTextbook: targetBook.referenceTextbook || '',
+        targetGoal: targetBook.subtitle || '',
+        chapterCount: null
+      });
+      const generated = payload.data;
+      const updated = normalizeCourseBook({
+        ...targetBook,
+        subtitle: generated.subtitle || targetBook.subtitle,
+        edition: generated.edition || '标准教材大纲',
+        referenceTextbook: generated.referenceTextbook || targetBook.referenceTextbook,
+        outlineSources: Array.isArray(generated.outlineSources) ? generated.outlineSources : (targetBook.outlineSources || []),
+        outlineSearchProvider: generated.outlineSearchProvider || targetBook.outlineSearchProvider || 'none',
+        chapters: generated.chapters
+      });
+      handleUpdateBook(updated);
+      playCardFlipSound();
+      const searchTag = payload.searchMeta?.used
+        ? `，已参考 ${payload.searchMeta.sources.length} 条网上目录（${payload.searchMeta.provider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'}）`
+        : '';
+      showAppToast({
+        type: 'success',
+        title: '已按教材更新大纲',
+        message: `《${updated.title}》已刷新为 ${updated.chapters.length} 章标准教材大纲${searchTag}。`
+      });
+    } catch (err) {
+      showAppToast({
+        type: 'warning',
+        title: 'AI 生成大纲失败',
+        message: err.message
+      });
+    } finally {
+      setIsAiBusy(false);
+    }
+  };
+
+  const handleAiExplainTopic = async (targetBook, chapterIdx, targetTopic, options = {}) => {
+    if (!targetBook || !targetTopic) return;
+    const chapter = targetBook.chapters?.[chapterIdx];
+    setExplainingTopicId(targetTopic.id);
+    try {
+      const payload = await requestAiExplainTopic({
+        subject: targetBook.subject,
+        bookTitle: targetBook.title,
+        referenceTextbook: targetBook.referenceTextbook || '',
+        chapterTitle: chapter?.title || '',
+        topicTitle: targetTopic.title
+      });
+      const explained = payload.data;
+      const nextChapters = (targetBook.chapters || []).map((ch, idx) => {
+        if (idx !== chapterIdx) return ch;
+        return {
+          ...ch,
+          topics: (ch.topics || []).map((tp) =>
+            tp.id === targetTopic.id
+              ? {
+                  ...tp,
+                  focusPoint: explained.focusPoint || tp.focusPoint,
+                  commonPitfall: explained.commonPitfall || tp.commonPitfall,
+                  plainIntuition: explained.plainIntuition || tp.plainIntuition,
+                  definition: explained.definition || tp.definition,
+                  whyNeeded: explained.whyNeeded || tp.whyNeeded,
+                  prerequisites: Array.isArray(explained.prerequisites) && explained.prerequisites.length > 0
+                    ? explained.prerequisites
+                    : tp.prerequisites,
+                  derivationSteps: Array.isArray(explained.derivationSteps) && explained.derivationSteps.length > 0
+                    ? explained.derivationSteps
+                    : tp.derivationSteps,
+                  workedExample: explained.workedExample || tp.workedExample,
+                  quickCheck: explained.quickCheck || tp.quickCheck
+                }
+              : tp
+          )
+        };
+      });
+      handleUpdateBook({ ...targetBook, chapters: nextChapters });
+      if (!options?.silent) {
+        playCardFlipSound();
+        showAppToast({
+          type: 'success',
+          title: '已更新本节内容',
+          message: `「${targetTopic.title}」已刷新完毕（${payload.modelName || 'AI 模型'}）。`
+        });
+      }
+    } catch (err) {
+      if (!options?.silent) {
+        showAppToast({
+          type: 'warning',
+          title: '更新本节内容失败',
+          message: err.message
+        });
+      }
+    } finally {
+      setExplainingTopicId(null);
+    }
+  };
+
+  const handleAiAskTutor = async ({ book: targetBook, chapter, topic, question, history }) => {
+    return requestAiCourseTutor({
+      subject: targetBook?.subject,
+      bookTitle: targetBook?.title,
+      referenceTextbook: targetBook?.referenceTextbook || '',
+      chapterTitle: chapter?.title || '',
+      topicTitle: topic?.title || '',
+      definition: topic?.definition || '',
+      whyNeeded: topic?.whyNeeded || '',
+      question,
+      history
+    });
+  };
+
+  const handleConfirmDelete = () => {
+    if (!pendingDeleteBook) return;
+    setBooks((prev) => prev.filter((item) => item.id !== pendingDeleteBook.id));
+    if (activeBookId === pendingDeleteBook.id) {
+      setActiveBookId(null);
+    }
+    showAppToast({
+      type: 'info',
+      title: '书本已下架',
+      message: `已从书架移除《${pendingDeleteBook.title}》。`
+    });
+    setPendingDeleteBook(null);
+    playPaperSlideSound();
+  };
+
+  const handleRestoreDefaults = () => {
+    setBooks(DEFAULT_SUBJECT_BOOKS.map(normalizeCourseBook));
+    playPaperSlideSound();
+    showAppToast({
+      type: 'success',
+      title: '已恢复默认科目书架',
+      message: `已重新上架 ${DEFAULT_SUBJECT_BOOKS.length} 本示例科目教材。`
+    });
+  };
+
+  // 点击书架上的书本后，直接切换为正常整页大纲学习视图（非弹窗）
+  if (activeBook) {
+    return (
+      <CourseBookPageView
+        book={activeBook}
+        onBack={() => setActiveBookId(null)}
+        onUpdateBook={handleUpdateBook}
+        onAiRegenerateOutline={handleAiRegenerateForActiveBook}
+        onAiExplainTopic={handleAiExplainTopic}
+        onAiAskTutor={handleAiAskTutor}
+        isAiGenerating={isAiBusy}
+        explainingTopicId={explainingTopicId}
+        modelConfig={modelConfig}
+      />
+    );
+  }
+
+  return (
+    <div className="w-full max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
+      {/* Top Study Bookshelf Header */}
+      <div className="rounded-2xl border border-amber-900/15 dark:border-slate-700/80 bg-gradient-to-br from-[#fdfbf7] via-[#f8f3e8] to-[#f1e9d8] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-5 sm:p-6 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-900/10 dark:bg-amber-400/10 text-amber-900 dark:text-amber-300 text-xs font-medium">
+                <span className="material-symbols-outlined text-[15px]">auto_stories</span>
+                <span>自习室 · 科目书架</span>
+              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium ${
+                  modelConfig?.hasApiKey
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20'
+                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[13px]">auto_awesome</span>
+                <span>
+                  {modelConfig?.hasApiKey
+                    ? `AI 大纲引擎就绪 (${modelConfig.modelName || 'LLM'})`
+                    : '未配置 API Key（支持手动建大纲）'}
+                </span>
+              </span>
+              {modelConfig?.hasWebSearch && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                  <span className="material-symbols-outlined text-[13px]">travel_explore</span>
+                  <span>
+                    联网标准大纲参考：{modelConfig.effectiveSearchProvider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'}
+                  </span>
+                </span>
+              )}
+            </div>
+            <h1 className="font-headline-sm text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+              科目课程书架
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400">
+              按科目分架陈列精装课程书册，点击任意书本直接进入整页大纲学习；新建科目时可由 AI 一键生成章节大纲。
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-4 px-4 py-2 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-amber-900/10 dark:border-slate-700 text-xs">
+              <div>
+                <div className="text-slate-400 dark:text-slate-500">上架书册</div>
+                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">{books.length} 本</div>
+              </div>
+              <div className="w-px h-6 bg-amber-900/10 dark:bg-slate-700" />
+              <div>
+                <div className="text-slate-400 dark:text-slate-500">涵盖科目</div>
+                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">
+                  {new Set(books.map((b) => b.subject)).size} 科
+                </div>
+              </div>
+              <div className="w-px h-6 bg-amber-900/10 dark:bg-slate-700" />
+              <div>
+                <div className="text-slate-400 dark:text-slate-500">大纲章数</div>
+                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">{totalChapters} 章</div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium shadow-xs hover:bg-primary/90 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">library_add</span>
+              <span>新建科目书本</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Subject Filter Pills + Search */}
+        <div className="mt-5 pt-4 border-t border-amber-900/10 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {['全部科目', ...allSubjects].map((sub) => {
+              const isSelected = selectedSubject === sub;
+              const count = sub === '全部科目'
+                ? books.length
+                : books.filter((b) => b.subject === sub).length;
+              return (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => {
+                    playPaperSlideSound();
+                    setSelectedSubject(sub);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                    isSelected
+                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
+                      : 'bg-white/75 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-amber-900/10 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{sub}</span>
+                  <span className={`font-mono text-[10px] ${isSelected ? 'opacity-80' : 'text-slate-400'}`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => {
+                setCustomSubjectInput('');
+                setCustomSubjectTextbook('');
+                setCustomSubjectGoal('');
+                setGenerateOutlineOnAddSubject(true);
+                setIsAddSubjectOpen(true);
+                playPaperSlideSound();
+              }}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border border-dashed border-primary/40 text-primary hover:bg-primary/5 transition-colors"
+            >
+              <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
+              <span>新建科目 · AI 建大纲</span>
+            </button>
+          </div>
+
+          <div className="relative w-full md:w-64 shrink-0">
+            <span className="material-symbols-outlined text-[18px] text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none">
+              search
+            </span>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜索书名、科目或大纲章节..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl text-sm bg-white/90 dark:bg-slate-800 border border-amber-900/15 dark:border-slate-700 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Subject-Grouped Wooden Bookshelves */}
+      {groupedShelves.length > 0 ? (
+        <div className="space-y-8">
+          {groupedShelves.map(([subject, shelfBooks]) => (
+            <section key={subject} className="space-y-3">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2.5">
+                  <span className={`px-2.5 py-0.5 rounded-md text-xs font-bold font-label-mono ${getSubjectBadgeStyle(subject)}`}>
+                    {subject}
+                  </span>
+                  <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                    {shelfBooks.length} 本书册
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openCreateModal(subject)}
+                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-primary dark:text-slate-400 dark:hover:text-primary transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[15px]">add_circle</span>
+                  <span>在此科目添书 / 生成大纲</span>
+                </button>
+              </div>
+
+              <div className="relative rounded-2xl bg-gradient-to-b from-[#f6f1e6]/70 to-[#ebe2cf]/85 dark:from-slate-900/70 dark:to-slate-900/95 border border-amber-900/10 dark:border-slate-800 px-5 sm:px-7 pt-7 pb-3">
+                <div className="flex flex-wrap items-end gap-6 sm:gap-8 pb-4">
+                  <AnimatePresence>
+                    {shelfBooks.map((book) => (
+                      <SubjectBookShelfCard
+                        key={book.id}
+                        book={book}
+                        onOpen={handleOpenBookPage}
+                        onDelete={(target) => setPendingDeleteBook(target)}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </div>
+
+                <div className="wood-shelf-ledge h-4 rounded-md w-full shadow-md" aria-hidden="true" />
+              </div>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-amber-900/20 dark:border-slate-700 bg-[#fdfaf2]/70 dark:bg-slate-900/50 py-14 px-6 text-center space-y-3">
+          <span className="material-symbols-outlined text-4xl text-amber-700/60 dark:text-slate-500">
+            menu_book
+          </span>
+          <h3 className="text-base font-semibold text-slate-800 dark:text-slate-200">
+            {books.length === 0 ? '书架暂时空空如也' : `「${selectedSubject}」书架暂无书册`}
+          </h3>
+          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+            {books.length === 0
+              ? '你可以点击下方按钮新建科目书本并让 AI 生成大纲，或恢复默认示例书架。'
+              : '点击下方按钮即可为当前科目新建书本，并让 AI 自动生成完整学习大纲。'}
+          </p>
+          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => openCreateModal()}
+              className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary/90 transition-colors"
+            >
+              新建书本并生成大纲
+            </button>
+            {books.length === 0 ? (
+              <button
+                type="button"
+                onClick={handleRestoreDefaults}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                恢复默认书架
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSubject('全部科目');
+                  setSearchQuery('');
+                }}
+                className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-sm text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+              >
+                查看全部科目
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Create New Subject Book Modal (Clean 2-Tab Design) */}
+      <AnimatePresence>
+        {isCreateOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+            onClick={() => !isAiBusy && setIsCreateOpen(false)}
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              onSubmit={handleCreateBook}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 my-auto"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-headline-sm text-lg font-bold text-slate-900 dark:text-white">
+                  新建科目书本
+                </h3>
+                <button
+                  type="button"
+                  disabled={isAiBusy}
+                  onClick={() => setIsCreateOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 disabled:opacity-40"
+                  aria-label="关闭"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+
+              {/* Mode Switch Tabs */}
+              <div className="grid grid-cols-2 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-medium">
+                <button
+                  type="button"
+                  disabled={isAiBusy}
+                  onClick={() => setCreateMode('ai')}
+                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                    createMode === 'ai'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">travel_explore</span>
+                  <span>联网按标准教材生成</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isAiBusy}
+                  onClick={() => setCreateMode('manual')}
+                  className={`py-2 rounded-lg transition-all flex items-center justify-center gap-1.5 ${
+                    createMode === 'manual'
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">edit_note</span>
+                  <span>手动编写目录</span>
+                </button>
+              </div>
+
+              {/* Subject + Compact Cover Color Dots */}
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="flex-1">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    所属科目
+                  </label>
+                  <select
+                    value={newSubject}
+                    onChange={(e) => {
+                      const sub = e.target.value;
+                      setNewSubject(sub);
+                      setNewTheme(getThemeForSubject(sub));
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  >
+                    {allSubjects.map((sub) => (
+                      <option key={sub} value={sub}>{sub}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                    封面色
+                  </label>
+                  <div className="flex items-center gap-1.5 py-1">
+                    {Object.entries(BOOK_COVER_THEMES).map(([key, item]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        title={item.name}
+                        onClick={() => setNewTheme(key)}
+                        className={`w-6 h-6 rounded-full bg-gradient-to-br ${item.coverClass} transition-transform ${
+                          newTheme === key ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'opacity-75 hover:opacity-100'
+                        }`}
+                        aria-label={item.name}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  课程 / 书本名称 *
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  placeholder="例如：概率论与数理统计 / 计算机组成原理"
+                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              {createMode === 'ai' ? (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      指定参考标准教材（选填）
+                    </label>
+                    <input
+                      type="text"
+                      value={newTextbook}
+                      onChange={(e) => setNewTextbook(e.target.value)}
+                      placeholder="例如：浙大《概率论与数理统计》第五版；留空自动匹配经典教材"
+                      className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      学习范围或侧重（选填）
+                    </label>
+                    <input
+                      type="text"
+                      value={newFocusNote}
+                      onChange={(e) => setNewFocusNote(e.target.value)}
+                      placeholder="例如：仅限考研数一范围 / 侧重微积分上册"
+                      className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <span className={`material-symbols-outlined text-[14px] ${isAiBusy ? 'animate-spin text-primary' : 'text-sky-600'}`}>
+                      {isAiBusy ? 'progress_activity' : 'travel_explore'}
+                    </span>
+                    <span>
+                      {isAiBusy
+                        ? '正在联网检索网上标准教材目录并编排章节，请稍候...'
+                        : modelConfig?.hasWebSearch
+                        ? `将通过 ${modelConfig.effectiveSearchProvider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'} 检索网上标准教材真实目录，按实际章数自动编排。`
+                        : '将按该学科公认标准教材实际章数自动编排（可在管理后台开启联网检索）。'}
+                    </span>
+                  </p>
+
+                  {createError && (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                      <span className="material-symbols-outlined text-[15px] shrink-0 mt-0.5">error</span>
+                      <span>{createError}</span>
+                    </div>
+                  )}
+
+                  {Array.isArray(aiDraftChapters) && aiDraftChapters.length > 0 && (
+                    <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-emerald-500/30 p-3 max-h-44 overflow-y-auto space-y-2">
+                      <div className="flex items-center justify-between text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+                        <span>
+                          已按标准教材生成 {aiDraftChapters.length} 章
+                          {aiDraftSources.length > 0 ? ` · 参考 ${aiDraftSources.length} 条网上来源` : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleAiGenerateDraftOutline}
+                          disabled={isAiBusy}
+                          className="text-primary hover:underline"
+                        >
+                          重新检索
+                        </button>
+                      </div>
+                      {aiDraftChapters.map((ch, idx) => (
+                        <div key={ch.id || idx} className="text-xs border-l-2 border-primary/40 pl-2.5">
+                          <div className="font-semibold text-slate-800 dark:text-slate-100">{ch.title}</div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {(ch.topics || []).map((t) => t.title).join(' · ')}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                    章节目录（每行一章）
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={newChaptersText}
+                    onChange={(e) => setNewChaptersText(e.target.value)}
+                    placeholder={'第一章 函数与极限\n第二章 导数与微分\n第三章 微分中值定理与导数应用'}
+                    className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                {createMode === 'ai' && (!aiDraftChapters || aiDraftChapters.length === 0) ? (
+                  <button
+                    type="button"
+                    disabled={isAiBusy}
+                    onClick={handleAiGenerateDraftOutline}
+                    className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-primary disabled:opacity-40"
+                  >
+                    {isAiBusy ? '正在联网检索...' : '先预览章节目录'}
+                  </button>
+                ) : (
+                  <div />
+                )}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isAiBusy}
+                    onClick={() => setIsCreateOpen(false)}
+                    className="px-3.5 py-2 rounded-xl text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isAiBusy}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary/90 disabled:opacity-60"
+                  >
+                    {isAiBusy && (
+                      <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>
+                    )}
+                    <span>
+                      {isAiBusy
+                        ? '正在检索生成...'
+                        : createMode === 'ai' && (!aiDraftChapters || aiDraftChapters.length === 0)
+                        ? '联网生成并上架'
+                        : '确认上架'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Add Subject Modal */}
+      <AnimatePresence>
+        {isAddSubjectOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => !isAiBusy && setIsAddSubjectOpen(false)}
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 10 }}
+              onSubmit={handleAddSubjectSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-headline-sm text-lg font-bold text-slate-900 dark:text-white">
+                  新建科目
+                </h3>
+                <button
+                  type="button"
+                  disabled={isAiBusy}
+                  onClick={() => setIsAddSubjectOpen(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                  科目名称 *
+                </label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={customSubjectInput}
+                  onChange={(e) => setCustomSubjectInput(e.target.value)}
+                  placeholder="例如：概率论与数理统计 / 计算机网络 / 离散数学"
+                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <label className="flex items-center gap-2.5 px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer text-xs">
+                <input
+                  type="checkbox"
+                  checked={generateOutlineOnAddSubject}
+                  onChange={(e) => setGenerateOutlineOnAddSubject(e.target.checked)}
+                  className="rounded border-slate-300 text-primary focus:ring-primary"
+                />
+                <span className="font-medium text-slate-800 dark:text-slate-100">
+                  同时联网检索标准教材目录并生成首本书册
+                </span>
+              </label>
+
+              {generateOutlineOnAddSubject && (
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      指定参考标准教材（选填）
+                    </label>
+                    <input
+                      type="text"
+                      value={customSubjectTextbook}
+                      onChange={(e) => setCustomSubjectTextbook(e.target.value)}
+                      placeholder="例如：谢希仁《计算机网络》；留空自动匹配"
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
+                      范围偏好（选填）
+                    </label>
+                    <input
+                      type="text"
+                      value={customSubjectGoal}
+                      onChange={(e) => setCustomSubjectGoal(e.target.value)}
+                      placeholder="例如：408 统考范围 / 本科一学期核心"
+                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={isAiBusy}
+                  onClick={() => setIsAddSubjectOpen(false)}
+                  className="px-3.5 py-2 rounded-xl text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  disabled={isAiBusy}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary/90 disabled:opacity-60"
+                >
+                  {isAiBusy && (
+                    <span className="material-symbols-outlined text-[16px] animate-spin">progress_activity</span>
+                  )}
+                  <span>
+                    {isAiBusy
+                      ? '检索生成中...'
+                      : generateOutlineOnAddSubject
+                      ? '创建并联网生成大纲'
+                      : '仅创建科目'}
+                  </span>
+                </button>
+              </div>
+            </motion.form>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Confirm Delete Book Modal */}
+      <AnimatePresence>
+        {pendingDeleteBook && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setPendingDeleteBook(null)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+            >
+              <h3 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white">
+                确认下架书本？
+              </h3>
+              <p className="text-sm text-slate-600 dark:text-slate-400">
+                确定要将《{pendingDeleteBook.title}》从「{pendingDeleteBook.subject}」书架移出吗？
+              </p>
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteBook(null)}
+                  className="px-3.5 py-1.5 rounded-xl text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  保留
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmDelete}
+                  className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-sm font-medium hover:bg-rose-700"
+                >
+                  确认移除
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

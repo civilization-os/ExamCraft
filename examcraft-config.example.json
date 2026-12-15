@@ -12,5 +12,7 @@
   "structuredRetryLimit": 3,
   "customInputPricePerMillion": 0,
   "customOutputPricePerMillion": 0,
-  "customPricingConfigured": false
+  "customPricingConfigured": false,
+  "webSearchMode": "auto",
+  "tavilyApiKey": ""
 }

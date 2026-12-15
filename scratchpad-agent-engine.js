@@ -85,7 +85,16 @@ function mergeWriteIntoMemoryElement(targetElem, textToMerge, operation = 'appen
  * ModelCoreToLoopAdapter
  * 将 @civilization/model-core 的 BaseChatModel 桥接为 @civilization/agent-loop 所需的 ILoopChatModel
  */
-export class ModelCoreToLoopAdapter {
+export function safeParseToolArgs(rawArgs) {
+  if (typeof rawArgs !== 'string') return rawArgs || {};
+  try {
+    return JSON.parse(rawArgs || '{}');
+  } catch {
+    return {};
+  }
+}
+
+class ModelCoreToLoopAdapter {
   constructor(modelCoreInstance, onUsage = null) {
     this.model = modelCoreInstance;
     this.onUsage = typeof onUsage === 'function' ? onUsage : null;
@@ -101,7 +110,7 @@ export class ModelCoreToLoopAdapter {
       ...(m.toolCalls ? { toolCalls: m.toolCalls.map((tc) => ({
         id: tc.id,
         name: tc.name,
-        arguments: typeof tc.arguments === 'string' ? JSON.parse(tc.arguments || '{}') : (tc.arguments || {})
+        arguments: safeParseToolArgs(tc.arguments)
       })) } : {})
     }));
 
@@ -159,7 +168,7 @@ export class ModelCoreToLoopAdapter {
       ...(m.toolCalls ? { toolCalls: m.toolCalls.map((tc) => ({
         id: tc.id,
         name: tc.name,
-        arguments: typeof tc.arguments === 'string' ? JSON.parse(tc.arguments || '{}') : (tc.arguments || {})
+        arguments: safeParseToolArgs(tc.arguments)
       })) } : {})
     }));
 

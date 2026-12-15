@@ -1,29 +1,52 @@
 import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { apiRouter } from './api-router.js';
+import { initCloudStorage, flushCloudStorage } from './cloudrun-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const app = express();
-const PORT = process.env.PORT || 3000;
-const HOST = process.env.HOST || '0.0.0.0';
+async function bootstrap() {
+  // 先初始化持久层（未配置 MySQL 时自动保留 Docker/本地 JSON 文件模式）
+  await initCloudStorage();
 
-app.use(express.json({ limit: '5mb' }));
-app.use(express.urlencoded({ limit: '5mb', extended: true }));
+  // 动态加载 apiRouter，确保初始化时能读到从云端水合的最新配置与用户数据
+  const { apiRouter } = await import('./api-router.js');
 
-// Mount model_core API router
-app.use('/api', apiRouter);
+  const app = express();
+  const PORT = process.env.PORT || 3000;
+  const HOST = process.env.HOST || '0.0.0.0';
 
-// Serve static frontend in production
-const distPath = path.join(__dirname, 'dist');
-app.use(express.static(distPath));
+  app.use(express.json({ limit: '5mb' }));
+  app.use(express.urlencoded({ limit: '5mb', extended: true }));
 
-app.get('*', (req, res) => {
-  res.sendFile(path.join(distPath, 'index.html'));
-});
+  // Mount model_core API router
+  app.use('/api', apiRouter);
 
-app.listen(PORT, HOST, () => {
-  console.log(`[ExamCraft AI Workbench] Node server is listening on http://${HOST}:${PORT}`);
+  // Serve static frontend in production
+  const distPath = path.join(__dirname, 'dist');
+  app.use(express.static(distPath));
+
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(distPath, 'index.html'));
+  });
+
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`[ExamCraft AI Workbench] Node server is listening on http://${HOST}:${PORT}`);
+  });
+
+  const gracefulShutdown = async (signal) => {
+    console.log(`[ExamCraft] Received ${signal}, flushing pending storage writes...`);
+    await flushCloudStorage();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+  process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+}
+
+bootstrap().catch((err) => {
+  console.error('[ExamCraft] Fatal startup error:', err);
+  process.exit(1);
 });

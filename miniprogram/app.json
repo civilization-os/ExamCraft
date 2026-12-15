@@ -1,0 +1,14 @@
+{
+  "pages": [
+    "pages/index/index"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#faf8ff",
+    "navigationBarTitleText": "ExamCraft AI 工作台",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#faf8ff"
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json"
+}

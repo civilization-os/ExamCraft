@@ -23,22 +23,27 @@ function getSmtpConfig() {
   return null;
 }
 
-export async function sendPasswordResetMail({ toEmail, username, resetUrl, token }) {
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export async function sendPasswordResetMail({ toEmail, username, resetUrl }) {
   const cleanTo = String(toEmail || '').trim();
   const targetRecipient = cleanTo.includes('@') ? cleanTo : `${username}@local`;
   const fromName = process.env.SMTP_FROM_NAME || 'ExamCraft AI 官方团队';
   const fromAddress = process.env.SMTP_FROM_EMAIL || 'service@examcraft.ai';
   const senderHeader = `"${fromName}" <${fromAddress}>`;
 
-  // 1. 高亮控制台终端直出（确保本地测试、自建部署或邮箱拒收时 100% 可用）
-  console.log('\n======================================================================');
-  console.log('📬 [ExamCraft 官方邮件系统] 密码重置邮件已分发！');
-  console.log(`发件人: ${senderHeader}`);
-  console.log(`收件人: ${targetRecipient} (账号: ${username})`);
-  console.log(`有效时限: 15 分钟`);
-  console.log(`动态重置链接: ${resetUrl}`);
-  console.log('提示: 未经商业企业认证的邮件极易被公共邮箱归入【垃圾箱】(Spam)，请在垃圾箱中查收！');
-  console.log('======================================================================\n');
+  const safeUsernameHtml = escapeHtml(username);
+  const safeResetUrlHtml = escapeHtml(resetUrl);
+
+  // 禁止在日志中打印明文 resetUrl/Token
+  console.log(`[ExamCraft 邮件系统] 已触发密码重置邮件派发 -> 账号: ${username}`);
 
   // 构建精美的高拟真邮件 HTML 模板
   const htmlContent = `
@@ -68,13 +73,13 @@ export async function sendPasswordResetMail({ toEmail, username, resetUrl, token
           <div class="subtitle">智能组卷与在线考练工作台 · 账号安全中心</div>
         </div>
         <div class="content">
-          <p style="font-size: 16px; font-weight: 600; margin-top: 0;">尊敬的 <strong>${username}</strong>：</p>
+          <p style="font-size: 16px; font-weight: 600; margin-top: 0;">尊敬的 <strong>${safeUsernameHtml}</strong>：</p>
           <p style="font-size: 14px; line-height: 1.6; color: #475569;">
             我们收到了您为 ExamCraft 账号重置登录密码的申请。请在 <strong>15 分钟内</strong> 点击下方按钮设置新密码：
           </p>
           
           <div style="text-align: center;">
-            <a href="${resetUrl}" class="btn" target="_blank">立即前往重置密码</a>
+            <a href="${safeResetUrlHtml}" class="btn" target="_blank" rel="noopener noreferrer">立即前往重置密码</a>
           </div>
 
           <div class="alert-box">
@@ -83,7 +88,7 @@ export async function sendPasswordResetMail({ toEmail, username, resetUrl, token
           </div>
 
           <p style="font-size: 12px; color: #64748b; margin-top: 24px;">如果按钮无法直接点击，请复制以下完整链接至浏览器地址栏打开：</p>
-          <div class="url-box">${resetUrl}</div>
+          <div class="url-box">${safeResetUrlHtml}</div>
         </div>
         <div class="footer">
           此邮件由 ExamCraft AI 自动化系统发出，无需回复。<br />

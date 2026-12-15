@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/Release-v1.6.0-blue.svg?logo=github" alt="Release v1.6.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Release-v1.8.0-blue.svg?logo=github" alt="Release v1.8.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,21 @@
 
 ## 🌟 核心功能特色
 
-### 0. 设置权限分层与内置管理员、文件优先智能组卷及草稿推理升级 (v1.6.0) 🆕
+### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0) 🆕
+- **物理空间四分导航（`书桌 / 自习室 / 档案室 / 考场`）**：将学习与考试按真实学习空间归类，自习室聚合「课程」「词汇卡盒」「错题手账」，档案室聚合「3D 试卷柜」「制卷工坊」。
+- **科目课程书架 & 联网标准教材大纲（DeepSeek Search API + Tavily 双引擎）**：
+  - 按科目分架陈列 3D 精装书册，支持新建科目与书本（联网按标准教材生成 / 手动编写目录双模式）；
+  - 优先复用平台已配置的 DeepSeek Key 调用官方搜索 API（`POST /v1/tools/search`），并支持在管理后台切换/配置 **Tavily Search API** 与连通测试；生成大纲时先联网检索高校公开课、出版社目录与统考大纲，按真实教材章数自动编排，并在目录底栏保留可点击的 **联网参考来源**。
+- **三栏在线课堂工作台（左目录 + 中纯净教材 + 右独立伴学栏）**：
+  - 按理科第一性原理组织单节正文（`先修脉络` → `核心要点 / 易错辨析` → `引入背景` → `定义` → `直观理解` → `推导思路` → `例题` → `随堂检验`），点进小节静默自动展开完整讲义与 KaTeX 公式；
+  - 内置 `7` 套可手操 SVG 交互插图（$\varepsilon-N$ 极限收敛、导数切线逼近、定积分黎曼和、矩阵特征变换、顺序表/链表插值对比、信号量 P/V 队列、质点矢量运动）；
+  - **右侧独立停靠伴学栏**：支持随时打开/收起 **AI 助教** 与 **课堂笔记**，边看教材公式边提问或记笔记，点正文「先修」标签可直接在助教栏补课回顾。
+- **现实拟物 3D 学习空间与标准 A4 打印导出**：
+  - **试卷库 3D 实景档案书架 + 牛皮纸密封试卷袋**：基于 Three.js 渲染木质立体档案书架、立式卷宗书脊、悬停抽取与牛皮纸袋拆封抽出动画；
+  - **错题本精装活页本 + 艾宾浩斯遗忘曲线重做台**：支持 `1天 / 3天 / 7天 / 14天` Leitner 4 格遗忘曲线调度与 3D 活页卡翻面重做；
+  - **全真考场拟物升级与 A4 PDF 导出**：暖白印刷考卷与装订密封线、2B 铅笔石墨涂卡填充、3D 黄铜机械秒表与自习室环境白噪音（翻书/细雨/秒表），以及支持单双栏/答案分离末页的 A4 矢量打印导出。
+
+### 0. 设置权限分层与内置管理员、文件优先智能组卷及草稿推理升级 (v1.6.0)
 - **内置系统管理员、管理后台 (`#/admin`) 与用户配置收缩 (`#/settings`)**：
   - 内置系统管理员账号 `admin`（可通过环境变量 `EXAMCRAFT_ADMIN_USERNAME` / `EXAMCRAFT_ADMIN_PASSWORD` 定制，默认初始密码 `ExamCraft@Admin2026`），普通注册账号严格锁定为 `user` 角色；
   - 将个人学习设置收缩至 `偏好设置`（主题外观、考场默认布局、答案显隐、草稿助教语气、倒计时提醒与本机缓存），对普通用户与游客完全隐藏 API Key 掩码、`baseURL`、超参、调用流水及官方钱包余额；
@@ -311,8 +325,8 @@ ExamCraft 支持多种主流大模型提供商，在前端「系统设置」中�
 
 ## 🛠️ 技术栈一览
 
-- **前端核心**：React 18, Vite 5, Tailwind CSS
-- **排版引擎**：KaTeX 0.19, Marked
+- **前端核心**：React 18, Vite 5, Tailwind CSS, Motion, Three.js
+- **排版引擎**：KaTeX 0.19, Marked, MathLive
 - **后端服务**：Node.js, Express, @civilization/model-core
 - **CI/CD & 容器化**：GitHub Actions, GitHub Packages (GHCR), Docker, Docker Compose
 

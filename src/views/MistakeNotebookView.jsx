@@ -1,5 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { motion } from 'motion/react';
 import MathMarkdown from '../components/MathMarkdown';
+import MistakeReviewDeckModal from '../components/tactile/MistakeReviewDeckModal';
+import { useNotebookStore } from '../stores/useNotebookStore';
+import {
+  EBBINGHAUS_STAGES,
+  applyEbbinghausRating,
+  getLeitnerBoxSummary,
+  getMistakeStageInfo,
+  getTodayDateStr,
+  isMistakeDue
+} from '../utils/mistakeEbbinghaus';
+import { playStampSound } from '../utils/tactileSound';
 import { showAppToast } from '../utils/toast';
 
 const DEFAULT_COLLECTIONS = [{
@@ -40,7 +52,10 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
     return DEFAULT_COLLECTIONS[0].id;
   });
 
+  const reviewStats = useNotebookStore((s) => s.reviewStats);
   const [activeCategory, setActiveCategory] = useState('all');
+  const [activeEbbinghausBox, setActiveEbbinghausBox] = useState(null); // null | 1 | 2 | 3 | 4
+  const [reviewDeckState, setReviewDeckState] = useState({ open: false, queue: [] });
 
   const [mistakes, setMistakes] = useState(() => {
     try {
@@ -63,16 +78,51 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
     return mistakes.filter((m) => m.collectionId === colId || (!m.collectionId && colId === 'col-2')).length;
   };
 
-  // Keep localStorage synced when collections or mistakes change
+  // Keep localStorage & store synced when collections or mistakes change
   React.useEffect(() => {
     try {
       const payload = { collections, items: mistakes };
       localStorage.setItem('examcraft_notebook_data', JSON.stringify(payload));
+      useNotebookStore.getState().setNotebook(payload);
       window.dispatchEvent(new CustomEvent('examcraft-notebook-updated', { detail: payload }));
     } catch (e) {
       console.warn('Notebook sync error:', e);
     }
   }, [collections, mistakes]);
+
+  const todayStr = getTodayDateStr();
+  const leitnerSummary = useMemo(() => getLeitnerBoxSummary(mistakes, todayStr), [mistakes, todayStr]);
+
+  const handleRateMistake = async (itemId, ratingLevel) => {
+    const updatedItem = applyEbbinghausRating(
+      mistakes.find((m) => m.id === itemId) || { id: itemId },
+      ratingLevel,
+      todayStr
+    );
+    const nextMistakes = mistakes.map((m) => (m.id === itemId ? updatedItem : m));
+    setMistakes(nextMistakes);
+    await useNotebookStore.getState().rateMistakeReview(itemId, ratingLevel, false);
+    const stageMeta = EBBINGHAUS_STAGES.find((s) => s.level === ratingLevel);
+    showAppToast({
+      type: ratingLevel >= 3 ? 'success' : 'info',
+      title: `已盖章：${stageMeta?.shortLabel || '已记录'}`,
+      message: `下次将于 ${updatedItem.nextReviewAt} 自动推送重做。`,
+      duration: 2400
+    });
+  };
+
+  const handleToggleStarMistake = (itemId) => {
+    setMistakes((prev) => prev.map((m) => (m.id === itemId ? { ...m, starred: !m.starred } : m)));
+  };
+
+  const handleOpenReviewDeck = (customQueue = null) => {
+    const queue = Array.isArray(customQueue) ? customQueue : leitnerSummary.dueItems;
+    if (queue.length === 0) {
+      showAppToast({ type: 'success', title: '今日待重做队列已清空', message: '所有错题都已完成本轮间隔复习，太棒了！' });
+      return;
+    }
+    setReviewDeckState({ open: true, queue });
+  };
 
   // Modal States
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
@@ -253,7 +303,31 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
               <button
                 type="button"
-                onClick={() => setActiveCategory('mistakes')}
+                onClick={() => {
+                  setActiveCategory('ebbinghaus_due');
+                  setActiveEbbinghausBox(null);
+                }}
+                className={`w-full flex items-center justify-between px-space-md py-space-sm rounded-lg transition-colors cursor-pointer ${
+                  activeCategory === 'ebbinghaus_due'
+                    ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200 font-semibold border border-amber-400/40'
+                    : 'text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-950/30'
+                }`}
+              >
+                <span className="flex items-center gap-space-sm font-label-md text-label-md font-semibold">
+                  <span className="material-symbols-outlined text-[18px] text-amber-700 dark:text-amber-300">alarm_on</span>
+                  艾宾浩斯今日待重做
+                </span>
+                <span className="font-label-mono text-label-mono px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-900 dark:text-amber-200 font-bold">
+                  {leitnerSummary.dueCount}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCategory('mistakes');
+                  setActiveEbbinghausBox(null);
+                }}
                 className={`w-full flex items-center justify-between px-space-md py-space-sm rounded-lg transition-colors cursor-pointer ${
                   activeCategory === 'mistakes'
                     ? 'bg-error-container/50 text-tertiary font-semibold'
@@ -266,6 +340,27 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 </span>
                 <span className="font-label-mono text-label-mono px-1.5 py-0.5 rounded bg-tertiary/10 text-tertiary font-bold">
                   {mistakes.filter((m) => m.isCorrect === false).length}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCategory('mastered');
+                  setActiveEbbinghausBox(null);
+                }}
+                className={`w-full flex items-center justify-between px-space-md py-space-sm rounded-lg transition-colors cursor-pointer ${
+                  activeCategory === 'mastered'
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-200 font-semibold'
+                    : 'text-on-surface-variant hover:bg-surface-container-low'
+                }`}
+              >
+                <span className="flex items-center gap-space-sm font-label-md text-label-md">
+                  <span className="material-symbols-outlined text-[18px] text-emerald-600 dark:text-emerald-400">verified</span>
+                  已彻底斩题
+                </span>
+                <span className="font-label-mono text-label-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                  {leitnerSummary.masteredCount}
                 </span>
               </button>
 
@@ -341,34 +436,43 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
               </button>
             </div>
 
-            <div className="flex flex-col gap-1">
-              {collections.map((col) => {
+            <div className="flex flex-col gap-2">
+              {collections.map((col, idx) => {
                 const isActive = activeColId === col.id;
+                const spineColors = ['bg-indigo-700', 'bg-emerald-700', 'bg-amber-700', 'bg-rose-700', 'bg-slate-700'];
+                const spineColor = spineColors[idx % spineColors.length];
                 return (
-                  <button
+                  <motion.button
                     key={col.id}
                     type="button"
-                    onClick={() => setActiveColId(col.id)}
-                    className={`w-full text-left group flex items-center justify-between px-space-md py-space-sm rounded-lg cursor-pointer transition-colors ${
+                    whileHover={{ x: 3 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => {
+                      setActiveColId(col.id);
+                      setActiveCategory('all');
+                      setActiveEbbinghausBox(null);
+                    }}
+                    className={`w-full text-left group flex items-center justify-between pr-3 rounded-r-xl rounded-l-sm cursor-pointer transition-all overflow-hidden border ${
                       isActive
-                        ? 'bg-surface-container text-primary font-semibold shadow-xs'
-                        : 'hover:bg-surface-container-low text-on-surface'
+                        ? 'bg-[#fffdf7] dark:bg-slate-800 text-primary font-semibold shadow-md border-amber-800/30 dark:border-amber-400/30'
+                        : 'bg-surface-container-low/70 hover:bg-[#fffdf7] dark:hover:bg-slate-800/70 text-on-surface border-outline-variant/25'
                     }`}
                   >
-                    <div className="flex items-center gap-space-sm min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0 py-2.5">
+                      <span className={`w-2.5 self-stretch ${spineColor} shrink-0 shadow-inner`} aria-hidden="true" />
                       <span className={`material-symbols-outlined text-[18px] ${isActive ? 'text-primary' : 'text-on-surface-variant'}`} aria-hidden="true">
-                        {isActive ? 'folder_open' : 'folder'}
+                        {isActive ? 'menu_book' : 'book_2'}
                       </span>
                       <span className="font-body-md text-body-md truncate">{col.title}</span>
                     </div>
                     <span
-                      className={`font-label-mono text-label-mono ml-2 ${
+                      className={`font-label-mono text-label-mono ml-2 shrink-0 ${
                         isActive ? 'px-1.5 py-0.5 rounded bg-primary text-on-primary font-bold' : 'text-on-surface-variant'
                       }`}
                     >
                       {getCollectionCount(col.id)}
                     </span>
-                  </button>
+                  </motion.button>
                 );
               })}
             </div>
@@ -400,7 +504,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
           {/* Top Folder Telemetry Banner */}
           <div className="bg-surface-container-lowest rounded-xl p-4 sm:p-space-xl shadow-sm border border-outline-variant/30 flex flex-col gap-4 sm:gap-space-lg relative overflow-hidden">
             <div className="absolute right-0 top-0 bottom-0 w-80 bg-gradient-to-l from-primary-fixed/20 to-transparent pointer-events-none"></div>
-            <div className="flex flex-col md:flex-row md:items-start justify-between gap-space-lg z-10">
+            <div className="flex flex-col 2xl:flex-row 2xl:items-start justify-between gap-space-md z-10">
               <div className="flex flex-col gap-space-xs">
                 <div className="flex items-center gap-space-sm flex-wrap">
                   <span className="px-space-sm py-0.5 rounded bg-primary-fixed text-primary font-label-mono text-label-mono font-semibold">
@@ -414,7 +518,9 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   </span>
                 </div>
                 <h1 className="font-headline-lg text-[23px] leading-7 sm:text-headline-lg text-on-surface tracking-tight font-semibold">
-                  {activeCategory === 'mistakes' ? '错题本 (重点复盘)' :
+                  {activeCategory === 'ebbinghaus_due' ? '艾宾浩斯今日待重做队列' :
+                   activeCategory === 'mastered' ? '已彻底斩题档案库' :
+                   activeCategory === 'mistakes' ? '错题本 (重点复盘)' :
                    activeCategory === 'fav' ? '高频收藏好题集' :
                    activeCategory === 'ai' ? 'AI 举一反三变式题' :
                    activeCategory === 'draft' ? '草稿与手写收录集' :
@@ -429,10 +535,20 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
               {/* Actions Group */}
               <div className="flex items-center gap-space-sm flex-wrap flex-shrink-0">
+                <motion.button
+                  type="button"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => handleOpenReviewDeck()}
+                  className="h-9 px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 text-white font-label-md text-label-md flex items-center gap-1.5 shadow-sm cursor-pointer font-semibold"
+                >
+                  <span className="material-symbols-outlined text-[17px]">style</span>
+                  <span>开启今日艾宾浩斯重做 ({leitnerSummary.dueCount})</span>
+                </motion.button>
                 <button
                   type="button"
                   onClick={handleExportPDF}
-                  className="h-8.5 px-space-md rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md flex items-center gap-space-xs transition-colors shadow-xs border border-outline-variant/30 cursor-pointer"
+                  className="h-9 px-space-md rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md text-label-md flex items-center gap-space-xs transition-colors shadow-xs border border-outline-variant/30 cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[16px]">picture_as_pdf</span>
                   导出 PDF (含解析)
@@ -444,12 +560,45 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                     activeCol?.title || '专项题集',
                     mistakes.filter((item) => item.collectionId === activeColId || (!item.collectionId && activeColId === 'col-2'))
                   )}
-                  className="h-8.5 px-space-md rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="h-9 px-space-md rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   title={getCollectionCount(activeColId) === 0 ? '当前题集还没有可复练题目' : '使用当前题集已收录的题目开始复练'}
                 >
                   <span className="material-symbols-outlined text-[16px]">bolt</span>
                   用本集题目开始复练
                 </button>
+              </div>
+            </div>
+
+            {/* Leitner 4-Box Ebbinghaus Strip */}
+            <div className="z-10 pt-3 border-t border-outline-variant/20 grid grid-cols-2 lg:grid-cols-5 gap-2">
+              {EBBINGHAUS_STAGES.map((st) => {
+                const count = leitnerSummary.boxCounts[st.level] || 0;
+                const isBoxActive = activeEbbinghausBox === st.level;
+                return (
+                  <button
+                    key={st.level}
+                    type="button"
+                    onClick={() => setActiveEbbinghausBox(isBoxActive ? null : st.level)}
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                      isBoxActive
+                        ? 'ring-2 ring-primary shadow-sm bg-white dark:bg-slate-800 border-primary/40'
+                        : `${st.badgeClass} hover:opacity-95`
+                    }`}
+                    title={`点击筛选「${st.boxTitle}」的题目`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-label-mono text-[11px] font-bold">{st.boxTitle}</span>
+                      <span className="font-label-mono text-xs font-extrabold">{count}</span>
+                    </div>
+                    <p className="text-[11px] opacity-80 mt-0.5">{st.hint}</p>
+                  </button>
+                );
+              })}
+              <div className="col-span-2 lg:col-span-1 p-2.5 rounded-xl border border-amber-900/15 dark:border-slate-700 bg-surface-container-low/70 flex flex-col justify-center">
+                <span className="font-label-mono text-[10px] text-on-surface-variant uppercase">今日已完成重做</span>
+                <span className="font-label-mono text-base font-bold text-primary mt-0.5">
+                  {reviewStats?.todayCount || 0} 题
+                </span>
               </div>
             </div>
           </div>
@@ -458,6 +607,11 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
           <div className="flex flex-col gap-space-md">
             {(() => {
               const displayItems = mistakes.filter((m) => {
+                if (activeEbbinghausBox !== null) {
+                  return getMistakeStageInfo(m, todayStr).stage === activeEbbinghausBox;
+                }
+                if (activeCategory === 'ebbinghaus_due') return isMistakeDue(m, todayStr);
+                if (activeCategory === 'mastered') return getMistakeStageInfo(m, todayStr).stage === 4;
                 if (activeCategory === 'mistakes') return m.isCorrect === false;
                 if (activeCategory === 'fav') return !!m.starred;
                 if (activeCategory === 'ai') return !!m.isVariant;
@@ -468,7 +622,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
               if (displayItems.length === 0) {
                 return (
-                  <div className="bg-surface-container-lowest rounded-xl p-12 text-center text-on-surface-variant border border-outline-variant/30">
+                  <div className="looseleaf-paper-surface rounded-xl p-12 text-center text-on-surface-variant border border-amber-900/20 dark:border-slate-700 shadow-sm">
                     <span className="material-symbols-outlined text-[40px] text-outline mb-2" aria-hidden="true">folder_open</span>
                     <p className="text-body-md font-medium">当前分类下暂无试题收录。</p>
                     <p className="text-body-sm text-outline mt-1">您可以在交卷复盘报告页点击「结果转题集」，勾选对题或错题一键沉淀至本集。</p>
@@ -481,15 +635,26 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 const isUnanswered = item.gradingStatus === 'unanswered';
                 const isCorrect = item.isCorrect === true;
                 const statusColor = isCorrect ? 'text-secondary' : (isManualReview ? 'text-primary' : 'text-tertiary');
+                const ebbinghausInfo = getMistakeStageInfo(item, todayStr);
                 return (
                 <article
                   key={item.id}
-                  className={`bg-surface-container-lowest rounded-xl p-4 sm:p-space-xl shadow-sm border transition-all flex flex-col gap-space-md hover:shadow-md ${
-                    isCorrect ? 'border-secondary/40' : (isManualReview ? 'border-primary/30' : 'border-outline-variant/30')
+                  className={`relative looseleaf-paper-surface rounded-xl p-4 sm:p-space-xl pl-12 sm:pl-16 shadow-sm border transition-all flex flex-col gap-space-md hover:shadow-md ${
+                    isCorrect ? 'border-secondary/40' : (isManualReview ? 'border-primary/30' : 'border-amber-900/20 dark:border-slate-700')
                   }`}
                 >
+                  {/* Loose-Leaf Metal Binder Ring Holes */}
+                  <div className="absolute left-3 top-6 bottom-6 flex flex-col justify-between pointer-events-none" aria-hidden="true">
+                    {[0, 1, 2, 3].map((hole) => (
+                      <span
+                        key={hole}
+                        className="w-3 h-3 rounded-full bg-slate-200 dark:bg-slate-800 border border-slate-400/50 shadow-inner"
+                      />
+                    ))}
+                  </div>
+
                   {/* Header Row */}
-                  <div className="flex items-center justify-between pb-2 border-b border-surface-container">
+                  <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-amber-900/10 dark:border-slate-700/70">
                     <div className="flex items-center gap-space-sm flex-wrap">
                       <span className={`px-2 py-0.5 rounded font-label-mono text-label-mono font-semibold ${
                         isCorrect
@@ -509,9 +674,24 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                         {isCorrect ? '状态: 做对保留' : (isManualReview ? '待人工复核' : (isUnanswered ? '未作答' : `失分: ${item.myDeduction}`))}
                       </span>
                     </div>
-                    <span className="font-label-mono text-code-sm text-on-surface-variant">
-                      来源：{item.source}
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className={`px-2 py-0.5 rounded-full border text-[11px] font-label-mono font-semibold ${ebbinghausInfo.stageMeta.badgeClass}`}>
+                        {ebbinghausInfo.stageMeta.shortLabel} · {ebbinghausInfo.dueLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStarMistake(item.id)}
+                        className="p-1 rounded hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        title={item.starred ? '取消收藏' : '加入高频收藏'}
+                      >
+                        <span className={`material-symbols-outlined text-[17px] ${item.starred ? 'text-amber-600 material-symbols-fill' : 'text-outline'}`}>
+                          bookmark
+                        </span>
+                      </button>
+                      <span className="font-label-mono text-code-sm text-on-surface-variant">
+                        来源：{item.source}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Prompt & Formula (Natural Flow, No Giant Empty Gray Box) */}
@@ -588,23 +768,48 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center justify-end gap-space-sm pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleGenerateVariant(item)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-md text-label-md transition-colors cursor-pointer border border-primary/20 shadow-xs"
-                  >
-                    <span className="material-symbols-outlined text-[17px]">psychology_alt</span>
-                    <span>AI 举一反三变式练习</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onStartExamWithMistakes(`${activeCol?.title || '错题集'} · 单题复练`, [item])}
-                    className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md shadow-xs transition-colors cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[16px]">replay</span>
-                    加入重做练习卷
-                  </button>
+                <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenReviewDeck([item])}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100/80 dark:bg-amber-950/50 hover:bg-amber-200/80 text-amber-900 dark:text-amber-200 font-label-sm text-[12px] font-semibold border border-amber-700/20 cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">flip</span>
+                      <span>3D 翻卡重做</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playStampSound(240);
+                        handleRateMistake(item.id, 4);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-100/70 dark:bg-emerald-950/40 hover:bg-emerald-200/70 text-emerald-800 dark:text-emerald-200 font-label-sm text-[12px] font-semibold border border-emerald-700/20 cursor-pointer"
+                      title="直接标记为彻底斩题 (14天后检验)"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">verified</span>
+                      <span>斩题</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-space-sm flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateVariant(item)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-md text-label-md transition-colors cursor-pointer border border-primary/20 shadow-xs"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">psychology_alt</span>
+                      <span>AI 举一反三变式练习</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onStartExamWithMistakes(`${activeCol?.title || '错题集'} · 单题复练`, [item])}
+                      className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md text-label-md shadow-xs transition-colors cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">replay</span>
+                      加入重做练习卷
+                    </button>
+                  </div>
                 </div>
               </article>
                 );
@@ -613,6 +818,19 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
           </div>
         </section>
       </div>
+
+      {/* 3D Loose-Leaf Ebbinghaus Review Deck Modal */}
+      <MistakeReviewDeckModal
+        isOpen={reviewDeckState.open}
+        queue={reviewDeckState.queue}
+        boxCounts={leitnerSummary.boxCounts}
+        onRateItem={handleRateMistake}
+        onClose={() => setReviewDeckState({ open: false, queue: [] })}
+        onGenerateVariant={(targetItem) => {
+          setReviewDeckState({ open: false, queue: [] });
+          handleGenerateVariant(targetItem);
+        }}
+      />
 
       {/* AI Variant Modal */}
       {variantModal && (

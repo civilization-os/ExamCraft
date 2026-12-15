@@ -5,6 +5,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { createChatModel, validateModelConfig } from '@civilization/model-core';
 import { runScratchpadAgentLoopStream } from './scratchpad-agent-engine.js';
+import { syncFileToCloud } from './cloudrun-storage.js';
 import { normalizeQuestionType, isPseudoPassage } from './src/utils/questionTypes.js';
 import {
   registerUser,
@@ -101,7 +102,9 @@ function loadDailyUsage() {
       const records = JSON.parse(fs.readFileSync(MODEL_USAGE_FILE, 'utf8'));
       if (Array.isArray(records)) records.forEach((record) => addUsageToDay(daily, record));
     }
-    fs.writeFileSync(MODEL_USAGE_DAILY_FILE, JSON.stringify(daily), 'utf8');
+    const dailyJson = JSON.stringify(daily);
+    fs.writeFileSync(MODEL_USAGE_DAILY_FILE, dailyJson, 'utf8');
+    syncFileToCloud(MODEL_USAGE_DAILY_FILE, dailyJson);
   } catch (error) {
     console.warn('Could not initialize daily model usage:', error.message);
   }
@@ -112,7 +115,9 @@ function recordDailyUsage(record, existingDaily = null) {
   try {
     const daily = existingDaily || loadDailyUsage();
     addUsageToDay(daily, record);
-    fs.writeFileSync(MODEL_USAGE_DAILY_FILE, JSON.stringify(daily), 'utf8');
+    const dailyJson = JSON.stringify(daily);
+    fs.writeFileSync(MODEL_USAGE_DAILY_FILE, dailyJson, 'utf8');
+    syncFileToCloud(MODEL_USAGE_DAILY_FILE, dailyJson);
   } catch (error) {
     console.warn('Could not persist daily model usage:', error.message);
   }
@@ -203,6 +208,10 @@ function loadSavedConfig() {
   savedConfig.customInputPricePerMillion = Number(fileCfg.customInputPricePerMillion) || 0;
   savedConfig.customOutputPricePerMillion = Number(fileCfg.customOutputPricePerMillion) || 0;
   savedConfig.customPricingConfigured = fileCfg.customPricingConfigured === true;
+  savedConfig.webSearchMode = ['auto', 'deepseek', 'tavily', 'off'].includes(fileCfg.webSearchMode)
+    ? fileCfg.webSearchMode
+    : 'auto';
+  savedConfig.tavilyApiKey = fileCfg.tavilyApiKey || process.env.TAVILY_API_KEY || '';
   // Migrate retired DeepSeek model IDs and the old /v1 endpoint to the current official API defaults.
   if (savedConfig.providerMode === 'deepseek-official') {
     savedConfig.baseURL = 'https://api.deepseek.com';
@@ -216,7 +225,9 @@ function loadSavedConfig() {
 function saveConfig(cfg) {
   try {
     const targetFile = getEffectiveConfigFile();
-    fs.writeFileSync(targetFile, JSON.stringify(cfg, null, 2), 'utf8');
+    const cfgJson = JSON.stringify(cfg, null, 2);
+    fs.writeFileSync(targetFile, cfgJson, 'utf8');
+    syncFileToCloud(targetFile, cfgJson);
   } catch (e) {
     console.error('Failed to save config file:', e.message);
   }
@@ -229,21 +240,200 @@ function maskKey(key) {
   return key.slice(0, 4) + '••••••••' + key.slice(-4);
 }
 
+function resolveWebSearchCapability(config = currentConfig) {
+  const mode = ['auto', 'deepseek', 'tavily', 'off'].includes(config?.webSearchMode)
+    ? config.webSearchMode
+    : 'auto';
+  const canUseDeepSeekSearch = Boolean(config?.apiKey && config.apiKey.trim())
+    && (config?.providerMode === 'deepseek-official' || isDeepSeekHost(config?.baseURL));
+  const canUseTavilySearch = Boolean(config?.tavilyApiKey && config.tavilyApiKey.trim());
+
+  let effectiveSearchProvider = 'none';
+  if (mode === 'tavily') {
+    effectiveSearchProvider = canUseTavilySearch ? 'tavily' : 'none';
+  } else if (mode === 'deepseek') {
+    effectiveSearchProvider = canUseDeepSeekSearch ? 'deepseek' : 'none';
+  } else if (mode === 'auto') {
+    effectiveSearchProvider = canUseDeepSeekSearch
+      ? 'deepseek'
+      : (canUseTavilySearch ? 'tavily' : 'none');
+  }
+
+  return {
+    webSearchMode: mode,
+    canUseDeepSeekSearch,
+    canUseTavilySearch,
+    effectiveSearchProvider,
+    hasWebSearch: effectiveSearchProvider !== 'none'
+  };
+}
+
+async function searchWithDeepSeekApi(query, apiKey, count = 6) {
+  const cleanQuery = String(query || '').trim().slice(0, 120);
+  if (!cleanQuery || !apiKey?.trim()) {
+    throw new Error('缺少 DeepSeek API Key 或搜索关键词');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const resp = await fetch('https://api.deepseek.com/v1/tools/search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey.trim()}`
+      },
+      body: JSON.stringify({
+        query: cleanQuery,
+        count: Math.min(10, Math.max(1, Number(count) || 6)),
+        need_content: false
+      }),
+      signal: controller.signal
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const msg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
+      throw new Error(`DeepSeek Search API 调用失败: ${msg}`);
+    }
+    const rawList = Array.isArray(data?.results) ? data.results : [];
+    const items = rawList
+      .filter((item) => item && (item.title || item.summary || item.snippet))
+      .map((item) => ({
+        title: String(item.title || '网络参考页面').trim(),
+        url: String(item.url || '').trim(),
+        siteName: String(item.site_name || '').trim(),
+        snippet: String(item.snippet || '').trim(),
+        summary: String(item.summary || item.snippet || '').trim().slice(0, 900)
+      }));
+    return { provider: 'deepseek', query: cleanQuery, items };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWithTavilyApi(query, tavilyApiKey, maxResults = 6) {
+  const cleanQuery = String(query || '').trim().slice(0, 200);
+  if (!cleanQuery || !tavilyApiKey?.trim()) {
+    throw new Error('缺少 Tavily API Key 或搜索关键词');
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const resp = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: tavilyApiKey.trim(),
+        query: cleanQuery,
+        search_depth: 'basic',
+        max_results: Math.min(10, Math.max(1, Number(maxResults) || 6)),
+        include_answer: false
+      }),
+      signal: controller.signal
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      const msg = data?.detail?.error || data?.error || data?.message || `HTTP ${resp.status}`;
+      throw new Error(`Tavily Search API 调用失败: ${msg}`);
+    }
+    const rawList = Array.isArray(data?.results) ? data.results : [];
+    const items = rawList
+      .filter((item) => item && (item.title || item.content))
+      .map((item) => {
+        let siteName = '';
+        try {
+          if (item.url) siteName = new URL(item.url).hostname.replace(/^www\./, '');
+        } catch {}
+        const text = String(item.content || '').trim();
+        return {
+          title: String(item.title || '网络参考页面').trim(),
+          url: String(item.url || '').trim(),
+          siteName,
+          snippet: text.slice(0, 220),
+          summary: text.slice(0, 900)
+        };
+      });
+    return { provider: 'tavily', query: cleanQuery, items };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchStandardSyllabusOnline({ subject, title, referenceTextbook }, config = currentConfig) {
+  const cap = resolveWebSearchCapability(config);
+  if (!cap.hasWebSearch) {
+    return { provider: 'none', query: '', items: [], warning: '' };
+  }
+
+  const baseTerms = [referenceTextbook, title, subject]
+    .map((s) => String(s || '').trim())
+    .filter(Boolean);
+  const uniqueTerms = [];
+  baseTerms.forEach((term) => {
+    if (!uniqueTerms.some((existing) => existing.includes(term) || term.includes(existing))) {
+      uniqueTerms.push(term);
+    }
+  });
+  const query = `${uniqueTerms.slice(0, 2).join(' ')} 标准教材 章节目录 教学大纲`.trim().slice(0, 118);
+
+  const tryProviders = [];
+  if (cap.webSearchMode === 'tavily') {
+    if (cap.canUseTavilySearch) tryProviders.push('tavily');
+  } else if (cap.webSearchMode === 'deepseek') {
+    if (cap.canUseDeepSeekSearch) tryProviders.push('deepseek');
+  } else {
+    if (cap.canUseDeepSeekSearch) tryProviders.push('deepseek');
+    if (cap.canUseTavilySearch) tryProviders.push('tavily');
+  }
+
+  const errors = [];
+  for (const prov of tryProviders) {
+    try {
+      const result = prov === 'deepseek'
+        ? await searchWithDeepSeekApi(query, config.apiKey, 6)
+        : await searchWithTavilyApi(query, config.tavilyApiKey, 6);
+      if (result.items.length > 0) {
+        return { ...result, warning: '' };
+      }
+      errors.push(`${prov} 未检索到相关目录`);
+    } catch (err) {
+      console.warn(`[web-search:${prov}] failed:`, err.message);
+      errors.push(err.message);
+    }
+  }
+
+  return {
+    provider: 'none',
+    query,
+    items: [],
+    warning: errors.join('；')
+  };
+}
+
 function getAdminModelConfig() {
-  const { apiKey, ...safeConfig } = currentConfig;
+  const { apiKey, tavilyApiKey, ...safeConfig } = currentConfig;
+  const searchCap = resolveWebSearchCapability(currentConfig);
   return {
     ...safeConfig,
     apiKeyMasked: maskKey(apiKey),
-    hasApiKey: Boolean(apiKey && apiKey.trim())
+    hasApiKey: Boolean(apiKey && apiKey.trim()),
+    tavilyApiKeyMasked: maskKey(tavilyApiKey),
+    hasTavilyApiKey: Boolean(tavilyApiKey && tavilyApiKey.trim()),
+    webSearchMode: searchCap.webSearchMode,
+    effectiveSearchProvider: searchCap.effectiveSearchProvider,
+    hasWebSearch: searchCap.hasWebSearch
   };
 }
 
 function getCompactUserModelConfig() {
+  const searchCap = resolveWebSearchCapability(currentConfig);
   return {
     providerMode: currentConfig.providerMode,
     modelName: currentConfig.modelName,
     hasApiKey: Boolean(currentConfig.apiKey && currentConfig.apiKey.trim()),
-    structuredRetryLimit: currentConfig.structuredRetryLimit
+    structuredRetryLimit: currentConfig.structuredRetryLimit,
+    webSearchMode: searchCap.webSearchMode,
+    effectiveSearchProvider: searchCap.effectiveSearchProvider,
+    hasWebSearch: searchCap.hasWebSearch
   };
 }
 
@@ -334,7 +524,9 @@ function recordModelUsage(operation, model, startedAt, response, error) {
       httpStatus: error ? Number(error.status || error.statusCode) || undefined : undefined
     };
     records.push(record);
-    fs.writeFileSync(MODEL_USAGE_FILE, JSON.stringify(records.slice(-MODEL_USAGE_LIMIT), null, 2), 'utf8');
+    const usageJson = JSON.stringify(records.slice(-MODEL_USAGE_LIMIT), null, 2);
+    fs.writeFileSync(MODEL_USAGE_FILE, usageJson, 'utf8');
+    syncFileToCloud(MODEL_USAGE_FILE, usageJson);
     recordDailyUsage(record, daily);
   } catch (logError) {
     console.warn('Could not persist model usage record:', logError.message);
@@ -356,6 +548,8 @@ async function invokeTracked(invoke, model, messages, operation, options) {
 function createTrackedChatModel(operation, config = currentConfig) {
   const outputCaps = {
     'exam.chunk-parse': 8192,
+    'course.outline-generation': 24576,
+    'course.topic-explain': 8192,
     'settings.connection-test': 256,
     'scratchpad.intent-classifier': 256,
     'scratchpad.formula-extraction': 768,
@@ -368,7 +562,7 @@ function createTrackedChatModel(operation, config = currentConfig) {
     'exam.question-explain': 4096
   };
   const requestedMaxTokens = Number(config.maxTokens) || 4096;
-  const heavyBatchOps = new Set(['exam.chunk-parse', 'exam.batch-parse', 'exam.submission-diagnosis', 'exam.full-analysis']);
+  const heavyBatchOps = new Set(['exam.chunk-parse', 'exam.batch-parse', 'exam.submission-diagnosis', 'exam.full-analysis', 'course.outline-generation']);
   const effectiveTimeoutMs = heavyBatchOps.has(operation)
     ? Math.max(Number(config.timeoutMs) || 30000, 120000)
     : (Number(config.timeoutMs) || 45000);
@@ -378,15 +572,46 @@ function createTrackedChatModel(operation, config = currentConfig) {
     maxRetries: 0,
     // Parsing was repeatedly truncated at the app's old 4096-token fallback.
     // Give each bounded question batch enough room; actual usage is still billed by output generated.
-    maxTokens: operation === 'exam.chunk-parse'
-      ? Math.min(Math.max(requestedMaxTokens, 8192), 384000)
+    maxTokens: operation === 'course.outline-generation'
+      ? Math.min(Math.max(requestedMaxTokens, 24576), 384000)
+      : operation === 'exam.chunk-parse'
+        ? Math.min(Math.max(requestedMaxTokens, 8192), 384000)
+      : operation === 'course.topic-explain'
+        ? Math.min(Math.max(requestedMaxTokens, 8192), 384000)
       : operation === 'exam.submission-diagnosis'
         ? Math.min(Math.max(requestedMaxTokens, 16384), 384000)
       : Math.min(requestedMaxTokens, outputCaps[operation] || 4096),
-    ...(operation === 'exam.chunk-parse' ? { temperature: Math.min(Number(config.temperature) || 0.2, 0.2) } : {})
+    ...((operation === 'exam.chunk-parse' || operation === 'course.outline-generation' || operation === 'course.topic-explain') ? { temperature: Math.min(Number(config.temperature) || 0.25, 0.25) } : {})
   });
   const invoke = model.invoke.bind(model);
   model.invoke = (messages, options) => invokeTracked(invoke, model, messages, operation, options);
+  if (typeof model.stream === 'function') {
+    const rawStream = model.stream.bind(model);
+    model.stream = async function* (messages, options) {
+      const startedAt = Date.now();
+      let lastUsage = null;
+      let streamError = null;
+      try {
+        for await (const chunk of rawStream(messages, options)) {
+          if (chunk?.usage) {
+            lastUsage = chunk.usage;
+          }
+          yield chunk;
+        }
+      } catch (err) {
+        streamError = err;
+        throw err;
+      } finally {
+        recordModelUsage(
+          operation,
+          model,
+          startedAt,
+          lastUsage ? { usage: lastUsage } : null,
+          streamError
+        );
+      }
+    };
+  }
   return model;
 }
 
@@ -431,11 +656,12 @@ export function extractJsonFromAiResponse(text) {
       return JSON.parse(repaired);
     } catch {}
 
-    // 处理字符串内部的未转义换行控制符
+    // 处理字符串内部的未转义换行控制符及尾逗号（使用空格替代控制符，避免破坏外层 JSON 结构）
     try {
       const repaired2 = candidate
         .replace(/\\(?!["\\/bfnrt]|u[0-9a-fA-F]{4})/g, '\\\\')
-        .replace(/\r?\n/g, '\\n');
+        .replace(/,\s*([}\]])/g, '$1')
+        .replace(/[\u0000-\u001F]+/g, ' ');
       return JSON.parse(repaired2);
     } catch {}
   }
@@ -1340,7 +1566,7 @@ apiRouter.post('/auth/login', (req, res) => {
   }
 });
 
-// POST /api/auth/forgot-password — 申请重置密码（发送野邮箱/应用名义邮件）
+// POST /api/auth/forgot-password — 申请重置密码（安全防枚举、不回传明文 Token）
 apiRouter.post('/auth/forgot-password', async (req, res) => {
   try {
     const { identity } = req.body || {};
@@ -1349,39 +1575,26 @@ apiRouter.post('/auth/forgot-password', async (req, res) => {
     }
 
     const result = createPasswordResetToken(identity);
-    const protocol = req.protocol || 'http';
-    const host = req.get('host') || 'localhost:5173';
-    const resetUrl = `${protocol}://${host}/#/login?mode=reset&token=${result.token}`;
+    if (result) {
+      const configuredBaseUrl = String(process.env.APP_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+      const fallbackBaseUrl = `http://localhost:${process.env.PORT || 5173}`;
+      const baseUrl = /^https?:\/\//i.test(configuredBaseUrl) ? configuredBaseUrl : fallbackBaseUrl;
+      const resetUrl = `${baseUrl}/#/login?mode=reset&token=${encodeURIComponent(result.token)}`;
 
-    const targetEmail = result.user.email || (identity.includes('@') ? identity : '');
-
-    let mailResult = { success: true, delivered: false };
-    if (targetEmail) {
-      mailResult = await sendPasswordResetMail({
-        toEmail: targetEmail,
-        username: result.user.username,
-        resetUrl,
-        token: result.token
-      });
+      const targetEmail = result.user.email;
+      if (targetEmail) {
+        await sendPasswordResetMail({
+          toEmail: targetEmail,
+          username: result.user.username,
+          resetUrl
+        });
+      }
     }
 
-    function maskEmail(em) {
-      if (!em || !em.includes('@')) return '';
-      const [local, dom] = em.split('@');
-      if (local.length <= 2) return `${local[0]}***@${dom}`;
-      return `${local.slice(0, 2)}***${local.slice(-1)}@${dom}`;
-    }
-
+    // 统一返回模糊提示：绝不返回 resetUrl、未脱敏邮箱或账号是否存在
     res.json({
       success: true,
-      hasEmail: Boolean(targetEmail),
-      targetEmailMasked: maskEmail(targetEmail),
-      message: targetEmail
-        ? `重置邮件已成功派发至安全邮箱（${maskEmail(targetEmail)}）！若未在收件箱收到，请务必查看【垃圾箱】。`
-        : `该账号未绑定安全邮箱，无法通过邮件找回密码，请联系管理员协助重置。`,
-      resetUrl: targetEmail ? resetUrl : null,
-      delivered: mailResult.delivered,
-      user: result.user
+      message: '如果该账号存在且已绑定安全邮箱，重置密码邮件已派发，请在 15 分钟内查收（如未在收件箱看到请检查垃圾箱）。'
     });
   } catch (error) {
     res.status(400).json({
@@ -1739,6 +1952,17 @@ apiRouter.post('/model/config', requireAdmin, (req, res) => {
     if (newConfig.apiKey && newConfig.apiKey.includes('••••••••')) {
       newConfig.apiKey = currentConfig.apiKey;
     }
+    let nextTavilyApiKey = currentConfig.tavilyApiKey || '';
+    if (typeof newConfig.tavilyApiKey === 'string') {
+      if (newConfig.tavilyApiKey.includes('••••••••')) {
+        nextTavilyApiKey = currentConfig.tavilyApiKey || '';
+      } else {
+        nextTavilyApiKey = newConfig.tavilyApiKey.trim();
+      }
+    }
+    const nextWebSearchMode = ['auto', 'deepseek', 'tavily', 'off'].includes(newConfig.webSearchMode)
+      ? newConfig.webSearchMode
+      : (currentConfig.webSearchMode || 'auto');
     const validated = validateModelConfig(newConfig);
     const providerMode = ['deepseek-official', 'other-official', 'custom'].includes(newConfig.providerMode)
       ? newConfig.providerMode
@@ -1751,7 +1975,9 @@ apiRouter.post('/model/config', requireAdmin, (req, res) => {
       maxTokens: Math.min(Math.max(validated.maxTokens || 16384, 16384), 384000),
       customInputPricePerMillion: Math.max(0, Number(newConfig.customInputPricePerMillion) || 0),
       customOutputPricePerMillion: Math.max(0, Number(newConfig.customOutputPricePerMillion) || 0),
-      customPricingConfigured: newConfig.customPricingConfigured === true
+      customPricingConfigured: newConfig.customPricingConfigured === true,
+      webSearchMode: nextWebSearchMode,
+      tavilyApiKey: nextTavilyApiKey
     };
     if (providerMode === 'deepseek-official') {
       currentConfig.category = 'protocol';
@@ -1781,6 +2007,14 @@ apiRouter.post('/model/test', requireAdmin, async (req, res) => {
   try {
     const configToTest = req.body?.modelName ? { ...req.body, maxRetries: 0, maxTokens: 256 } : currentConfig;
     if (configToTest.apiKey && configToTest.apiKey.includes('••••••••')) {
+      const normalizedTestBase = String(configToTest.baseURL || '').trim().replace(/\/+$/, '');
+      const normalizedCurBase = String(currentConfig.baseURL || '').trim().replace(/\/+$/, '');
+      if (normalizedTestBase !== normalizedCurBase) {
+        return res.status(400).json({
+          success: false,
+          error: '修改了自定义 Base URL 时请重新输入完整的 API Key，不能复用已保存的脱敏密钥。'
+        });
+      }
       configToTest.apiKey = currentConfig.apiKey;
     }
 
@@ -1873,6 +2107,37 @@ apiRouter.post('/admin/users/:id/reset-password', requireAdmin, (req, res) => {
     });
   }
 });
+
+// 统一保护下方全部大模型推理接口：强制登录鉴权 + 按用户/IP 滑动窗口速率限制
+const MODEL_RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const MODEL_RATE_LIMIT_MAX_REQUESTS = Number(process.env.MODEL_RATE_LIMIT_PER_MIN) || 60;
+const modelRateBuckets = new Map();
+
+function modelRateLimit(req, res, next) {
+  const now = Date.now();
+  const key = req.user?.id || req.ip || 'anonymous';
+  let timestamps = modelRateBuckets.get(key) || [];
+  timestamps = timestamps.filter((ts) => now - ts < MODEL_RATE_LIMIT_WINDOW_MS);
+  if (timestamps.length >= MODEL_RATE_LIMIT_MAX_REQUESTS) {
+    return res.status(429).json({
+      success: false,
+      error: 'AI 请求过于频繁，请稍后再试'
+    });
+  }
+  timestamps.push(now);
+  modelRateBuckets.set(key, timestamps);
+  // 防止极端情况下 Map 无限增长
+  if (modelRateBuckets.size > 5000) {
+    for (const [k, list] of modelRateBuckets.entries()) {
+      if (list.length === 0 || now - list[list.length - 1] >= MODEL_RATE_LIMIT_WINDOW_MS) {
+        modelRateBuckets.delete(k);
+      }
+    }
+  }
+  next();
+}
+
+apiRouter.use('/model', requireAuth, modelRateLimit);
 
 // POST /api/model/parse-chunk
 // 接收前端切片后的单批/单篇章试题，每次仅解析 3~5 道试题，彻底杜绝大请求体与 Token 溢出
@@ -3059,9 +3324,10 @@ apiRouter.post('/model/scratchpad-agent-stream', async (req, res) => {
     contextProblem,
     currentBoardElements = [],
     recentConversation = [],
-    assistantTone = 'supportive',
-    mode = 'exam_scratchpad'
+    assistantTone = 'supportive'
   } = req.body;
+  // 考场草稿纸端点强制锁定防作弊模式，禁止信任客户端传入的 mode
+  const mode = 'exam_scratchpad';
 
   if (!spokenText || !spokenText.trim()) {
     return res.status(400).json({ success: false, error: '口述思路或草稿内容不能为空' });
@@ -3172,7 +3438,14 @@ apiRouter.post('/model/notebook-tutor-stream', async (req, res) => {
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
 
   const abortController = new AbortController();
-  req.on('close', () => abortController.abort());
+  req.on('aborted', () => {
+    abortController.abort();
+  });
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      abortController.abort();
+    }
+  });
 
   try {
     const model = createTrackedChatModel('scratchpad.write-draw');
@@ -4522,4 +4795,468 @@ apiRouter.post('/model/lookup-word', async (req, res) => {
   }
 });
 
+// POST /api/model/generate-course-outline
+// 参考标准权威教材生成课程大纲，且每个知识小节严格按照理科基础科学学习三问构建：
+// 1) 它是什么（严格定义） 2) 为什么需要引入它（引入动机） 3) 前置知识是什么（知识依赖链）
+function normalizePrerequisitesList(rawPrereq) {
+  if (Array.isArray(rawPrereq)) {
+    return rawPrereq
+      .map((item) => (typeof item === 'string' ? item.trim() : String(item?.name || item?.title || '').trim()))
+      .filter(Boolean);
+  }
+  if (typeof rawPrereq === 'string') {
+    return rawPrereq
+      .split(/[、，,;；\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+apiRouter.post('/model/generate-course-outline', async (req, res) => {
+  const {
+    subject = '',
+    title = '',
+    referenceTextbook = '',
+    targetGoal = '',
+    focusNote = '',
+    chapterCount = null,
+    useWebSearch = true
+  } = req.body || {};
+
+  const cleanSubject = String(subject || '').trim();
+  const cleanTitle = String(title || '').trim();
+  const cleanTextbook = String(referenceTextbook || '').trim();
+  if (!cleanSubject && !cleanTitle) {
+    return res.status(400).json({
+      success: false,
+      error: '请至少提供科目名称或书本标题后再生成大纲'
+    });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在「系统设置」中配置有效的 API Key 后再使用 AI 生成大纲'
+    });
+  }
+
+  const parsedCount = Number(chapterCount);
+  const chapterCountRule = Number.isFinite(parsedCount) && parsedCount >= 2 && parsedCount <= 20
+    ? `建议章节数量：约 ${Math.round(parsedCount)} 章（每章包含 2~4 个核心小节）`
+    : '章节数量与顺序：严格按联网检索到的标准教材或统考权威大纲的真实章节结构完整编排（如原教材为 6~12 章则如实列出，每章 2~4 个核心小节），切勿人为压缩成固定 5 章';
+
+  try {
+    let searchResult = { provider: 'none', query: '', items: [], warning: '' };
+    if (useWebSearch !== false) {
+      searchResult = await searchStandardSyllabusOnline({
+        subject: cleanSubject,
+        title: cleanTitle,
+        referenceTextbook: cleanTextbook
+      });
+    }
+
+    const webReferenceSection = searchResult.items.length > 0
+      ? `\n以下为刚刚通过联网检索获取到的真实网上标准教材/大纲参考资料（请优先对齐其权威章节顺序与知识模块，切勿凭空编造偏离主流目录的结构）：\n${searchResult.items
+          .slice(0, 5)
+          .map((item, idx) => `[${idx + 1}] ${item.title}${item.siteName ? `（${item.siteName}）` : ''}\n${item.summary || item.snippet}`)
+          .join('\n\n')}\n`
+      : '';
+
+    const model = createTrackedChatModel('course.outline-generation');
+    const prompt = `请参考公认的标准权威大学教材（或教育部统考大纲），为「${cleanSubject || cleanTitle}」编排一份结构完整、章节准确的课程目录大纲。
+参考输入：
+- 所属科目：${cleanSubject || '未指定'}
+- 预期书名/模块：${cleanTitle || `${cleanSubject}标准教材大纲`}
+- 指定参考标准教材：${cleanTextbook || '未指定（请结合下方联网检索结果，自动匹配该学科公认权威教材或最新统考大纲，并在 referenceTextbook 写明）'}
+- 学习范围/补充偏好：${[targetGoal, focusNote].map((s) => String(s || '').trim()).filter(Boolean).join('；') || '完整覆盖标准教材/考纲主干'}
+- ${chapterCountRule}
+${webReferenceSection}
+
+输出要求（务必保持精炼高效，详细定义与例题将在进入小节学习时单独展开）：
+1. 严格对齐真实标准教材/考纲的章节顺序与真实章数（每章 2~4 个核心小节）。
+2. 每个小节仅需输出简洁的小节标题 title 和一句话定位 brief（15~35字），不要在大纲阶段展开长篇定义或公式，避免输出过长被截断。
+3. 中文文本内部严禁使用英文双引号 "，一律改用「」引号。
+
+请直接返回一个合法 JSON 对象，不要包含 Markdown 代码块或多余解释文字：
+{
+  "title": "建议的课程书名",
+  "subtitle": "一句话概括主线（12~26字，可用 · 分隔）",
+  "edition": "阶段/版本角标（6~12字）",
+  "referenceTextbook": "参考标准教材或统考大纲名称",
+  "chapters": [
+    {
+      "title": "第一章 ...",
+      "summary": "本章核心主线（15~40字）",
+      "estimatedMinutes": 60,
+      "topics": [
+        { "title": "1.1 小节名称", "brief": "本节核心问题与定位（15~35字）" }
+      ]
+    }
+  ]
+}`;
+
+    const messages = [
+      {
+        role: 'system',
+        content: '你是一位精通高校标准教材与统考考纲体系的教研专家。请直接输出结构严谨、紧凑完整的纯 JSON 课程目录对象，不要输出任何额外解释。'
+      },
+      { role: 'user', content: prompt }
+    ];
+
+    let parsed = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await model.invoke(messages);
+      const candidate = extractJsonFromAiResponse(response.content);
+      if (candidate && Array.isArray(candidate.chapters) && candidate.chapters.length > 0) {
+        parsed = candidate;
+        break;
+      }
+      console.warn(`[generate-course-outline] attempt ${attempt + 1} invalid JSON, len=${String(response?.content || '').length}`);
+    }
+
+    if (!parsed || !Array.isArray(parsed.chapters) || parsed.chapters.length === 0) {
+      throw new Error('AI 未能返回有效的章节大纲结构，请重试');
+    }
+
+    const baseTs = Date.now();
+    const chapters = parsed.chapters
+      .filter((ch) => ch && (ch.title || ch.name))
+      .map((ch, idx) => {
+        const rawTopics = Array.isArray(ch.topics) ? ch.topics : [];
+        const topics = rawTopics
+          .filter((t) => t && (t.title || t.name || typeof t === 'string'))
+          .map((t, tIdx) => {
+            if (typeof t === 'string') {
+              return {
+                id: `topic-${baseTs}-${idx}-${tIdx}`,
+                title: t.trim(),
+                brief: '',
+                definition: '',
+                whyNeeded: '',
+                prerequisites: [],
+                notes: '',
+                completed: false
+              };
+            }
+            const brief = String(t.brief || t.summary || t.detail || '').trim();
+            const definition = String(t.definition || t.whatIsIt || '').trim();
+            const whyNeeded = String(t.whyNeeded || t.motivation || '').trim();
+            const prerequisites = normalizePrerequisitesList(t.prerequisites || t.prereq);
+            return {
+              id: `topic-${baseTs}-${idx}-${tIdx}`,
+              title: String(t.title || t.name || '').trim(),
+              brief,
+              definition,
+              whyNeeded,
+              prerequisites,
+              keyPoints: definition || brief,
+              notes: '',
+              completed: false
+            };
+          });
+
+        return {
+          id: `ch-${baseTs}-${idx}`,
+          title: String(ch.title || ch.name || `第 ${idx + 1} 章`).trim(),
+          summary: String(ch.summary || '按标准教材章节演进顺序学习本章核心概念。').trim(),
+          estimatedMinutes: Math.max(15, Number(ch.estimatedMinutes) || 50),
+          topics: topics.length > 0
+            ? topics
+            : [
+                {
+                  id: `topic-${baseTs}-${idx}-0`,
+                  title: `${idx + 1}.1 本章核心概念`,
+                  brief: String(ch.summary || '').trim(),
+                  definition: '',
+                  whyNeeded: '',
+                  prerequisites: [],
+                  notes: '',
+                  completed: false
+                }
+              ]
+        };
+      });
+
+    if (chapters.length === 0) {
+      throw new Error('AI 生成的大纲章节为空，请重试');
+    }
+
+    const outlineSources = searchResult.items.slice(0, 5).map((item) => ({
+      title: item.title,
+      url: item.url,
+      siteName: item.siteName,
+      snippet: item.snippet
+    }));
+
+    res.json({
+      success: true,
+      data: {
+        title: String(parsed.title || cleanTitle || `${cleanSubject}核心大纲`).trim(),
+        subtitle: String(parsed.subtitle || `${cleanSubject || cleanTitle} · 标准教材演进体系`).trim(),
+        edition: String(parsed.edition || '标准教材大纲').trim(),
+        referenceTextbook: String(parsed.referenceTextbook || cleanTextbook || `${cleanSubject || cleanTitle}公认经典教材体系`).trim(),
+        outlineSources,
+        outlineSearchProvider: searchResult.provider,
+        chapters
+      },
+      searchMeta: {
+        used: outlineSources.length > 0,
+        provider: searchResult.provider,
+        query: searchResult.query,
+        sources: outlineSources,
+        warning: searchResult.warning || ''
+      },
+      modelName: currentConfig.modelName,
+      provider: model.providerName
+    });
+  } catch (err) {
+    console.warn('[generate-course-outline error]:', err);
+    res.status(500).json({
+      success: false,
+      error: `AI 生成课程大纲失败: ${err.message}`
+    });
+  }
+});
+
+// POST /api/model/test-web-search — 管理员测试联网搜索（DeepSeek Search API / Tavily）连通性
+apiRouter.post('/model/test-web-search', requireAdmin, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const testConfig = {
+      ...currentConfig,
+      webSearchMode: ['auto', 'deepseek', 'tavily', 'off'].includes(body.webSearchMode)
+        ? body.webSearchMode
+        : currentConfig.webSearchMode,
+      tavilyApiKey: typeof body.tavilyApiKey === 'string' && !body.tavilyApiKey.includes('••••••••')
+        ? body.tavilyApiKey.trim()
+        : (currentConfig.tavilyApiKey || '')
+    };
+    const result = await searchStandardSyllabusOnline({
+      subject: '高等数学',
+      title: '高等数学',
+      referenceTextbook: '同济大学高等数学第八版'
+    }, testConfig);
+
+    if (result.items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        provider: result.provider,
+        error: result.warning || '当前未启用可用的联网搜索源（请确认 DeepSeek 官方配置或填写 Tavily API Key）'
+      });
+    }
+
+    res.json({
+      success: true,
+      provider: result.provider,
+      query: result.query,
+      count: result.items.length,
+      sampleTitle: result.items[0]?.title || ''
+    });
+  } catch (err) {
+    res.status(500).json({
+      success: false,
+      error: err.message || '联网搜索测试失败'
+    });
+  }
+});
+
+// POST /api/model/explain-course-topic
+// 针对单个大纲小节生成完整「理科互动精学讲义」：
+// 核心重点 + 易错陷阱 + 严格定义 + 大白话直觉翻译 + 引入动机 + 前置依赖 + 分步推演 + 经典例题 + 随堂概念微测
+apiRouter.post('/model/explain-course-topic', async (req, res) => {
+  const {
+    subject = '',
+    bookTitle = '',
+    referenceTextbook = '',
+    chapterTitle = '',
+    topicTitle = ''
+  } = req.body || {};
+
+  const cleanTopic = String(topicTitle || '').trim();
+  if (!cleanTopic) {
+    return res.status(400).json({
+      success: false,
+      error: '请提供需要解析的大纲小节名称'
+    });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在「系统设置」中配置有效的 API Key 后再使用 AI 精讲'
+    });
+  }
+
+  try {
+    const model = createTrackedChatModel('course.topic-explain');
+    const prompt = `请用大学理科/基础科学的严谨且富有启发性的教学方式，把下面这一小节真正讲透（不能只写两句提纲！要让学习者真正学懂、会用、能自测）：
+- 学科：${subject || '基础科学'}
+- 课程书目：${bookTitle || '课程讲义'}
+- 参考标准教材：${referenceTextbook || '该学科公认经典权威教材'}
+- 所在章节：${chapterTitle || '当前章节'}
+- 本节核心概念：${cleanTopic}
+
+要求：
+1. 所有数学/物理公式请规范使用 $...$（行内）或 $$...$$（独立块）包裹，JSON 字符串内部反斜杠双写（如 \\\\frac）。
+2. 中文文本内严禁出现英文双引号 "，一律改用「」引号。
+3. 各字段值直接输出正文内容，严禁在开头加【本节核心重点】【定义】之类的方括号标签前缀。
+4. 直接返回合法 JSON 对象（不要 Markdown 代码块）：
+{
+  "focusPoint": "用 1 句话点透这一节最核心的思想（25~50字，不要前缀标签）",
+  "commonPitfall": "初学者最常搞反、漏条件或混淆的 1 个易错点（25~50字，不要前缀标签）",
+  "definition": "标准教材级精确定义、形式化表达及成立条件（支持 $...$）",
+  "plainIntuition": "抛开晦涩符号，用生活类比或几何直观讲清本质（50~100字）",
+  "whyNeeded": "未引入它之前遇到什么瓶颈或矛盾，引入后解决了什么本质问题（50~100字）",
+  "prerequisites": [
+    "前置知识1",
+    "前置知识2"
+  ],
+  "derivationSteps": [
+    { "title": "问题出发点", "detail": "具体的痛点或已知前提（可用公式）" },
+    { "title": "关键构造与转化", "detail": "核心转化思路（可用公式）" },
+    { "title": "结论与适用边界", "detail": "得到的核心结论及适用边界" }
+  ],
+  "workedExample": {
+    "problem": "一道紧扣本节核心概念的典型小例题（含条件与问题，可用公式）",
+    "analysis": "清晰的思考切入点与分步解答过程（可用公式）"
+  },
+  "quickCheck": {
+    "question": "1 道能立刻检验是否理解本节核心概念的辨析选择题",
+    "options": ["选项A...", "选项B...", "选项C...", "选项D..."],
+    "answerIndex": 1,
+    "explanation": "为什么选该项，其他选项错在哪"
+  }
+}`;
+
+    const response = await model.invoke([
+      {
+        role: 'system',
+        content: '你是一位擅长编写精品大学理工科交互教材的教授。行文克制、严谨、透彻，善用直观类比、分步推演与典型例题，绝不使用浮夸营销口吻或多余标签前缀。只返回纯 JSON 对象。'
+      },
+      { role: 'user', content: prompt }
+    ]);
+
+    const parsed = extractJsonFromAiResponse(response.content);
+    if (!parsed || (!parsed.definition && !parsed.whyNeeded)) {
+      throw new Error('AI 未能返回有效解析内容，请重试');
+    }
+
+    const stripPrefix = (str) => String(str || '').trim().replace(/^【[^】]{1,24}】[:：]?\s*/, '');
+    const prerequisites = normalizePrerequisitesList(parsed.prerequisites);
+    const derivationSteps = Array.isArray(parsed.derivationSteps)
+      ? parsed.derivationSteps
+          .filter((s) => s && (s.title || s.detail))
+          .map((s, i) => ({
+            title: stripPrefix(s.title || `第 ${i + 1} 步`),
+            detail: stripPrefix(s.detail || '')
+          }))
+      : [];
+
+    const workedExample = parsed.workedExample && (parsed.workedExample.problem || parsed.workedExample.analysis)
+      ? {
+          problem: stripPrefix(parsed.workedExample.problem || ''),
+          analysis: stripPrefix(parsed.workedExample.analysis || '')
+        }
+      : null;
+
+    const rawQc = parsed.quickCheck;
+    const quickCheck = rawQc && rawQc.question && Array.isArray(rawQc.options) && rawQc.options.length >= 2
+      ? {
+          question: stripPrefix(rawQc.question),
+          options: rawQc.options.map((o) => stripPrefix(o)),
+          answerIndex: Math.min(rawQc.options.length - 1, Math.max(0, Number(rawQc.answerIndex) || 0)),
+          explanation: stripPrefix(rawQc.explanation || '')
+        }
+      : null;
+
+    res.json({
+      success: true,
+      data: {
+        focusPoint: stripPrefix(parsed.focusPoint || ''),
+        commonPitfall: stripPrefix(parsed.commonPitfall || ''),
+        definition: stripPrefix(parsed.definition || ''),
+        plainIntuition: stripPrefix(parsed.plainIntuition || ''),
+        whyNeeded: stripPrefix(parsed.whyNeeded || ''),
+        prerequisites: prerequisites.length > 0 ? prerequisites : ['本学科前期核心基础概念'],
+        derivationSteps,
+        workedExample,
+        quickCheck
+      },
+      modelName: currentConfig.modelName,
+      provider: model.providerName
+    });
+  } catch (err) {
+    console.warn('[explain-course-topic error]:', err);
+    res.status(500).json({
+      success: false,
+      error: `AI 生成小节深度精讲失败: ${err.message}`
+    });
+  }
+});
+
+// POST /api/model/ask-course-tutor
+// 随书 AI 伴学助教：针对当前小节或前置知识随时追问互动，给出直觉化、分步式答疑
+apiRouter.post('/model/ask-course-tutor', async (req, res) => {
+  const {
+    subject = '',
+    bookTitle = '',
+    referenceTextbook = '',
+    chapterTitle = '',
+    topicTitle = '',
+    definition = '',
+    whyNeeded = '',
+    question = '',
+    history = []
+  } = req.body || {};
+
+  const cleanQuestion = String(question || '').trim();
+  if (!cleanQuestion) {
+    return res.status(400).json({
+      success: false,
+      error: '请输入你想追问的问题'
+    });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在「系统设置」中配置有效的 API Key 后再使用 AI 随书伴学'
+    });
+  }
+
+  try {
+    const model = createTrackedChatModel('course.topic-explain');
+    const historyMsgs = Array.isArray(history)
+      ? history.slice(-6).filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content)
+      : [];
+
+    const systemContext = `你正在陪同学生学习《${bookTitle || subject}》（参考标准教材：${referenceTextbook || '标准教材'}）中的「${chapterTitle} · ${topicTitle}」。
+本节参考定义：${definition || '暂无'}
+引入动机：${whyNeeded || '暂无'}
+
+答疑原则：
+1. 绝不说空洞官话，先用通俗直觉或具体数字/几何例子回应学生的卡点，再对应回严谨表达。
+2. 数学公式请使用 $...$ 或 $$...$$ 书写，重点结论用 **加粗** 突出，篇幅精炼清晰（120~280字为宜），适合直接嵌入教材页面阅读。`;
+
+    const response = await model.invoke([
+      { role: 'system', content: systemContext },
+      ...historyMsgs,
+      { role: 'user', content: cleanQuestion }
+    ]);
+
+    res.json({
+      success: true,
+      answer: String(response.content || '').trim(),
+      modelName: currentConfig.modelName,
+      provider: model.providerName
+    });
+  } catch (err) {
+    console.warn('[ask-course-tutor error]:', err);
+    res.status(500).json({
+      success: false,
+      error: `AI 伴学答疑失败: ${err.message}`
+    });
+  }
+});
 

@@ -1,16 +1,18 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { MotionConfig, motion } from 'motion/react';
 import Header from './components/Header';
-import DashboardView from './views/DashboardView';
-import ExamGeneratorView from './views/ExamGeneratorView';
-import PaperLibraryView from './views/PaperLibraryView';
-import ExamRoomView from './views/ExamRoomView';
-import ExamResultReportView from './views/ExamResultReportView';
-import MistakeNotebookView from './views/MistakeNotebookView';
-import VocabularyFlashcardsView from './views/VocabularyFlashcardsView';
-import SettingsView from './views/SettingsView';
-import AdminConsoleView from './views/AdminConsoleView';
-import AuthView from './views/AuthView';
+import { getActiveRoomByPath } from './config/navigation';
+const DashboardView = lazy(() => import('./views/DashboardView'));
+const CoursesView = lazy(() => import('./views/CoursesView'));
+const ExamGeneratorView = lazy(() => import('./views/ExamGeneratorView'));
+const PaperLibraryView = lazy(() => import('./views/PaperLibraryView'));
+const ExamRoomView = lazy(() => import('./views/ExamRoomView'));
+const ExamResultReportView = lazy(() => import('./views/ExamResultReportView'));
+const MistakeNotebookView = lazy(() => import('./views/MistakeNotebookView'));
+const VocabularyFlashcardsView = lazy(() => import('./views/VocabularyFlashcardsView'));
+const SettingsView = lazy(() => import('./views/SettingsView'));
+const AdminConsoleView = lazy(() => import('./views/AdminConsoleView'));
+const AuthView = lazy(() => import('./views/AuthView'));
 import UserProfileModal from './components/UserProfileModal';
 import GlobalToastHost from './components/GlobalToastHost';
 import ErrorBoundary from './components/ErrorBoundary';
@@ -34,7 +36,7 @@ import { inferPaperSubject } from './utils/paperSubject';
 import { mergeAnswersSmartly } from './stores/useExamSessionStore';
 import { DEFAULT_TEST_MATH_PAPER, DEFAULT_MOCK_PAPERS } from './data/mockPapers';
 
-const APP_PATHS = new Set(['dashboard', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'admin', 'exam-room', 'exam-result', 'login']);
+const APP_PATHS = new Set(['dashboard', 'courses', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'admin', 'exam-room', 'exam-result', 'login']);
 
 function getPathFromLocation() {
   const hashPath = window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
@@ -445,7 +447,31 @@ export default function App() {
     clearToken();
     setCurrentUser(null);
     setIsGuestMode(false);
-    localStorage.removeItem('examcraft_guest_mode');
+    try {
+      const staticKeys = [
+        'examcraft_guest_mode',
+        'examcraft_papers',
+        'examcraft_submissions',
+        'examcraft_notebook_data',
+        'examcraft_custom_subjects',
+        'examcraft_active_paper',
+        'examcraft_vocab_data',
+        'examcraft_vocab_folders',
+        'examcraft_study_stats',
+        'examcraft_vocab_plan'
+      ];
+      staticKeys.forEach((k) => localStorage.removeItem(k));
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith('examcraft_answers_') || key.startsWith('examcraft_session_'))) {
+          localStorage.removeItem(key);
+        }
+      }
+    } catch {}
+    setPapers([]);
+    setSubmissions([]);
+    setActivePaper(null);
+    setActiveSubmission(null);
     setCurrentPath('login');
   };
 
@@ -721,8 +747,61 @@ export default function App() {
       )}
 
       {/* Main Container */}
-      <main id="main-content" tabIndex={-1} className={`flex-1 flex flex-col focus:outline-none ${!isFullScreenMode ? (migrationNotice ? 'pb-16 md:pb-0' : 'pt-14 pb-16 md:pb-0') : ''}`}>
+      <main id="main-content" tabIndex={-1} className={`flex-1 flex flex-col focus:outline-none ${!isFullScreenMode ? (migrationNotice ? 'pb-16 lg:pb-0' : 'pt-14 pb-16 lg:pb-0') : ''}`}>
+        {/* Secondary Room Capsule Sub-Navigation Bar (自习室 / 档案室) */}
+        {!isFullScreenMode && (() => {
+          const activeRoom = getActiveRoomByPath(currentPath);
+          if (!activeRoom || activeRoom.subItems.length === 0) return null;
+          return (
+            <div className="w-full border-b border-outline-variant/25 bg-surface-container-lowest/75 backdrop-blur-xs">
+              <div className="max-w-[1440px] mx-auto px-3 sm:px-margin-desktop py-2 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+                  <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">{activeRoom.icon}</span>
+                  <span className="font-semibold text-on-surface">{activeRoom.label}</span>
+                  <span className="text-outline-variant">/</span>
+                  <span className="hidden sm:inline font-mono text-[11px]">{activeRoom.subtitle}</span>
+                </div>
+                <div className="flex items-center gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant/25">
+                  {activeRoom.subItems.map((sub) => {
+                    const isSubActive = currentPath === sub.path;
+                    return (
+                      <button
+                        key={sub.path}
+                        type="button"
+                        onClick={() => setCurrentPath(sub.path)}
+                        className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          isSubActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'
+                        }`}
+                        title={sub.desc}
+                      >
+                        {isSubActive && (
+                          <motion.div
+                            layoutId={`activeSubRoomTab-${activeRoom.key}`}
+                            className="absolute inset-0 bg-surface-container-lowest rounded-lg shadow-xs border border-primary/20"
+                            transition={{ type: 'spring', bounce: 0.16, duration: 0.32 }}
+                          />
+                        )}
+                        <span className="relative z-10 material-symbols-outlined text-[15px]" aria-hidden="true">{sub.icon}</span>
+                        <span className="relative z-10">{sub.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
         <ErrorBoundary key={currentPath} onResetHome={() => setCurrentPath('dashboard')}>
+        <Suspense
+          fallback={
+            <div className="flex min-h-[50vh] items-center justify-center">
+              <div className="flex items-center gap-2.5 rounded-2xl border border-outline-variant/40 bg-surface-container-lowest px-5 py-3 text-sm font-medium text-on-surface-variant shadow-xs">
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+                <span>页面加载中...</span>
+              </div>
+            </div>
+          }
+        >
         {currentPath === 'login' && (
           <AuthView
             onSuccess={handleAuthSuccess}
@@ -739,6 +818,10 @@ export default function App() {
             onNavigate={setCurrentPath}
             onStartExam={handleStartExam}
           />
+        )}
+
+        {currentPath === 'courses' && (
+          <CoursesView />
         )}
 
         {currentPath === 'exam-generator' && (
@@ -813,21 +896,28 @@ export default function App() {
             onOpenVocabulary={() => setCurrentPath('vocabulary')}
           />
         )}
+        </Suspense>
         </ErrorBoundary>
       </main>
 
       {!isFullScreenMode && (
-        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-outline-variant/30 bg-surface-container-lowest/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(25,25,45,0.06)] backdrop-blur-md md:hidden" aria-label="手机端主导航">
+        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-outline-variant/30 bg-surface-container-lowest/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(25,25,45,0.06)] backdrop-blur-md lg:hidden" aria-label="移动端主导航">
           {[
-            { path: 'dashboard', label: '首页', icon: 'dashboard' },
-            { path: 'exam-generator', label: '组卷', icon: 'auto_fix_high' },
-            { path: 'paper-library', label: '试卷', icon: 'library_books' },
-            { path: 'question-bank', label: '题集', icon: 'collections_bookmark' },
-            { path: 'vocabulary', label: '词汇', icon: 'menu_book' }
+            { path: 'dashboard', activePaths: ['dashboard'], label: '书桌', icon: 'desk' },
+            { path: 'courses', activePaths: ['courses', 'vocabulary', 'question-bank'], label: '自习室', icon: 'menu_book' },
+            { path: 'paper-library', activePaths: ['paper-library', 'exam-generator'], label: '档案室', icon: 'shelves' },
+            { path: 'exam-room', activePaths: ['exam-room', 'exam-result'], label: '考场', icon: 'terminal', isExam: true },
+            { path: 'settings', activePaths: ['settings', 'admin'], label: '设置', icon: 'tune' }
           ].map((item) => {
-            const active = currentPath === item.path;
+            const active = item.activePaths.includes(currentPath);
             return (
-              <button key={item.path} type="button" onClick={() => setCurrentPath(item.path)} aria-current={active ? 'page' : undefined} className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition-colors ${active ? 'text-primary' : 'text-on-surface-variant hover:bg-surface-container-low'}`}>
+              <button
+                key={item.path}
+                type="button"
+                onClick={() => (item.isExam ? handleStartExam(activePaper) : setCurrentPath(item.path))}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition-colors ${active ? 'text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
+              >
                 <span className={`material-symbols-outlined text-[20px] ${active ? 'material-symbols-fill' : ''}`} aria-hidden="true">{item.icon}</span>
                 <span>{item.label}</span>
               </button>

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import MathMarkdown from '../components/MathMarkdown';
 import SelectMenu from '../components/SelectMenu';
+import { showAppToast } from '../utils/toast';
 import { extractExamMeta, sliceMarkdownIntoChunks } from '../utils/examChunker';
 import { calculatePaperMetrics } from '../utils/paperMetrics';
 import { getQuestionTypeClass, healQuestionOptions, deduplicateQuestions } from '../utils/questionTypes';
@@ -45,7 +46,6 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
   const [restoredSession] = useState(loadGeneratorSession);
   const [saveToast, setSaveToast] = useState(null);
   const [confirmModal, setConfirmModal] = useState(null);
-  const [appToast, setAppToast] = useState(null);
   const [modelConfig, setModelConfig] = useState(null);
   const [parseEngineMode, setParseEngineMode] = useState('ai'); // 'ai' | 'local'
 
@@ -61,11 +61,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
   }, []);
 
   const showToast = useCallback((type, message, title = '提示') => {
-    const id = Date.now();
-    setAppToast({ id, type, title, message });
-    setTimeout(() => {
-      setAppToast((prev) => (prev?.id === id ? null : prev));
-    }, 4500);
+    showAppToast({ type, title, message, duration: 4500 });
   }, []);
 
   // File Upload & Source Text State
@@ -999,7 +995,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
               导入文件或题稿 · 生成交互试卷
             </h1>
             <p className="font-body-md sm:font-body-lg text-on-surface-variant">
-              直接拖入 PDF、Markdown（如真题 `.md`）、TeX 或 TXT 文件，支持零消耗纯本地秒速提取与 AI 深度校对规整。
+              直接拖入 PDF、Markdown（如真题 .md）、TeX 或 TXT 文件，支持零消耗纯本地秒速提取与 AI 深度校对规整。
             </p>
           </div>
 
@@ -1176,7 +1172,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
                       {isParsingAI && parseEngineMode === 'ai'
                         ? 'AI 正在解析…'
                         : modelConfig?.hasApiKey
-                        ? `${hasCurrentParse ? 'AI 重新解析' : 'AI 智能解析'} (${markdownBatchCount}批)`
+                        ? `${hasCurrentParse ? 'AI 重新解析' : 'AI 智能解析'}${markdownBatchCount > 0 ? ` (${markdownBatchCount}批)` : ''}`
                         : `开始解析 (${markdownBatchCount}批)`}
                     </span>
                   </button>
@@ -1907,7 +1903,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
                 ) : (
                   <div className="py-24 text-center text-on-surface-variant space-y-2.5 px-4">
                     <span className="material-symbols-outlined text-[40px] opacity-35">upload_file</span>
-                    <p className="font-label-md text-on-surface">在左侧拖入试卷文件（如 `.md` / `.pdf`），或粘贴文本后点击解析</p>
+                    <p className="font-label-md text-on-surface">在左侧拖入试卷文件（如 .md / .pdf），或粘贴文本后点击解析</p>
                     <p className="text-xs text-on-surface-variant max-w-md mx-auto">
                       解析后的每道题都会在此生成高保真 KaTeX 交互预览卡片，支持单题修改、AI 质检与一键进入考场。
                     </p>
@@ -2045,37 +2041,6 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
           >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
           </button>
-        </div>
-      )}
-
-      {/* App Toast Notification */}
-      {appToast && (
-        <div className="fixed top-16 right-4 z-[120] max-w-sm w-[calc(100%-2rem)] animate-in fade-in slide-in-from-top-4 duration-200">
-          <div className={`p-3.5 rounded-xl shadow-2xl border flex items-start gap-3 backdrop-blur-md ${
-            appToast.type === 'error'
-              ? 'bg-error-container text-on-error-container border-error/30'
-              : appToast.type === 'warning'
-              ? 'bg-amber-500/15 text-amber-900 dark:text-amber-200 border-amber-500/30'
-              : appToast.type === 'success'
-              ? 'bg-emerald-500/15 text-emerald-900 dark:text-emerald-200 border-emerald-500/30'
-              : 'bg-surface-container-highest text-on-surface border-outline-variant/40'
-          }`}>
-            <span className="material-symbols-outlined text-[20px] shrink-0 mt-0.5">
-              {appToast.type === 'error' ? 'error' : appToast.type === 'warning' ? 'warning' : appToast.type === 'success' ? 'check_circle' : 'info'}
-            </span>
-            <div className="min-w-0 flex-1 text-xs">
-              <div className="font-semibold text-sm leading-tight">{appToast.title}</div>
-              {appToast.message && <div className="mt-1 leading-relaxed opacity-90">{appToast.message}</div>}
-            </div>
-            <button
-              type="button"
-              aria-label="关闭通知"
-              onClick={() => setAppToast(null)}
-              className="shrink-0 text-current opacity-60 hover:opacity-100 p-1 cursor-pointer rounded"
-            >
-              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
-            </button>
-          </div>
         </div>
       )}
 

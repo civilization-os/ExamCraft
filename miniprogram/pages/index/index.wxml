@@ -1,0 +1,21 @@
+<view class="container" wx:if="{{!webViewUrl}}">
+  <view class="card">
+    <view class="badge">ExamCraft AI · 微信小程序</view>
+    <view class="title">请配置云托管访问域名</view>
+    <view class="desc">
+      当前尚未配置 webViewUrl。请先完成微信云托管服务部署并绑定已备案 HTTPS 域名，随后在 miniprogram/config.js 中填入该地址即可开启全功能工作台。
+    </view>
+    <view class="steps">
+      <view class="step">1. 在微信云托管控制台通过仓库 Dockerfile 部署（端口 3000）</view>
+      <view class="step">2. 在云托管开启 MySQL 数据库以自动持久化用户与试卷数据</view>
+      <view class="step">3. 在小程序后台配置业务域名，并填入 miniprogram/config.js</view>
+    </view>
+  </view>
+</view>
+
+<web-view
+  wx:else
+  src="{{webViewUrl}}"
+  bindmessage="onWebViewMessage"
+  binderror="onWebViewError"
+/>

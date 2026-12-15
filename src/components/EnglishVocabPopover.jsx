@@ -446,7 +446,7 @@ export default function EnglishVocabPopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 30, scale: 0.98 }}
           transition={{ type: 'spring', stiffness: 420, damping: 30 }}
-          className="fixed bottom-3 inset-x-3 z-[9999] max-w-md mx-auto bg-surface-container-lowest/98 dark:bg-slate-900/98 backdrop-blur-2xl border border-outline-variant/40 rounded-2xl shadow-[0_20px_48px_-8px_rgba(0,0,0,0.32)] p-3 text-on-surface flex flex-col gap-2.5 select-none"
+          className="fixed bottom-3 inset-x-3 z-[9999] max-w-md mx-auto bg-surface-container-lowest/98 backdrop-blur-2xl border border-outline-variant/40 rounded-2xl shadow-[0_20px_48px_-8px_rgba(0,0,0,0.32)] p-3 text-on-surface flex flex-col gap-2.5 select-none"
           role="dialog"
           aria-label="移动端生词工具栏"
         >
@@ -536,7 +536,7 @@ export default function EnglishVocabPopover({
               </div>
 
               {/* 多词性释义列表：词性 - 意思; 换行 */}
-              <div className="space-y-1 bg-surface-container-low/70 dark:bg-slate-800/60 p-2 rounded-xl border border-outline-variant/30">
+              <div className="space-y-1 bg-surface-container-low/80 p-2 rounded-xl border border-outline-variant/30">
                 {vocabEntries.map((item, idx) => (
                   <div key={idx} className="flex items-start gap-1.5 text-[12px] leading-relaxed select-text">
                     <span className="font-serif italic font-black text-primary shrink-0 min-w-[20px]">
@@ -608,7 +608,7 @@ export default function EnglishVocabPopover({
           zIndex: 9999,
           maxWidth: isWordExpanded ? '350px' : 'auto'
         }}
-        className="bg-surface-container-lowest/98 dark:bg-slate-900/98 backdrop-blur-2xl border border-outline-variant/40 rounded-2xl shadow-[0_16px_40px_-8px_rgba(0,0,0,0.26)] select-none"
+        className="bg-surface-container-lowest/98 backdrop-blur-2xl border border-outline-variant/40 rounded-2xl shadow-[0_16px_40px_-8px_rgba(0,0,0,0.26)] select-none"
         role="dialog"
         aria-label={isWordExpanded ? '生词解析卡片' : '考场生词标记工具栏'}
       >
@@ -620,7 +620,7 @@ export default function EnglishVocabPopover({
             [coords.placement === 'top' ? 'bottom' : 'top']: '-6px',
             transform: 'translateX(-50%)'
           }}
-          className={`w-3 h-3 bg-surface-container-lowest dark:bg-slate-900 border-outline-variant/40 rotate-45 ${
+          className={`w-3 h-3 bg-surface-container-lowest border-outline-variant/40 rotate-45 ${
             coords.placement === 'top' ? 'border-b border-r' : 'border-t border-l'
           }`}
         />
@@ -745,7 +745,7 @@ export default function EnglishVocabPopover({
             {/* 核心释义区：词性-意思; 换行排版，绝不截断 */}
             <div className="text-xs leading-relaxed space-y-2">
               {/* 多词性释义列表 */}
-              <div className="space-y-1.5 bg-surface-container-low/70 dark:bg-slate-800/60 p-2.5 rounded-xl border border-outline-variant/30">
+              <div className="space-y-1.5 bg-surface-container-low/80 p-2.5 rounded-xl border border-outline-variant/30">
                 {vocabEntries.map((item, idx) => (
                   <div key={idx} className="flex items-start gap-1.5 text-[12.5px] leading-relaxed select-text">
                     <span className="font-serif italic font-black text-primary shrink-0 min-w-[22px]">

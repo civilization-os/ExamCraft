@@ -1,9 +1,21 @@
 import { create } from 'zustand';
-import kaoyanCoreWords from '../data/kaoyanCoreWords.json';
 
 const STORAGE_KEY_VOCAB = 'examcraft_vocab_data';
 const STORAGE_KEY_FOLDERS = 'examcraft_vocab_folders';
 const STORAGE_KEY_STUDY_STATS = 'examcraft_study_stats';
+const STORAGE_KEY_STUDY_PLAN = 'examcraft_vocab_plan';
+
+function readStoredStudyPlan() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_STUDY_PLAN);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const dailyTarget = Math.min(200, Math.max(5, Number(parsed.dailyTarget) || 30));
+      return { dailyTarget };
+    }
+  } catch {}
+  return { dailyTarget: 30 };
+}
 
 function getTodayStr() {
   return new Date().toISOString().split('T')[0];
@@ -708,10 +720,7 @@ export const INITIAL_WORDS = [
 ];
 
 const existingWordSet = new Set(INITIAL_WORDS.map((w) => w.word.toLowerCase()));
-const EXTRA_KAOYAN_WORDS = (Array.isArray(kaoyanCoreWords) ? kaoyanCoreWords : []).filter(
-  (w) => w.word && !existingWordSet.has(w.word.toLowerCase())
-);
-export const ALL_INITIAL_WORDS = [...INITIAL_WORDS, ...EXTRA_KAOYAN_WORDS];
+export const ALL_INITIAL_WORDS = [...INITIAL_WORDS];
 
 function readStoredVocab() {
   try {
@@ -735,6 +744,8 @@ function readStoredVocab() {
   return ALL_INITIAL_WORDS;
 }
 
+let coreWordsLoadPromise = null;
+
 function readStoredFolders() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_FOLDERS);
@@ -753,7 +764,51 @@ export const useVocabularyStore = create((set, get) => ({
   activeCategory: 'all', // 'all', 'ebbinghaus_due', 'kaoyan_core', 'ai_extracted', 'mastered'
   currentIndex: 0,
   isReviewMode: false,
+  coreWordsLoaded: false,
+  isLoadingCoreWords: false,
   studyStats: readStoredStudyStats(),
+  studyPlan: readStoredStudyPlan(),
+
+  loadCoreWords: async () => {
+    const state = get();
+    if (state.coreWordsLoaded) return;
+    if (coreWordsLoadPromise) return coreWordsLoadPromise;
+
+    set({ isLoadingCoreWords: true });
+    coreWordsLoadPromise = (async () => {
+      try {
+        const mod = await import('../data/kaoyanCoreWords.json');
+        const list = Array.isArray(mod.default) ? mod.default : [];
+        const extra = list.filter((w) => w.word && !existingWordSet.has(w.word.toLowerCase()));
+        const currentWords = get().words;
+        const existingIds = new Set(currentWords.map((w) => w.id));
+        const missing = extra.filter((w) => !existingIds.has(w.id));
+        if (missing.length > 0) {
+          const merged = [...currentWords, ...missing];
+          set({ words: merged, coreWordsLoaded: true, isLoadingCoreWords: false });
+          try {
+            localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(merged));
+          } catch {}
+        } else {
+          set({ coreWordsLoaded: true, isLoadingCoreWords: false });
+        }
+      } catch {
+        set({ isLoadingCoreWords: false });
+      } finally {
+        coreWordsLoadPromise = null;
+      }
+    })();
+    return coreWordsLoadPromise;
+  },
+
+  setDailyTarget: (target) => {
+    const dailyTarget = Math.min(200, Math.max(5, Number(target) || 30));
+    const nextPlan = { ...get().studyPlan, dailyTarget };
+    set({ studyPlan: nextPlan });
+    try {
+      localStorage.setItem(STORAGE_KEY_STUDY_PLAN, JSON.stringify(nextPlan));
+    } catch {}
+  },
 
   setActiveFolder: (folderId) => {
     set({ activeFolderId: folderId, currentIndex: 0 });
@@ -989,5 +1044,63 @@ export const useVocabularyStore = create((set, get) => ({
     if (words.length === 0) return 0;
     const mastered = words.filter((w) => w.mastered || w.tags?.includes('mastered')).length;
     return Math.round((mastered / words.length) * 1000) / 10;
+  },
+
+  // 基于每日学习计划生成今日智能背诵队列（优先复习到期词，剩余名额补今日新词）
+  getTodayPlanQueue: (sourceWords) => {
+    const { studyPlan, studyStats, activeCategory, getFilteredWords } = get();
+    const dailyTarget = studyPlan?.dailyTarget || 30;
+    const todayReviewed = studyStats?.todayReviewed || 0;
+    const reviewedSet = new Set(studyStats?.reviewedIds || []);
+    const baseList = Array.isArray(sourceWords) ? sourceWords : getFilteredWords();
+
+    // 过滤出待学池（非已掌握，除非当前正在查看“已掌握”分类）
+    const unmasteredPool = activeCategory === 'mastered'
+      ? baseList
+      : baseList.filter((w) => !w.mastered);
+
+    const remainingTotal = unmasteredPool.length;
+    const remainingToday = Math.max(0, dailyTarget - todayReviewed);
+    const isGoalMet = todayReviewed >= dailyTarget;
+    const batchSize = isGoalMet ? Math.min(20, dailyTarget) : remainingToday;
+
+    // 排除今日已经背过的词，避免同日重复出现
+    const candidates = unmasteredPool.filter((w) => !reviewedSet.has(w.id));
+    const pool = candidates.length > 0 ? candidates : unmasteredPool;
+
+    // 区分“需复习词（有复习记录或艾宾浩斯到期）”与“新词”
+    const dueReviewWords = pool
+      .filter((w) => (w.reviewCount || 0) > 0 || w.tags?.includes('ebbinghaus_due'))
+      .sort((a, b) => (b.examFrequency || 0) - (a.examFrequency || 0));
+    const newWords = pool
+      .filter((w) => !((w.reviewCount || 0) > 0 || w.tags?.includes('ebbinghaus_due')))
+      .sort((a, b) => (b.examFrequency || 0) - (a.examFrequency || 0));
+
+    // 当两类词都有时，优先安排最多 50% 复习词 + 其余新词；若某类不足则由另一类补齐
+    const maxReviewQuota = newWords.length > 0 ? Math.ceil(batchSize * 0.5) : batchSize;
+    const pickedReviews = dueReviewWords.slice(0, maxReviewQuota);
+    const remainingSlots = Math.max(0, batchSize - pickedReviews.length);
+    const pickedNews = newWords.slice(0, remainingSlots);
+    const stillLeft = Math.max(0, batchSize - pickedReviews.length - pickedNews.length);
+    const extraReviews = stillLeft > 0 ? dueReviewWords.slice(pickedReviews.length, pickedReviews.length + stillLeft) : [];
+
+    const queue = [...pickedReviews, ...extraReviews, ...pickedNews];
+    const estimatedDays = remainingTotal > 0 ? Math.ceil(remainingTotal / dailyTarget) : 0;
+    const finishDate = new Date();
+    finishDate.setDate(finishDate.getDate() + estimatedDays);
+    const estimatedFinishDate = estimatedDays > 0 ? finishDate.toISOString().split('T')[0] : '已完成';
+
+    return {
+      queue,
+      reviewCount: pickedReviews.length + extraReviews.length,
+      newCount: pickedNews.length,
+      dailyTarget,
+      todayReviewed,
+      remainingToday,
+      remainingTotal,
+      estimatedDays,
+      estimatedFinishDate,
+      isGoalMet
+    };
   }
 }));

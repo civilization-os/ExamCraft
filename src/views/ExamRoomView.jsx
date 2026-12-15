@@ -1,9 +1,20 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { motion } from 'motion/react';
 import MathMarkdown from '../components/MathMarkdown';
 import ScratchpadCanvas from '../components/ScratchpadCanvas';
 import MathDerivationDock from '../components/MathDerivationDock';
 import ExamTimerReminderModal from '../components/ExamTimerReminderModal';
 import EnglishVocabPopover from '../components/EnglishVocabPopover';
+import PrintPaperModal from '../components/tactile/PrintPaperModal';
+const ExamClock3D = lazy(() => import('../components/three/ExamClock3D'));
+import {
+  AMBIENT_MODES,
+  getSavedAmbientPrefs,
+  setAmbientVolume as applyAmbientVolume,
+  startAmbientSound,
+  stopAmbientSound
+} from '../utils/ambientSound';
+import { playCardFlipSound } from '../utils/tactileSound';
 import { cleanSelectedWord, lookupWordInLexicon, extractContextSentenceFromSelection } from '../utils/englishLexicon';
 import { getQuestionDifficulty } from '../utils/paperMetrics';
 import { getQuestionTypeClass, normalizeQuestionType, stripAnswerMaterial, healQuestionOptions, deduplicateQuestions } from '../utils/questionTypes';
@@ -17,6 +28,7 @@ import {
 } from '../utils/examTimer';
 import { useExamSessionStore, hydrateQuestionsWithAnswers } from '../stores/useExamSessionStore';
 import { getToken } from '../utils/auth';
+import { showAppToast } from '../utils/toast';
 
 const prefersSplitExamLayout = () => {
   try { return window.matchMedia('(min-width: 1024px)').matches && localStorage.getItem('examcraft_exam_default_layout') !== 'stacked'; }
@@ -342,6 +354,36 @@ export default function ExamRoomView({
   const [reminderSettings, setReminderSettings] = useState(getExamTimerSettings);
   const [showTimerMenu, setShowTimerMenu] = useState(false);
   const timerMenuRef = useRef(null);
+  const [showDeskToolsMenu, setShowDeskToolsMenu] = useState(false);
+  const deskToolsMenuRef = useRef(null);
+  const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
+  const [isPaperTextureMode, setIsPaperTextureMode] = useState(() => {
+    try { return localStorage.getItem('examcraft_exam_paper_texture') !== 'false'; }
+    catch { return true; }
+  });
+  const [ambientMode, setAmbientMode] = useState('off');
+  const [ambientVol, setAmbientVol] = useState(() => getSavedAmbientPrefs().volume);
+
+  useEffect(() => () => {
+    stopAmbientSound();
+  }, []);
+
+  const handleTogglePaperTexture = () => {
+    setIsPaperTextureMode((prev) => {
+      const next = !prev;
+      try { localStorage.setItem('examcraft_exam_paper_texture', String(next)); } catch {}
+      return next;
+    });
+  };
+
+  const handleSelectAmbientMode = (modeId) => {
+    setAmbientMode(modeId);
+    if (modeId === 'off') {
+      stopAmbientSound();
+    } else {
+      startAmbientSound(modeId, ambientVol);
+    }
+  };
   const [disableReminderForThisExam, setDisableReminderForThisExam] = useState(false);
   const [snoozeSecondsRemaining, setSnoozeSecondsRemaining] = useState(null);
   const [reminderModalState, setReminderModalState] = useState({
@@ -354,14 +396,20 @@ export default function ExamRoomView({
   const prevSecondsLeftRef = useRef(initialDurationSeconds);
 
   useEffect(() => {
-    if (!showTimerMenu) return undefined;
+    if (!showTimerMenu && !showDeskToolsMenu) return undefined;
     const handlePointerDown = (event) => {
-      if (!timerMenuRef.current?.contains(event.target)) {
+      if (showTimerMenu && !timerMenuRef.current?.contains(event.target)) {
         setShowTimerMenu(false);
+      }
+      if (showDeskToolsMenu && !deskToolsMenuRef.current?.contains(event.target)) {
+        setShowDeskToolsMenu(false);
       }
     };
     const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setShowTimerMenu(false);
+      if (event.key === 'Escape') {
+        setShowTimerMenu(false);
+        setShowDeskToolsMenu(false);
+      }
     };
     document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
@@ -369,7 +417,7 @@ export default function ExamRoomView({
       document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [showTimerMenu]);
+  }, [showTimerMenu, showDeskToolsMenu]);
 
   useEffect(() => {
     const handleSettingsUpdated = () => {
@@ -539,7 +587,6 @@ export default function ExamRoomView({
 
   const [vocabSelectionPopover, setVocabSelectionPopover] = useState(null); // { word, sentence, rect, qNum }
   const [vocabDrawerOpen, setVocabDrawerOpen] = useState(false);
-  const [vocabToast, setVocabToast] = useState('');
   const [manualWordInput, setManualWordInput] = useState('');
 
   // 英语选词查词模式：false = 考场防剧透模式 (只标不查，纤薄胶囊，默认推荐)；true = 精读查词模式 (显示音标与释义)
@@ -654,8 +701,7 @@ export default function ExamRoomView({
     if (existingIndex >= 0) {
       // 已在生词本，执行移除
       setMarkedVocabList((prev) => prev.filter((_, idx) => idx !== existingIndex));
-      setVocabToast(`已从生词清单移除【${word}】`);
-      setTimeout(() => setVocabToast(''), 2200);
+      showAppToast({ type: 'info', title: `已从生词清单移除【${word}】`, duration: 2200 });
       return;
     }
 
@@ -674,8 +720,7 @@ export default function ExamRoomView({
       markedAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
     };
     setMarkedVocabList((prev) => [newEntry, ...prev]);
-    setVocabToast(`✨ 已成功收录生词【${word}】至真题词本`);
-    setTimeout(() => setVocabToast(''), 2400);
+    showAppToast({ type: 'success', title: `已成功收录生词【${word}】至真题词本`, duration: 2400 });
   };
 
   const handleMarkVocabWord = (word, sentence) => {
@@ -1146,6 +1191,7 @@ export default function ExamRoomView({
     } else {
       nextAnswer = currentAnswer === cleanKey ? '' : cleanKey;
     }
+    playCardFlipSound();
     handleUpdateAnswer(nextAnswer, targetIndex);
   };
 
@@ -2001,7 +2047,7 @@ export default function ExamRoomView({
         </div>
 
         {/* Center: Global Progress Bar & Current Type */}
-        <div className="hidden 2xl:flex flex-col items-center justify-center min-w-[260px]">
+        <div className="hidden xl:flex flex-col items-center justify-center min-w-[200px] 2xl:min-w-[260px]">
           <div className="flex items-center justify-between w-full mb-1">
             <span className="text-on-surface-variant font-sans text-[12px] font-medium flex items-center gap-1">
               <span>答题进度:</span>
@@ -2190,6 +2236,102 @@ export default function ExamRoomView({
             )}
           </div>
 
+          {/* 3D Mechanical Stopwatch & Study Desk Ambient Sound */}
+          <div ref={deskToolsMenuRef} className="relative">
+            <button
+              type="button"
+              aria-expanded={showDeskToolsMenu}
+              onClick={() => setShowDeskToolsMenu((prev) => !prev)}
+              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] sm:text-[12px] font-medium transition cursor-pointer ${
+                ambientMode !== 'off' || showDeskToolsMenu
+                  ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-700/30 shadow-2xs'
+                  : 'bg-surface text-on-surface-variant border-outline-variant/40 hover:bg-surface-container'
+              }`}
+              title="打开 3D 机械计时器与自习室环境白噪音"
+            >
+              <span className={`material-symbols-outlined text-[16px] ${ambientMode !== 'off' ? 'animate-pulse text-amber-700 dark:text-amber-300' : ''}`}>
+                {ambientMode !== 'off' ? 'graphic_eq' : 'watch'}
+              </span>
+              <span className="hidden md:inline">
+                {ambientMode !== 'off'
+                  ? (AMBIENT_MODES.find((m) => m.id === ambientMode)?.label || '白噪音')
+                  : '3D 钟表/白噪音'}
+              </span>
+            </button>
+
+            {showDeskToolsMenu && (
+              <div className="absolute right-0 top-full mt-2 w-72 p-3.5 rounded-2xl bg-surface-container-lowest border border-amber-900/20 dark:border-slate-700 shadow-2xl z-60 space-y-3 animate-in fade-in zoom-in-95 duration-150">
+                <div className="flex items-center justify-between border-b border-outline-variant/20 pb-2">
+                  <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-amber-700 dark:text-amber-300">watch</span>
+                    考场 3D 机械秒表与自习氛围
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowDeskToolsMenu(false)}
+                    className="p-1 rounded hover:bg-surface-container text-outline cursor-pointer"
+                    aria-label="关闭桌面工具"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">close</span>
+                  </button>
+                </div>
+
+                <Suspense fallback={<div className="h-[145px] rounded-xl bg-surface-container-low flex items-center justify-center text-xs text-outline">加载 3D 计时器...</div>}>
+                  <ExamClock3D
+                    secondsLeft={secondsLeft}
+                    totalSeconds={totalExamDurationSeconds}
+                    isSealed={isSealed}
+                    stageColorName={timerStage.colorName}
+                  />
+                </Suspense>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] text-on-surface-variant font-medium">
+                    <span>自习室环境白噪音</span>
+                    <span className="font-mono">{Math.round((ambientVol / 0.65) * 100)}%</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {AMBIENT_MODES.map((m) => {
+                      const active = ambientMode === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => handleSelectAmbientMode(m.id)}
+                          className={`px-2 py-1.5 rounded-lg border text-left text-[11px] transition cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-amber-700 text-white border-amber-700 font-semibold shadow-2xs'
+                              : 'bg-surface-container-low hover:bg-surface-container text-on-surface border-outline-variant/30'
+                          }`}
+                          title={m.desc}
+                        >
+                          <span className="material-symbols-outlined text-[14px] shrink-0">{m.icon}</span>
+                          <span className="truncate">{m.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {ambientMode !== 'off' && (
+                    <input
+                      type="range"
+                      aria-label="白噪音音量"
+                      min={0.05}
+                      max={0.65}
+                      step={0.05}
+                      value={ambientVol}
+                      onChange={(e) => {
+                        const v = Number(e.target.value);
+                        setAmbientVol(v);
+                        applyAmbientVolume(v);
+                      }}
+                      className="w-full accent-amber-700 cursor-pointer mt-1"
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Quick Scratchpad Toggle with Active Indicator */}
           <button
             type="button"
@@ -2317,7 +2459,9 @@ export default function ExamRoomView({
             <div className="flex flex-wrap items-center gap-3">
               <div className="flex items-center gap-1.5">
                 <span className="material-symbols-outlined text-[20px] text-primary">grid_view</span>
-                <span className="font-sans text-[14px] font-bold text-on-surface tracking-tight">答题卡矩阵</span>
+                <span className="font-sans text-[14px] font-bold text-on-surface tracking-tight">
+                  {isPaperTextureMode ? '机读答题卡 · 2B 填涂' : '答题卡矩阵'}
+                </span>
               </div>
               <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-sans font-medium bg-surface-container-low text-on-surface-variant border border-outline-variant/25">
                 <span className={`w-1.5 h-1.5 rounded-full ${answeredCount === questionList.length ? 'bg-emerald-500' : 'bg-primary'}`}></span>
@@ -2368,6 +2512,28 @@ export default function ExamRoomView({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleTogglePaperTexture}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[12px] font-sans font-medium border transition-colors cursor-pointer ${
+                  isPaperTextureMode
+                    ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200 border-amber-700/25'
+                    : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30'
+                }`}
+                title="切换真实印刷考卷纸面与标准工作台界面"
+              >
+                <span className="material-symbols-outlined text-[15px]">description</span>
+                <span className="hidden sm:inline">{isPaperTextureMode ? '考卷纸面' : '标准界面'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsPrintModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-primary/10 text-on-surface-variant hover:text-primary text-[12px] font-sans font-medium border border-outline-variant/30 transition-colors cursor-pointer"
+                title="生成标准 A4 排版试卷并导出 PDF（支持答案分离至末页）"
+              >
+                <span className="material-symbols-outlined text-[15px]">print</span>
+                <span className="hidden sm:inline">A4 打印/PDF</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsResetExamModalOpen(true)}
@@ -2431,7 +2597,7 @@ export default function ExamRoomView({
                       return (
                         <button key={`q_pill_${q.id ?? 'item'}_${idx}`} type="button" onClick={() => setCurrentQIndex(idx)} aria-current={isCurrent ? 'step' : undefined} aria-label={`第 ${q.num} 题，${q.type}${isCurrent ? '，当前题目' : isAnswered ? '，已作答' : '，未作答'}${isMarked ? '，已标记复查' : ''}`} className={`relative flex h-8 min-w-[32px] select-none items-center justify-center rounded-lg border px-1.5 font-mono text-[12px] transition-all duration-150 ${getQuestionTypeClass(q.type)} ${isCurrent ? 'z-10 scale-105 font-bold ring-2 ring-primary ring-offset-2 ring-offset-surface-container-lowest shadow-sm' : isAnswered ? 'font-semibold ring-1 ring-emerald-500/60 hover:brightness-95' : 'font-medium hover:brightness-95'}`} title={`第 ${q.num} 题 · ${q.type} · ${isCurrent ? '当前' : isAnswered ? '已作答' : '未答'}${isMarked ? ' · 标记复查' : ''}`}>
                           {q.num}
-                          {isAnswered && <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-surface-container-lowest" aria-hidden="true" />}
+                          {isAnswered && <span className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-surface-container-lowest ${isPaperTextureMode ? 'omr-graphite-fill' : 'bg-emerald-500'}`} aria-hidden="true" />}
                           {isMarked && <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-surface-container-lowest" aria-hidden="true" />}
                         </button>
                       );
@@ -2450,7 +2616,21 @@ export default function ExamRoomView({
           onDoubleClick={() => handleProcessTextSelection()}
           onTouchEnd={() => setTimeout(() => handleProcessTextSelection(), 80)}
         >
-        <section className="bg-surface-container-lowest rounded-xl p-3 sm:p-space-xl shadow-sm border border-outline-variant/40 flex flex-col space-y-space-md min-w-0">
+        <section className={`relative overflow-hidden rounded-xl p-3 sm:p-space-xl shadow-sm border flex flex-col space-y-space-md min-w-0 ${
+          isPaperTextureMode
+            ? 'exam-paper-sheet sm:pl-12 border-amber-900/20 dark:border-slate-700'
+            : 'bg-surface-container-lowest border-outline-variant/40'
+        }`}>
+          {isPaperTextureMode && (
+            <div
+              className="hidden sm:flex absolute left-0 top-0 bottom-0 w-7 border-r border-dashed border-rose-700/30 dark:border-rose-400/25 bg-amber-50/40 dark:bg-slate-900/40 flex-col items-center justify-center select-none pointer-events-none"
+              aria-hidden="true"
+            >
+              <span className="writing-vertical-rl text-[10px] tracking-[0.28em] text-rose-800/60 dark:text-rose-300/50 font-serif font-semibold">
+                装 订 密 封 线 · 考 场 专 用 纸
+              </span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 pb-space-xs border-b border-surface-container">
             <div className="flex flex-wrap items-center gap-space-sm min-w-0">
               <span className="shrink-0 px-2.5 py-1 bg-primary-fixed text-on-primary-fixed font-headline-sm text-headline-sm rounded font-semibold">题号 {currentQ.num}</span>
@@ -2584,7 +2764,17 @@ export default function ExamRoomView({
                           aria-pressed={selected}
                           className={`flex min-w-0 items-start gap-2 rounded-lg border px-3 py-2 text-left transition-colors cursor-pointer active:scale-98 ${selected ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary/30' : 'border-outline-variant/30 bg-surface-container-low text-on-surface hover:border-primary/40 hover:bg-primary/[0.03]'}`}
                         >
-                          <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${selected ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}`}>{option.key}</span>
+                          <span className="relative flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-bold border border-outline-variant/40 overflow-hidden bg-surface-container-lowest text-on-surface-variant">
+                            {selected && (
+                              <motion.span
+                                initial={{ scale: 0.2, opacity: 0.4 }}
+                                animate={{ scale: 1, opacity: 1 }}
+                                transition={{ type: 'spring', stiffness: 460, damping: 24 }}
+                                className={`absolute inset-0 rounded-full ${isPaperTextureMode ? 'omr-graphite-fill' : 'bg-primary'}`}
+                              />
+                            )}
+                            <span className={`relative z-10 ${selected ? 'text-white' : ''}`}>{option.key}</span>
+                          </span>
                           <MathMarkdown content={formatOptionMath(option.text)} className="min-w-0 flex-1 text-body-sm" />
                         </button>
                       );
@@ -2596,10 +2786,14 @@ export default function ExamRoomView({
           )}
         </section>
         {!isMultiQuestionPassage && currentQ.options?.length > 0 && (
-          <section className="bg-surface-container-lowest rounded-xl p-space-xl shadow-sm border border-outline-variant/40 space-y-space-md min-w-0">
+          <section className={`rounded-xl p-space-xl shadow-sm border space-y-space-md min-w-0 ${
+            isPaperTextureMode
+              ? 'exam-paper-sheet border-amber-900/20 dark:border-slate-700'
+              : 'bg-surface-container-lowest border-outline-variant/40'
+          }`}>
             <div className="flex items-center justify-between">
               <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
-                {/多选|多项选择/i.test(currentQ.type || currentQ.section || '') ? '多项选择题（支持选择多个选项）：' : '候选项选择：'}
+                {/多选|多项选择/i.test(currentQ.type || currentQ.section || '') ? '多项选择题（支持选择多个选项）：' : isPaperTextureMode ? '2B 机读填涂区（点击选项涂黑）：' : '候选项选择：'}
               </h3>
               {/多选|多项选择/i.test(currentQ.type || currentQ.section || '') && (
                 <span className="px-2 py-0.5 rounded-full bg-secondary-container text-secondary text-[11px] font-mono font-bold">
@@ -2613,10 +2807,20 @@ export default function ExamRoomView({
                 const isSelected = isMulti
                   ? String(currentQ.userAnswer || '').includes(opt.key)
                   : currentQ.userAnswer === opt.key;
-                return <button key={`opt_${opt.key || 'k'}_${optIdx}`} type="button" onClick={() => handleSelectOption(opt.key, currentQ, currentQIndex)} aria-pressed={isSelected} className={`flex items-center gap-space-md p-space-md rounded-xl border text-left transition-all cursor-pointer min-w-0 active:scale-98 ${isSelected ? 'bg-primary/5 border-primary ring-2 ring-primary text-primary font-semibold' : 'bg-surface-container-low border-outline-variant/30 text-on-surface hover:bg-surface-container'}`}>
-                  <span className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-label-md shrink-0 ${isSelected ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface-variant'}`}>{opt.key}</span>
+                return <motion.button whileTap={{ scale: 0.985 }} key={`opt_${opt.key || 'k'}_${optIdx}`} type="button" onClick={() => handleSelectOption(opt.key, currentQ, currentQIndex)} aria-pressed={isSelected} className={`flex items-center gap-space-md p-space-md rounded-xl border text-left transition-all cursor-pointer min-w-0 ${isSelected ? (isPaperTextureMode ? 'bg-amber-900/5 dark:bg-primary/10 border-slate-800 dark:border-primary ring-2 ring-slate-800/35 dark:ring-primary text-on-surface font-semibold shadow-xs' : 'bg-primary/5 border-primary ring-2 ring-primary text-primary font-semibold') : 'bg-white/70 dark:bg-surface-container-low border-outline-variant/35 text-on-surface hover:bg-surface-container'}`}>
+                  <span className="relative w-8 h-8 rounded-full flex items-center justify-center font-bold text-label-md shrink-0 border border-slate-400/50 bg-white dark:bg-surface-container-lowest text-on-surface-variant overflow-hidden">
+                    {isSelected && (
+                      <motion.span
+                        initial={{ scale: 0.25, opacity: 0.3 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 450, damping: 24 }}
+                        className={`absolute inset-0 rounded-full ${isPaperTextureMode ? 'omr-graphite-fill' : 'bg-primary'}`}
+                      />
+                    )}
+                    <span className={`relative z-10 ${isSelected ? 'text-white' : ''}`}>{opt.key}</span>
+                  </span>
                   <MathMarkdown content={formatOptionMath(opt.text)} className="font-body-md text-body-md min-w-0" />
-                </button>;
+                </motion.button>;
               })}
             </div>
           </section>
@@ -3130,11 +3334,19 @@ export default function ExamRoomView({
       )}
 
       {isSubmitModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsSubmitModalOpen(false); }}
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="exam-submit-confirm-title"
+            className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md"
+          >
             <div className="flex items-center gap-space-sm text-primary">
-              <span className="material-symbols-outlined text-[28px]">fact_check</span>
-              <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">确认交卷并评测？</h3>
+              <span className="material-symbols-outlined text-[28px]" aria-hidden="true">fact_check</span>
+              <h3 id="exam-submit-confirm-title" className="font-headline-sm text-headline-sm font-semibold text-on-surface">确认交卷并评测？</h3>
             </div>
             <p className="text-body-md text-on-surface-variant leading-relaxed">
               当前已填涂 <span className="font-bold text-primary">{answeredCount}</span> 题，未作答 <span className="font-bold text-tertiary">{questionList.length - answeredCount}</span> 题。
@@ -3164,13 +3376,18 @@ export default function ExamRoomView({
       {/* AI Grading & Evaluating Progress Overlay */}
       {isSubmitting && (
         <div className="fixed inset-0 z-50 bg-on-background/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-5 animate-in zoom-in-95 duration-200">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-submitting-title"
+            className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-5 animate-in zoom-in-95 duration-200"
+          >
             <div className="flex items-center gap-4">
-              <div className="w-12 h-12 shrink-0 rounded-full bg-primary-container/20 text-primary flex items-center justify-center">
+              <div className="w-12 h-12 shrink-0 rounded-full bg-primary-container/20 text-primary flex items-center justify-center" aria-hidden="true">
                 <span className="material-symbols-outlined text-[28px] animate-spin">sync</span>
               </div>
               <div className="min-w-0">
-                <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
+                <h3 id="exam-submitting-title" className="font-headline-sm text-headline-sm font-semibold text-on-surface">
                   正在提交并生成报告
                 </h3>
                 <p className="text-body-sm text-on-surface-variant mt-1" aria-live="polite">
@@ -3205,7 +3422,12 @@ export default function ExamRoomView({
       {/* Exam Sealed / Paused Formal Overlay Modal */}
       {(isSealed || (!isTimerRunning && !isSubmitting && !isSubmitModalOpen)) && (
         <div className="fixed inset-0 z-50 bg-on-background/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-outline-variant/40 text-center space-y-5 animate-in zoom-in-95 duration-150">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-sealed-title"
+            className="bg-surface-container-lowest rounded-2xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-outline-variant/40 text-center space-y-5 animate-in zoom-in-95 duration-150"
+          >
             {/* Sealed Badge & Icon */}
             <div className="relative mx-auto w-20 h-20 flex items-center justify-center">
               <div className="w-16 h-16 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/30 shadow-inner">
@@ -3217,7 +3439,7 @@ export default function ExamRoomView({
             </div>
             
             <div className="space-y-1.5">
-              <h3 className="font-headline-sm text-headline-sm font-bold text-on-surface flex items-center justify-center gap-1.5 font-sans">
+              <h3 id="exam-sealed-title" className="font-headline-sm text-headline-sm font-bold text-on-surface flex items-center justify-center gap-1.5 font-sans">
                 <span>考卷已封卷保护（封盘状态）</span>
               </h3>
               <p className="text-body-sm text-on-surface-variant leading-relaxed px-2 font-sans">
@@ -3304,19 +3526,28 @@ export default function ExamRoomView({
 
       {/* Passage Edit / In-Place Repair Modal */}
       {isPassageModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden max-h-[90vh] animate-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsPassageModalOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-passage-modal-title"
+            className="w-full max-w-2xl bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden max-h-[90vh] animate-in zoom-in-95 duration-150"
+          >
             <div className="px-5 py-4 border-b border-surface-container flex items-center justify-between bg-surface-container-low/50">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[22px]">menu_book</span>
-                <h3 className="text-title-md font-bold text-on-surface">补录 / 编辑篇章短文材料</h3>
+                <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">menu_book</span>
+                <h3 id="exam-passage-modal-title" className="text-title-md font-bold text-on-surface">补录 / 编辑篇章短文材料</h3>
               </div>
               <button
                 type="button"
+                aria-label="关闭短文编辑弹窗"
                 onClick={() => setIsPassageModalOpen(false)}
                 className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg hover:bg-surface-container transition cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
             <div className="p-5 flex flex-col space-y-3 overflow-y-auto">
@@ -3362,20 +3593,29 @@ export default function ExamRoomView({
 
       {/* Keyboard Shortcuts Modal */}
       {isShortcutsHelpOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
-          <div className="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden max-h-[90vh] animate-in zoom-in-95 duration-150">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsShortcutsHelpOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-shortcuts-modal-title"
+            className="w-full max-w-lg bg-surface-container-lowest rounded-2xl shadow-2xl border border-outline-variant/30 flex flex-col overflow-hidden max-h-[90vh] animate-in zoom-in-95 duration-150"
+          >
             <div className="px-5 py-4 border-b border-surface-container flex items-center justify-between bg-surface-container-low/50">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[22px]">keyboard</span>
-                <h3 className="text-title-md font-bold text-on-surface">考场键盘快捷键指南</h3>
+                <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">keyboard</span>
+                <h3 id="exam-shortcuts-modal-title" className="text-title-md font-bold text-on-surface">考场键盘快捷键指南</h3>
               </div>
               <button
                 type="button"
+                aria-label="关闭快捷键指南"
                 onClick={() => setIsShortcutsHelpOpen(false)}
                 className="text-on-surface-variant hover:text-on-surface p-1 rounded-lg hover:bg-surface-container transition cursor-pointer"
                 title="关闭快捷键指南 (Esc)"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
             <div className="p-5 flex flex-col space-y-4 overflow-y-auto">
@@ -3550,12 +3790,20 @@ export default function ExamRoomView({
 
       {/* Mobile Answer Card Bottom Sheet / Drawer */}
       {isMobileAnswerDrawerOpen && (
-        <div className="sm:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex flex-col justify-end animate-in fade-in duration-150">
-          <div className="w-full bg-surface-container-lowest rounded-t-2xl max-h-[75vh] flex flex-col shadow-2xl border-t border-outline-variant/30 animate-in slide-in-from-bottom duration-200">
+        <div
+          className="sm:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex flex-col justify-end animate-in fade-in duration-150"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsMobileAnswerDrawerOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-mobile-card-title"
+            className="w-full bg-surface-container-lowest rounded-t-2xl max-h-[75vh] flex flex-col shadow-2xl border-t border-outline-variant/30 animate-in slide-in-from-bottom duration-200"
+          >
             <div className="px-4 py-3 border-b border-surface-container flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[20px]">grid_view</span>
-                <span className="font-bold text-on-surface text-[14px]">答题卡与题目跳转</span>
+                <span className="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">grid_view</span>
+                <span id="exam-mobile-card-title" className="font-bold text-on-surface text-[14px]">答题卡与题目跳转</span>
                 <span className="text-xs font-mono text-outline">({answeredCount}/{questionList.length})</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant/30 flex items-center gap-1 font-medium">
                   {!getToken() ? (
@@ -3571,10 +3819,11 @@ export default function ExamRoomView({
               </div>
               <button
                 type="button"
+                aria-label="关闭答题卡"
                 onClick={() => setIsMobileAnswerDrawerOpen(false)}
                 className="p-1 rounded-lg text-on-surface-variant hover:text-on-surface"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
             <div className="p-4 overflow-y-auto space-y-3">
@@ -3630,33 +3879,34 @@ export default function ExamRoomView({
         />
       )}
 
-      {/* Floating Vocab Toast Notification */}
-      {vocabToast && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] px-4 py-2 rounded-xl bg-on-surface text-surface text-body-sm font-medium shadow-2xl flex items-center gap-2 animate-in fade-in slide-in-from-bottom-3 duration-200">
-          <span className="material-symbols-outlined text-secondary text-[18px]">check_circle</span>
-          <span>{vocabToast}</span>
-        </div>
-      )}
-
       {/* Side Drawer for Exam Marked Vocab List */}
       {vocabDrawerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
-          <div className="w-full max-w-md bg-surface-container-lowest h-full shadow-2xl border-l border-outline-variant/30 flex flex-col animate-in slide-in-from-right duration-200">
+        <div
+          className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex justify-end animate-in fade-in duration-150"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setVocabDrawerOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="exam-vocab-drawer-title"
+            className="w-full max-w-md bg-surface-container-lowest h-full shadow-2xl border-l border-outline-variant/30 flex flex-col animate-in slide-in-from-right duration-200"
+          >
             {/* Header */}
             <div className="p-4 border-b border-surface-container flex items-center justify-between bg-surface-container-low/50">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-primary text-[22px]">menu_book</span>
+                <span className="material-symbols-outlined text-primary text-[22px]" aria-hidden="true">menu_book</span>
                 <div>
-                  <h3 className="text-title-sm font-bold text-on-surface">本卷标记生词清单</h3>
+                  <h3 id="exam-vocab-drawer-title" className="text-title-sm font-bold text-on-surface">本卷标记生词清单</h3>
                   <p className="text-[11px] text-on-surface-variant">划选英文单词直接标记，交卷后可同步到生词本</p>
                 </div>
               </div>
               <button
                 type="button"
+                aria-label="关闭生词清单"
                 onClick={() => setVocabDrawerOpen(false)}
                 className="p-1 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
 
@@ -3737,6 +3987,12 @@ export default function ExamRoomView({
           </div>
         </div>
       )}
+      {/* A4 Printable Paper & Answer Export Modal */}
+      <PrintPaperModal
+        isOpen={isPrintModalOpen}
+        paper={activePaper ? { ...activePaper, questions: questionList } : null}
+        onClose={() => setIsPrintModalOpen(false)}
+      />
     </div>
   );
 }

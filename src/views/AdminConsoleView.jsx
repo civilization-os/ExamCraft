@@ -4,6 +4,7 @@ import { UserAvatar } from '../components/UserProfileModal';
 import { showAppToast } from '../utils/toast';
 import { APP_VERSION, APP_RELEASE_NAME, APP_BUILD_DATE, APP_CODENAME } from '../config/version';
 import {
+  authFetch,
   apiAdminGetModelConfig,
   apiAdminSaveModelConfig,
   apiAdminTestModelConfig,
@@ -38,6 +39,12 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
   const [showKey, setShowKey] = useState(false);
   const [hasSavedKey, setHasSavedKey] = useState(false);
   const [apiKeyMasked, setApiKeyMasked] = useState('');
+  const [webSearchMode, setWebSearchMode] = useState('auto');
+  const [tavilyApiKey, setTavilyApiKey] = useState('');
+  const [hasSavedTavilyKey, setHasSavedTavilyKey] = useState(false);
+  const [tavilyApiKeyMasked, setTavilyApiKeyMasked] = useState('');
+  const [isTestingSearch, setIsTestingSearch] = useState(false);
+  const [searchTestResult, setSearchTestResult] = useState(null);
   const [temperature, setTemperature] = useState(0.7);
   const [maxOutputTokens, setMaxOutputTokens] = useState(16384);
   const [timeoutSec, setTimeoutSec] = useState(90);
@@ -59,6 +66,15 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
   const [resetPwdTarget, setResetPwdTarget] = useState(null);
   const [resetPwdValue, setResetPwdValue] = useState('');
   const [isResettingPwd, setIsResettingPwd] = useState(false);
+
+  useEffect(() => {
+    if (!resetPwdTarget) return undefined;
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') setResetPwdTarget(null);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [resetPwdTarget]);
 
   const loadAdminData = useCallback(async () => {
     if (!isAdmin) return;
@@ -85,6 +101,9 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
           setHasSavedKey(true);
           setApiKeyMasked(c.apiKeyMasked || '');
         }
+        setWebSearchMode(c.webSearchMode || 'auto');
+        setHasSavedTavilyKey(Boolean(c.hasTavilyApiKey));
+        setTavilyApiKeyMasked(c.tavilyApiKeyMasked || '');
         if (c.temperature !== undefined) setTemperature(c.temperature);
         if (c.maxTokens !== undefined) setMaxOutputTokens(Math.min(384000, Math.max(16384, Number(c.maxTokens) || 16384)));
         if (c.timeoutMs) setTimeoutSec(c.timeoutMs / 1000);
@@ -164,7 +183,9 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
       providerMode,
       customInputPricePerMillion: Number(customInputPricePerMillion) || 0,
       customOutputPricePerMillion: Number(customOutputPricePerMillion) || 0,
-      customPricingConfigured: customInputPricePerMillion.trim() !== '' && customOutputPricePerMillion.trim() !== ''
+      customPricingConfigured: customInputPricePerMillion.trim() !== '' && customOutputPricePerMillion.trim() !== '',
+      webSearchMode,
+      tavilyApiKey: tavilyApiKey.trim() || (hasSavedTavilyKey ? tavilyApiKeyMasked : '')
     };
 
     if (providerMode === 'other-official') {
@@ -188,6 +209,10 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
       setHasSavedKey(data.config.hasApiKey);
       setApiKeyMasked(data.config.apiKeyMasked);
       setApiKey('');
+      setWebSearchMode(data.config.webSearchMode || 'auto');
+      setHasSavedTavilyKey(Boolean(data.config.hasTavilyApiKey));
+      setTavilyApiKeyMasked(data.config.tavilyApiKeyMasked || '');
+      setTavilyApiKey('');
       window.dispatchEvent(new Event('examcraft-model-config-updated'));
       refreshStatus(false);
       showAppToast({ type: 'success', title: '系统模型配置已更新', message: `${data.config.modelName} 已全平台生效` });
@@ -197,6 +222,33 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
     } finally {
       setIsSaving(false);
       setTimeout(() => setSaveMessage(''), 4000);
+    }
+  };
+
+  const handleTestWebSearch = async () => {
+    setIsTestingSearch(true);
+    setSearchTestResult(null);
+    try {
+      const resp = await authFetch('/api/model/test-web-search', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          webSearchMode,
+          tavilyApiKey: tavilyApiKey.trim() || (hasSavedTavilyKey ? tavilyApiKeyMasked : '')
+        })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || !data.success) {
+        throw new Error(data.error || `测试失败 (${resp.status})`);
+      }
+      setSearchTestResult({
+        ok: true,
+        message: `连通成功 (${data.provider === 'deepseek' ? 'DeepSeek 搜索 API' : 'Tavily'}) · 检索到 ${data.count} 条标准大纲参考（如：${data.sampleTitle}）`
+      });
+    } catch (err) {
+      setSearchTestResult({ ok: false, message: err.message });
+    } finally {
+      setIsTestingSearch(false);
     }
   };
 
@@ -597,6 +649,82 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
               </p>
             </div>
 
+            {/* Web Search Config for Standard Course Outline Generation */}
+            <div className="space-y-3 pt-3 border-t border-surface-container">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-label-md font-semibold text-on-surface">
+                    联网搜索增强（生成课程大纲时检索网上标准教材与考纲）
+                  </label>
+                  <p className="text-[11px] text-on-surface-variant mt-0.5">
+                    DeepSeek 官方模式可直接复用上方 API Key 调用 DeepSeek Search API；也可配置 Tavily API Key 作为备用或主搜索引擎。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={isTestingSearch}
+                  onClick={handleTestWebSearch}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-xs font-medium text-on-surface hover:bg-surface-container cursor-pointer disabled:opacity-50"
+                >
+                  {isTestingSearch ? '测试搜索中...' : '测试联网搜索'}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { id: 'auto', label: '自动（DeepSeek优先）' },
+                  { id: 'deepseek', label: 'DeepSeek 搜索' },
+                  { id: 'tavily', label: 'Tavily Search' },
+                  { id: 'off', label: '关闭联网' }
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setWebSearchMode(opt.id)}
+                    className={`px-3 py-2 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                      webSearchMode === opt.id
+                        ? 'bg-primary text-on-primary border-primary'
+                        : 'bg-surface-container-low border-outline-variant/30 text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-label-sm font-semibold text-on-surface">
+                    Tavily API Key（选填，用于 Tavily 模式或 DeepSeek 回退）
+                  </label>
+                  {hasSavedTavilyKey && (
+                    <span className="font-label-mono text-code-sm text-secondary font-semibold">
+                      已保存: {tavilyApiKeyMasked}
+                    </span>
+                  )}
+                </div>
+                <input
+                  type={showKey ? 'text' : 'password'}
+                  value={tavilyApiKey}
+                  onChange={(e) => setTavilyApiKey(e.target.value)}
+                  placeholder={hasSavedTavilyKey ? '留空表示沿用已保存的 Tavily Key' : 'tvly-...（可在 tavily.com 免费申请）'}
+                  className="w-full px-4 py-2 bg-surface-container-low rounded-lg border border-outline-variant/30 text-on-surface font-mono text-xs focus:outline-none focus:ring-2 focus:ring-primary focus:bg-surface-container-lowest"
+                />
+              </div>
+
+              {searchTestResult && (
+                <div
+                  className={`px-3.5 py-2 rounded-lg text-xs border ${
+                    searchTestResult.ok
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {searchTestResult.message}
+                </div>
+              )}
+            </div>
+
             {/* Hyperparameters */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md pt-2 border-t border-surface-container">
               <div>
@@ -906,15 +1034,18 @@ export default function AdminConsoleView({ currentUser = null, onNavigate, onOpe
           onMouseDown={(e) => { if (e.target === e.currentTarget) setResetPwdTarget(null); }}
         >
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="admin-reset-pwd-title"
             onSubmit={handleConfirmResetPassword}
             className="bg-surface-container-lowest text-on-surface rounded-2xl max-w-md w-full p-6 shadow-2xl border border-outline-variant/40 space-y-4"
           >
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0" aria-hidden="true">
                 <span className="material-symbols-outlined text-[20px]">lock_reset</span>
               </div>
               <div>
-                <h3 className="font-semibold text-base text-on-surface">重置账号密码</h3>
+                <h3 id="admin-reset-pwd-title" className="font-semibold text-base text-on-surface">重置账号密码</h3>
                 <p className="text-xs text-on-surface-variant">目标账号：@{resetPwdTarget.username}</p>
               </div>
             </div>

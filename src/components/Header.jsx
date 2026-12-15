@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { APP_VERSION } from '../config/version';
+import { ROOM_NAV_ITEMS, getActiveRoomByPath } from '../config/navigation';
 import { UserAvatar } from './UserProfileModal';
 import { authFetch, getGuestProfile, getToken } from '../utils/auth';
 import {
@@ -110,21 +111,23 @@ export default function Header({
   const todayCost = Number(modelStatus?.today?.estimatedCostCny || 0);
   const todayTokens = Number(modelStatus?.today?.tokens || 0);
 
-  const navItems = [
-    { path: 'dashboard', label: '控制面板', icon: 'dashboard' },
-    { path: 'exam-generator', label: '智能组卷', icon: 'auto_fix_high' },
-    { path: 'paper-library', label: '试卷库', icon: 'library_books' },
-    { path: 'question-bank', label: '我的题集', icon: 'collections_bookmark' },
-    { path: 'vocabulary', label: '词汇/背单词', icon: 'menu_book' },
-    { path: 'settings', label: '偏好设置', icon: 'tune' },
-    ...(isAdmin ? [{ path: 'admin', label: '管理后台', icon: 'admin_panel_settings' }] : [])
-  ];
+  const activeRoom = getActiveRoomByPath(currentPath);
+
+  const handleRoomClick = (room) => {
+    if (room.key === 'exam') {
+      onOpenExam?.();
+      return;
+    }
+    if (!room.paths.includes(currentPath)) {
+      setCurrentPath(room.defaultPath);
+    }
+  };
 
   return (
     <header ref={headerRef} className="fixed top-0 w-full z-50 bg-surface-container-lowest/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container/60 transition-all">
       <div className="h-14 w-full px-3 sm:px-margin-desktop flex items-center justify-between gap-2">
         {/* Brand / Logo */}
-        <div className="flex items-center gap-2 xl:gap-5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 xl:gap-3 min-w-0 flex-1">
           <button
             onClick={() => setCurrentPath('dashboard')}
             className="flex items-center gap-2 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md shrink-0 whitespace-nowrap"
@@ -142,21 +145,22 @@ export default function Header({
             </div>
           </button>
 
-          {/* Desktop Nav */}
-          <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 relative min-w-0 shrink-0">
-            {navItems.map((item) => {
-              const isActive = currentPath === item.path;
+          {/* Desktop Nav: 4 Physical Study Spaces */}
+          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 relative min-w-0">
+            {ROOM_NAV_ITEMS.map((room) => {
+              const isActive = activeRoom?.key === room.key;
               return (
                 <motion.button
-                  key={item.path}
-                  onClick={() => setCurrentPath(item.path)}
+                  key={room.key}
+                  onClick={() => handleRoomClick(room)}
                   whileHover={{ y: -1 }}
                   whileTap={{ scale: 0.96 }}
-                  className={`relative px-2 xl:px-2.5 py-1.5 rounded-lg font-label-md text-[13px] xl:text-label-md transition-colors cursor-pointer flex items-center gap-1 xl:gap-1.5 whitespace-nowrap shrink-0 ${
+                  className={`relative px-3 xl:px-3.5 py-1.5 rounded-lg font-label-md text-[13.5px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-primary font-semibold'
                       : 'text-on-surface-variant hover:text-on-surface'
                   } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+                  title={room.subtitle}
                 >
                   {isActive && (
                     <motion.div
@@ -165,8 +169,13 @@ export default function Header({
                       transition={{ type: 'spring', bounce: 0.16, duration: 0.38 }}
                     />
                   )}
-                  <span className="relative z-10 hidden xl:inline-block material-symbols-outlined text-[16px] opacity-75 shrink-0" aria-hidden="true">{item.icon}</span>
-                  <span className="relative z-10 whitespace-nowrap">{item.label}</span>
+                  <span className="relative z-10 material-symbols-outlined text-[17px] opacity-80 shrink-0" aria-hidden="true">{room.icon}</span>
+                  <span className="relative z-10 whitespace-nowrap">{room.label}</span>
+                  {room.subItems.length > 0 && (
+                    <span className="relative z-10 hidden xl:inline-block text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-primary/10 text-primary/85">
+                      {room.subtitle}
+                    </span>
+                  )}
                 </motion.button>
               );
             })}
@@ -179,14 +188,14 @@ export default function Header({
           <button
             onClick={() => setCurrentPath(isAdmin ? 'admin' : 'settings')}
             title={isAdmin ? '点击进入管理员控制台配置模型与密钥' : '查看个人偏好与引擎状态'}
-            className={`hidden 2xl:flex items-center gap-space-xs py-1 px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`hidden xl:flex items-center gap-space-xs py-1 px-2.5 2xl:px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer whitespace-nowrap shrink-0 max-w-[148px] 2xl:max-w-[220px] ${
               modelStatus?.model?.hasApiKey
                 ? 'bg-secondary/10 border-secondary/30 text-secondary hover:bg-secondary/20'
                 : 'bg-tertiary/10 border-tertiary/30 text-tertiary hover:bg-tertiary/20'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full ${modelStatus?.model?.hasApiKey ? 'bg-secondary' : 'bg-tertiary'}`}></span>
-            <span>
+            <span className={`w-2 h-2 rounded-full shrink-0 ${modelStatus?.model?.hasApiKey ? 'bg-secondary' : 'bg-tertiary'}`}></span>
+            <span className="truncate">
               {modelStatus?.model?.hasApiKey
                 ? `${isAdmin ? (modelStatus.model.providerMode === 'deepseek-official' ? 'DeepSeek 官方' : '模型就绪') : 'AI 引擎就绪'} · ${modelStatus.model.modelName}`
                 : (isAdmin ? '未输入 API Key (点击配置)' : 'AI 未启用 (本地模式)')}
@@ -214,21 +223,6 @@ export default function Header({
             </>
           )}
 
-          {/* Quick Enter Exam Room Button */}
-          <button
-            onClick={onOpenExam}
-            aria-label="考场直通"
-            title="考场直通"
-            className={`inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-label-sm font-semibold transition-all cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
-              currentPath === 'exam-room'
-                ? 'bg-primary text-on-primary ring-2 ring-primary-fixed'
-                : 'bg-primary-fixed text-primary hover:bg-primary hover:text-on-primary'
-            }`}
-          >
-            <span className="material-symbols-outlined text-[17px]" aria-hidden="true">terminal</span>
-            <span className="hidden sm:inline">考场直通</span>
-          </button>
-
           {/* Theme Switcher */}
           <button
             type="button"
@@ -242,20 +236,36 @@ export default function Header({
             </span>
           </button>
 
-          {/* Mobile Quick Settings Button */}
+          {/* Preferences Settings Button */}
           <button
             type="button"
             onClick={() => setCurrentPath('settings')}
-            aria-label="系统与模型设置"
-            title="系统与模型设置"
-            className={`lg:hidden inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
+            aria-label="偏好设置"
+            title="偏好设置"
+            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
               currentPath === 'settings'
                 ? 'bg-surface-container text-primary'
-                : 'text-on-surface-variant hover:bg-surface-container'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
             }`}
           >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">settings</span>
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">tune</span>
           </button>
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setCurrentPath('admin')}
+              aria-label="管理后台"
+              title="管理后台"
+              className={`hidden sm:inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                currentPath === 'admin'
+                  ? 'bg-surface-container text-primary'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">admin_panel_settings</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -468,21 +478,71 @@ export default function Header({
                   </button>
                 </div>
               )}
-              {navItems.map((item) => (
+              {ROOM_NAV_ITEMS.map((room) => (
+                <div key={room.key} className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleRoomClick(room);
+                      setIsMobileNavOpen(false);
+                    }}
+                    aria-current={activeRoom?.key === room.key ? 'page' : undefined}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${activeRoom?.key === room.key ? 'bg-surface-container text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'}`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{room.icon}</span>
+                      <span>{room.label}</span>
+                    </span>
+                    <span className="text-[11px] font-mono opacity-75">{room.subtitle}</span>
+                  </button>
+                  {room.subItems.length > 0 && (
+                    <div className="pl-7 grid grid-cols-2 gap-1.5 pb-1">
+                      {room.subItems.map((sub) => (
+                        <button
+                          key={sub.path}
+                          type="button"
+                          onClick={() => {
+                            setCurrentPath(sub.path);
+                            setIsMobileNavOpen(false);
+                          }}
+                          className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs border ${
+                            currentPath === sub.path
+                              ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                              : 'bg-surface-container-low text-on-surface-variant border-outline-variant/25'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[15px]" aria-hidden="true">{sub.icon}</span>
+                          <span>{sub.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setCurrentPath('settings');
+                  setIsMobileNavOpen(false);
+                }}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${currentPath === 'settings' ? 'bg-surface-container text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
+              >
+                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">tune</span>
+                <span>偏好设置</span>
+              </button>
+              {isAdmin && (
                 <button
-                  key={item.path}
                   type="button"
                   onClick={() => {
-                    setCurrentPath(item.path);
+                    setCurrentPath('admin');
                     setIsMobileNavOpen(false);
                   }}
-                  aria-current={currentPath === item.path ? 'page' : undefined}
-                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${currentPath === item.path ? 'bg-surface-container text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface'}`}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${currentPath === 'admin' ? 'bg-surface-container text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
                 >
-                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">{item.icon}</span>
-                  <span>{item.label}</span>
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">admin_panel_settings</span>
+                  <span>管理后台</span>
                 </button>
-              ))}
+              )}
             </div>
           </motion.nav>
         )}

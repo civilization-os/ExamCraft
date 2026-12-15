@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v1.7.0';
-export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (6500+考研红宝书词库 · 三段式背词闭环 · MX直发邮件重置版)';
-export const APP_BUILD_DATE = '2026.11';
-export const APP_CODENAME = 'Unified File-First Workbench, Guarded Scratchpad Agent & Polarity Polish Edition';
+export const APP_VERSION = 'v1.8.0';
+export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (3D 拟物学习空间 · 科目书架在线课堂 · 联网标准教材大纲版)';
+export const APP_BUILD_DATE = '2026.12';
+export const APP_CODENAME = 'Tactile 3D Study Space, Subject Bookshelf Online Classroom & Live Web Syllabus Edition';

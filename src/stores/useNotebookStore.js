@@ -1,7 +1,9 @@
 import { create } from 'zustand';
 import { apiSaveNotebook, getToken } from '../utils/auth';
+import { applyEbbinghausRating, getTodayDateStr } from '../utils/mistakeEbbinghaus';
 
 const STORAGE_KEY_NOTEBOOK = 'examcraft_notebook_data';
+const STORAGE_KEY_MISTAKE_REVIEW_STATS = 'examcraft_mistake_review_stats';
 
 function readLocalNotebook() {
   try {
@@ -14,8 +16,23 @@ function readLocalNotebook() {
   return { items: [] };
 }
 
+function readReviewStats() {
+  const today = getTodayDateStr();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY_MISTAKE_REVIEW_STATS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.date === today && Array.isArray(parsed.reviewedIds)) {
+        return { date: today, reviewedIds: parsed.reviewedIds, todayCount: parsed.reviewedIds.length };
+      }
+    }
+  } catch {}
+  return { date: today, reviewedIds: [], todayCount: 0 };
+}
+
 export const useNotebookStore = create((set, get) => ({
   notebook: readLocalNotebook(),
+  reviewStats: readReviewStats(),
   isLoading: false,
 
   setNotebook: (notebookData) => {
@@ -74,5 +91,34 @@ export const useNotebookStore = create((set, get) => ({
     const nextItems = items.map((i) => (i.id === itemId ? { ...i, masteryLevel } : i));
     const nextNotebook = { ...current, items: nextItems };
     await get().saveNotebook(nextNotebook, isCloudUser);
+  },
+
+  rateMistakeReview: async (itemId, ratingLevel, isCloudUser = false) => {
+    if (!itemId) return null;
+    const today = getTodayDateStr();
+    const current = get().notebook;
+    const items = Array.isArray(current.items) ? current.items : [];
+    let ratedItem = null;
+
+    const nextItems = items.map((item) => {
+      if (item.id !== itemId) return item;
+      ratedItem = applyEbbinghausRating(item, ratingLevel, today);
+      return ratedItem;
+    });
+
+    const prevStats = get().reviewStats;
+    const prevIds = prevStats?.date === today && Array.isArray(prevStats.reviewedIds)
+      ? prevStats.reviewedIds
+      : [];
+    const nextIds = prevIds.includes(itemId) ? prevIds : [...prevIds, itemId];
+    const nextStats = { date: today, reviewedIds: nextIds, todayCount: nextIds.length };
+
+    set({ reviewStats: nextStats });
+    try {
+      localStorage.setItem(STORAGE_KEY_MISTAKE_REVIEW_STATS, JSON.stringify(nextStats));
+    } catch {}
+
+    await get().saveNotebook({ ...current, items: nextItems }, isCloudUser);
+    return ratedItem;
   }
 }));

@@ -90,7 +90,7 @@ export default function ExamTimerReminderModal({
             className="pointer-events-auto relative rounded-2xl bg-surface-container-lowest/95 backdrop-blur-2xl border border-outline-variant/40 shadow-[0_16px_36px_-6px_rgba(15,23,42,0.14),0_0_0_1px_rgba(0,0,0,0.03)] p-4 overflow-hidden transition-all"
           >
             {/* 顶部微细倒计时折叠指示条 */}
-            <div className="absolute top-0 left-0 right-0 h-[2px] bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div className="absolute top-0 left-0 right-0 h-[2px] bg-surface-container overflow-hidden">
               <motion.div
                 className={`h-full ${isUrgent ? 'bg-rose-500' : 'bg-amber-500'}`}
                 style={{ width: `${progressPercent}%` }}
@@ -119,7 +119,7 @@ export default function ExamTimerReminderModal({
 
                 <div>
                   <div className="flex items-baseline gap-1.5">
-                    <span className="text-[18px] font-bold font-mono tracking-tight text-slate-900 dark:text-slate-100">
+                    <span className="text-[18px] font-bold font-mono tracking-tight text-on-surface">
                       {formattedTime}
                     </span>
                     <span
@@ -132,8 +132,8 @@ export default function ExamTimerReminderModal({
                       {isUrgent ? '最后冲刺' : '进度提醒'}
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    已答 <span className="font-semibold text-slate-700 dark:text-slate-200">{answeredCount}</span> / {totalQuestions} 题 ({answerPercentage}%)
+                  <div className="text-[11px] text-on-surface-variant mt-0.5">
+                    已答 <span className="font-semibold text-on-surface">{answeredCount}</span> / {totalQuestions} 题 ({answerPercentage}%)
                   </div>
                 </div>
               </div>

@@ -5,6 +5,7 @@ import SelectMenu from './SelectMenu';
 import MathMarkdown from './MathMarkdown';
 import MathDerivationDock from './MathDerivationDock';
 import { getThemePreference, resolveEffectiveTheme, subscribeThemeChange } from '../utils/theme';
+import { createSafeMathEvaluator } from '../utils/safeMathEval';
 
 /**
  * 高性能 KaTeX 内联数学表达式渲染组件
@@ -1252,7 +1253,13 @@ export default function ScratchpadCanvas({
   const [brushColor, setBrushColor] = useState('#0f172a'); // 墨黑
   const [isDarkTheme, setIsDarkTheme] = useState(() => resolveEffectiveTheme(getThemePreference()) === 'dark');
   useEffect(() => subscribeThemeChange(({ effective }) => setIsDarkTheme(effective === 'dark')), []);
-  const effectiveBrushColor = isDarkTheme && brushColor === '#0f172a' ? '#e2e8f0' : brushColor;
+  const DARK_PEN_COLOR_MAP = {
+    '#0f172a': '#e2e8f0',
+    '#1d4ed8': '#60a5fa',
+    '#b91c1c': '#f87171',
+    '#047857': '#34d399'
+  };
+  const effectiveBrushColor = isDarkTheme ? (DARK_PEN_COLOR_MAP[brushColor] || brushColor) : brushColor;
   const [brushSize, setBrushSize] = useState(3); // 2 | 4 | 7
   const [paperPattern, setPaperPattern] = useState('grid'); // 'grid' | 'lined' | 'blank'
   const paperOpacity = Math.max(0.3, Math.min(1, opacity / 100));
@@ -2250,31 +2257,7 @@ export default function ScratchpadCanvas({
         ctx.beginPath();
         let isFirst = true;
 
-        const evalFn = (x) => {
-          const expr = (act.expr || 'x^2').toLowerCase().replace(/\s+/g, '');
-          if (expr.includes('sin')) return Math.sin(x);
-          if (expr.includes('cos')) return Math.cos(x);
-          if (expr.includes('tan')) return Math.abs(Math.cos(x)) > 0.08 ? Math.tan(x) : NaN;
-          if (expr.includes('ln') || expr.includes('log')) return x > 0.05 ? Math.log(x) : NaN;
-          if (expr.includes('exp') || expr.includes('e^x')) return Math.exp(x);
-          if (expr.includes('sqrt')) return x >= 0 ? Math.sqrt(x) : NaN;
-          if (expr.includes('1/x')) return Math.abs(x) > 0.05 ? 1 / x : NaN;
-          if (expr.includes('-x^2') || expr.includes('-x²')) return -Math.pow(x, 2);
-          if (expr.includes('x^3') || expr.includes('x³')) return Math.pow(x, 3);
-          if (expr.includes('x^2') || expr.includes('x²')) return Math.pow(x, 2);
-          if (expr.includes('2x+1') || expr.includes('2*x+1')) return 2 * x + 1;
-          if (expr.includes('2x-1') || expr.includes('2*x-1')) return 2 * x - 1;
-          if (expr.includes('2x') || expr.includes('2*x')) return 2 * x;
-          if (expr.includes('-x')) return -x;
-          if (expr === 'x' || expr === 'y=x') return x;
-          try {
-            const safeExpr = expr.replace(/y=/, '').replace(/\^/g, '**').replace(/(\d)x/g, '$1*x');
-            const val = Function('x', `"use strict"; return (${safeExpr})`)(x);
-            return typeof val === 'number' && !isNaN(val) ? val : Math.pow(x, 2);
-          } catch {
-            return Math.pow(x, 2);
-          }
-        };
+        const evalFn = createSafeMathEvaluator(act.expr);
 
         for (let x = -3.5; x <= 3.5; x += 0.08) {
           const y = evalFn(x);
@@ -3597,9 +3580,9 @@ export default function ScratchpadCanvas({
             <span>{saveError ? '保存失败，请检查空间' : <><span className="hidden sm:inline">已自动保存到本机</span><span className="sm:hidden">已保存</span></>}</span>
           </span>
 
-          <div className="hidden xl:flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container/30 border border-secondary/20 text-secondary text-[11px] font-medium font-sans" data-no-drag>
+          <div className="hidden 2xl:flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container/30 border border-secondary/20 text-secondary text-[11px] font-medium font-sans" data-no-drag title="考场草稿助手：智能协助代换、画图与演算整理 · 严守不泄题红线">
             <span className="material-symbols-outlined text-[13px]">shield</span>
-            <span>考场草稿助手：智能协助代换、画图与演算整理 · 严守不泄题红线</span>
+            <span>防泄题</span>
           </div>
         </div>
 
@@ -3687,33 +3670,12 @@ export default function ScratchpadCanvas({
                   className={`w-5 h-5 rounded-full transition cursor-pointer border-2 border-surface-container-lowest ${
                     brushColor === c.color ? 'ring-2 ring-primary ring-offset-1 scale-110' : 'opacity-75 hover:opacity-100'
                   }`}
-                  style={{ backgroundColor: isDarkTheme && c.color === '#0f172a' ? '#e2e8f0' : c.color }}
+                  style={{ backgroundColor: isDarkTheme ? (DARK_PEN_COLOR_MAP[c.color] || c.color) : c.color }}
                   title={c.name}
                 />
               ))}
             </div>
           )}
-
-          {/* 稿纸底纹 */}
-          <div className="flex items-center bg-surface-container-lowest p-0.5 rounded-lg border border-outline-variant/30">
-            {[
-              { id: 'grid', label: '方格' },
-              { id: 'lined', label: '横线' },
-              { id: 'blank', label: '白纸' }
-            ].map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setPaperPattern(p.id)}
-                aria-pressed={paperPattern === p.id}
-                className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${
-                  paperPattern === p.id ? 'bg-surface-container-high text-primary font-semibold' : 'text-on-surface-variant'
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
 
           {canRecover && (
             <button
@@ -3730,7 +3692,20 @@ export default function ScratchpadCanvas({
           <div ref={moreMenuRef} className="relative" data-no-drag onDoubleClick={(e) => e.stopPropagation()}>
             <button type="button" onClick={() => setIsMoreMenuOpen((prev) => !prev)} aria-expanded={isMoreMenuOpen} aria-haspopup="menu" className="px-2 py-1 rounded-lg border border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:text-primary cursor-pointer text-[11px] font-medium inline-flex items-center gap-0.5"><span>更多</span><span className="material-symbols-outlined text-[13px]">{isMoreMenuOpen ? 'expand_less' : 'expand_more'}</span></button>
             {isMoreMenuOpen && (
-            <div role="menu" className="absolute right-0 top-full z-30 mt-1 flex items-center gap-1 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl animate-in fade-in duration-100">
+            <div role="menu" className="absolute right-0 top-full z-30 mt-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl animate-in fade-in duration-100 min-w-[230px]">
+            <div className="flex items-center bg-surface-container p-0.5 rounded-md border border-outline-variant/30">
+              {[{ id: 'grid', label: '方格' }, { id: 'lined', label: '横线' }, { id: 'blank', label: '白纸' }].map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPaperPattern(p.id)}
+                  aria-pressed={paperPattern === p.id}
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition cursor-pointer ${paperPattern === p.id ? 'bg-surface-container-lowest text-primary font-semibold shadow-2xs' : 'text-on-surface-variant'}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={handleUndo}

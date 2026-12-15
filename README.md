@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.6.0"><img src="https://img.shields.io/badge/Release-v1.6.0-blue.svg?logo=github" alt="Release v1.6.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.8.0"><img src="https://img.shields.io/badge/Release-v1.8.0-blue.svg?logo=github" alt="Release v1.8.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0. Role-Layered Settings & Built-in Admin, Unified File-First Exam Generator & Guarded Scratchpad Agent (v1.6.0) 🆕
+### 0.0 科目书架三栏在线课堂、联网标准教材大纲与 3D 拟物学习空间 (v1.8.0) 🆕
+- **物理空间四分导航（`书桌 / 自习室 / 档案室 / 考场`）**：按真实学习与考试空间重构导航结构，打通「课程学习 → 刷词巩固 → 错题复盘 → 组卷实战」全链路。
+- **科目课程书架 & 双引擎联网标准教材大纲（DeepSeek Search API + Tavily）**：支持按科目上架 3D 精装书册，联网检索网上权威标准教材与最新统考大纲并按真实章数自动编排，附可追溯参考来源链接；管理后台支持 `auto / deepseek / tavily / off` 切换与连通性测试。
+- **三栏在线课堂工作台**：左栏可折叠标准教材目录、中栏纯净单节正文（核心要点、易错辨析、引入背景、定义、直观理解、7 套交互式 SVG 理工插图、分步推导、例题与随堂检验）、右栏独立停靠「AI 助教 / 课堂笔记」伴学面板，不打断阅读位置。
+- **3D 拟物学习空间与 A4 打印导出**：Three.js 3D 试卷档案书架 + 牛皮纸密封袋抽卷动画、艾宾浩斯遗忘曲线错题重做台、考场印刷考卷 + 2B 铅笔涂卡 + 3D 机械秒表与环境白噪音，以及标准 A4 矢量打印导出。
+
+### 0. Role-Layered Settings & Built-in Admin, Unified File-First Exam Generator & Guarded Scratchpad Agent (v1.6.0)
 - **Role-Layered Settings & Built-in Administrator (`admin`)**: Separated personal study preferences (`#/settings`) from the dedicated Administrator Console (`#/admin`, protected by RBAC `requireAdmin` middleware). Regular users and guests only see personal appearance/exam settings and engine readiness; only admins manage global LLM routing, API keys, billing ledgers, DeepSeek wallet balance, and user roles/password resets.
 - **File-First Exam Generator Workbench**: Consolidated separate upload & Markdown editor tabs into one drag-and-drop workbench (`PDF / MD / TXT / TEX`) with a collapsible inline raw source drawer, UTF-8/GB18030 smart decoding, dynamic PDF line grouping, range-score rules, `120s` LLM batch timeouts, controlled 2-worker concurrency, per-batch retry, and automatic KaTeX wrapping for bare TeX answers.
 - **Scratchpad Agent Loop & Platform Polish**: Guarded single-tool reasoning loop with anti-cheat tutoring, unified dark/light/system theme polarity, global toast notifications, error boundaries, and mobile viewport responsiveness.
@@ -216,8 +222,8 @@ ExamCraft allows switching LLM providers directly in the **Settings** view:
 
 ## 🛠️ Tech Stack
 
-- **Frontend**: React 18, Vite 5, Tailwind CSS
-- **Typography & Math**: KaTeX 0.19, Marked
+- **Frontend**: React 18, Vite 5, Tailwind CSS, Motion, Three.js
+- **Typography & Math**: KaTeX 0.19, Marked, MathLive
 - **Backend & Middleware**: Node.js, Express, `@civilization/model-core`
 - **CI/CD & Container Registry**: GitHub Actions, GitHub Packages (GHCR), Docker, Docker Compose
 
