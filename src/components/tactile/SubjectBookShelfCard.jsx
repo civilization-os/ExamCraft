@@ -33,7 +33,7 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
         whileTap={{ scale: 0.97 }}
         transition={{ type: 'spring', stiffness: 320, damping: 22 }}
         style={{ transformOrigin: 'bottom left' }}
-        className="relative preserve-3d w-[172px] sm:w-[186px] h-[246px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-r-xl"
+        className="relative preserve-3d w-[144px] sm:w-[180px] h-[206px] sm:h-[246px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-r-xl"
         aria-label={`翻开《${book.title}》`}
       >
         {/* Cream Page Block Thickness (Right & Bottom edges) */}
@@ -50,13 +50,13 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
           className={`relative z-10 w-full h-full rounded-r-xl rounded-l-sm bg-gradient-to-br ${theme.coverClass} border border-white/15 shadow-[4px_10px_22px_rgba(15,23,42,0.34)] flex overflow-hidden`}
         >
           {/* Left Spine Ridge + Binding Groove */}
-          <div className={`w-4 shrink-0 ${theme.spineClass} border-r border-white/15 flex flex-col justify-between py-4 items-center shadow-inner`}>
+          <div className={`w-3.5 sm:w-4 shrink-0 ${theme.spineClass} border-r border-white/15 flex flex-col justify-between py-4 items-center shadow-inner`}>
             <span className="w-full h-[2px] bg-amber-300/45" />
             <span className="w-full h-[2px] bg-amber-300/45" />
           </div>
 
           {/* Inner Cover Frame */}
-          <div className="flex-1 p-3.5 flex flex-col justify-between relative text-white">
+          <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between relative text-white">
             {/* Subtle Gold Embossed Border */}
             <div className="absolute inset-2 rounded-md border border-amber-200/25 pointer-events-none" aria-hidden="true" />
 
@@ -71,13 +71,13 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
             </div>
 
             {/* Center Gold-Foil Title & Subtitle */}
-            <div className="relative z-10 my-auto space-y-1.5 text-left px-0.5">
-              <div className="w-6 h-[2px] bg-amber-300/60 rounded-full" />
-              <h3 className="font-headline-sm text-[15px] leading-snug font-bold text-white drop-shadow-xs line-clamp-3">
+            <div className="relative z-10 my-auto space-y-1 sm:space-y-1.5 text-left px-0.5">
+              <div className="w-5 sm:w-6 h-[2px] bg-amber-300/60 rounded-full" />
+              <h3 className="font-headline-sm text-[13px] sm:text-[15px] leading-snug font-bold text-white drop-shadow-xs line-clamp-3">
                 {book.title}
               </h3>
               {book.subtitle && (
-                <p className="text-[11px] leading-snug text-white/75 line-clamp-2">
+                <p className="text-[10px] sm:text-[11px] leading-snug text-white/75 line-clamp-2">
                   {book.subtitle}
                 </p>
               )}
@@ -109,7 +109,7 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
             e.stopPropagation();
             onDelete(book);
           }}
-          className="absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-outline hover:text-error shadow-sm opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
+          className="absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-outline hover:text-error shadow-sm opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
           title={`移出《${book.title}》`}
           aria-label={`移出《${book.title}》`}
         >

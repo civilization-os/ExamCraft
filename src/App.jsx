@@ -208,6 +208,7 @@ purgeLegacyMockData();
 
 export default function App() {
   const [currentPath, setCurrentPathState] = useState(getPathFromLocation);
+  const [isReadingCourseBook, setIsReadingCourseBook] = useState(false);
   const [currentUser, setCurrentUser] = useState(getStoredUser);
   const [isGuestMode, setIsGuestMode] = useState(() => localStorage.getItem('examcraft_guest_mode') === 'true');
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
@@ -350,6 +351,9 @@ export default function App() {
 
   const setCurrentPath = useCallback((path) => {
     const nextPath = APP_PATHS.has(path) ? path : 'exam-generator';
+    if (nextPath !== 'courses') {
+      setIsReadingCourseBook(false);
+    }
     const nextHash = `#/${nextPath}`;
     if (window.location.hash !== nextHash) window.history.pushState({ path: nextPath }, '', nextHash);
     setCurrentPathState(nextPath);
@@ -752,8 +756,8 @@ export default function App() {
 
       {/* Main Container */}
       <main id="main-content" tabIndex={-1} className={`flex-1 flex flex-col focus:outline-none ${!isFullScreenMode ? (migrationNotice ? 'pb-16 lg:pb-0' : 'pt-14 pb-16 lg:pb-0') : ''}`}>
-        {/* Secondary Room Capsule Sub-Navigation Bar (自习室 / 档案室) */}
-        {!isFullScreenMode && (() => {
+        {/* Secondary Room Capsule Sub-Navigation Bar (自习室 / 档案室) — 阅读单本教材时隐去以免顶栏双层套娃 */}
+        {!isFullScreenMode && !(currentPath === 'courses' && isReadingCourseBook) && (() => {
           const activeRoom = getActiveRoomByPath(currentPath);
           if (!activeRoom || activeRoom.subItems.length === 0) return null;
           return (
@@ -825,7 +829,7 @@ export default function App() {
         )}
 
         {currentPath === 'courses' && (
-          <CoursesView />
+          <CoursesView onBookActiveChange={setIsReadingCourseBook} />
         )}
 
         {currentPath === 'exam-generator' && (

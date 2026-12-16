@@ -102,9 +102,24 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       return `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline font-medium">${text}</a>`;
     });
 
+    // 7.5 Unordered Markdown lists (- item or * item at line start)
+    str = str.replace(/(?:^|\n)((?:[ \t]*[-*]\s+[^\n]+(?:\n|$))+)/g, (match, block) => {
+      const items = block
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.replace(/^[ \t]*[-*]\s+/, '').trim())
+        .filter(Boolean)
+        .map((item) => `<li class="leading-7">${item}</li>`)
+        .join('');
+      const leadingBreak = match.startsWith('\n') ? '\n' : '';
+      return `${leadingBreak}<ul class="list-disc pl-5 space-y-2 my-2.5">${items}</ul>`;
+    });
+
     // 8. Line breaks & paragraph spacing
     str = str.replace(/\n\n/g, '<div class="h-2"></div>');
     str = str.replace(/\n/g, '<br/>');
+    str = str.replace(/(?:<div class="h-2"><\/div>|<br\/>)+\s*(<ul )/g, '$1');
+    str = str.replace(/(<\/ul>)\s*(?:<div class="h-2"><\/div>|<br\/>)+/g, '$1');
 
     // 8.1 Highlight vocabulary words if provided (only on text nodes outside HTML tags and math placeholders)
     if (Array.isArray(highlightWords) && highlightWords.length > 0) {

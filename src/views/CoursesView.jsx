@@ -104,7 +104,7 @@ async function requestAiCourseTutor({ subject, bookTitle, referenceTextbook, cha
 /**
  * 课程模块 — 按科目分架陈列的 3D 书架 + 整页大纲学习视图 + AI 生成课程大纲
  */
-export default function CoursesView() {
+export default function CoursesView({ onBookActiveChange } = {}) {
   const [books, setBooks] = useState(loadStoredBooks);
   const [customSubjects, setCustomSubjects] = useState(getCustomSubjects);
   const [selectedSubject, setSelectedSubject] = useState('全部科目');
@@ -163,6 +163,11 @@ export default function CoursesView() {
     () => books.find((b) => b.id === activeBookId) || null,
     [books, activeBookId]
   );
+
+  useEffect(() => {
+    onBookActiveChange?.(Boolean(activeBook));
+    return () => onBookActiveChange?.(false);
+  }, [activeBook, onBookActiveChange]);
 
   const allSubjects = useMemo(() => {
     const merged = [...DEFAULT_SUBJECTS, ...customSubjects];
@@ -591,9 +596,9 @@ export default function CoursesView() {
   }
 
   return (
-    <div className="w-full max-w-[1560px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-6">
+    <div className="w-full max-w-[1560px] mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-20 lg:pb-8 space-y-5 sm:space-y-6">
       {/* Top Study Bookshelf Header */}
-      <div className="rounded-2xl border border-amber-900/15 dark:border-slate-700/80 bg-gradient-to-br from-[#fdfbf7] via-[#f8f3e8] to-[#f1e9d8] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-5 sm:p-6 shadow-xs">
+      <div className="rounded-2xl border border-amber-900/15 dark:border-slate-700/80 bg-gradient-to-br from-[#fdfbf7] via-[#f8f3e8] to-[#f1e9d8] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-4 sm:p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -632,30 +637,30 @@ export default function CoursesView() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="flex items-center gap-4 px-4 py-2 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-amber-900/10 dark:border-slate-700 text-xs">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
+            <div className="flex items-center justify-between sm:justify-start gap-3 sm:gap-4 px-3.5 sm:px-4 py-2 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-amber-900/10 dark:border-slate-700 text-xs">
               <div>
                 <div className="text-slate-400 dark:text-slate-500">上架书册</div>
-                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">{books.length} 本</div>
+                <div className="font-mono text-sm sm:text-base font-bold text-slate-800 dark:text-white">{books.length} 本</div>
               </div>
               <div className="w-px h-6 bg-amber-900/10 dark:bg-slate-700" />
               <div>
                 <div className="text-slate-400 dark:text-slate-500">涵盖科目</div>
-                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">
+                <div className="font-mono text-sm sm:text-base font-bold text-slate-800 dark:text-white">
                   {new Set(books.map((b) => b.subject)).size} 科
                 </div>
               </div>
               <div className="w-px h-6 bg-amber-900/10 dark:bg-slate-700" />
               <div>
                 <div className="text-slate-400 dark:text-slate-500">大纲章数</div>
-                <div className="font-mono text-base font-bold text-slate-800 dark:text-white">{totalChapters} 章</div>
+                <div className="font-mono text-sm sm:text-base font-bold text-slate-800 dark:text-white">{totalChapters} 章</div>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => openCreateModal()}
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium shadow-xs hover:bg-primary/90 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium shadow-xs hover:bg-primary/90 transition-colors"
             >
               <span className="material-symbols-outlined text-[18px]">library_add</span>
               <span>新建科目书本</span>
@@ -664,8 +669,8 @@ export default function CoursesView() {
         </div>
 
         {/* Subject Filter Pills + Search */}
-        <div className="mt-5 pt-4 border-t border-amber-900/10 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+        <div className="mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-amber-900/10 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap sm:overflow-visible -mx-1 px-1">
             {['全部科目', ...allSubjects].map((sub) => {
               const isSelected = selectedSubject === sub;
               const count = sub === '全部科目'
@@ -679,7 +684,7 @@ export default function CoursesView() {
                     playPaperSlideSound();
                     setSelectedSubject(sub);
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
+                  className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
                     isSelected
                       ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xs'
                       : 'bg-white/75 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border border-amber-900/10 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800'
@@ -703,7 +708,7 @@ export default function CoursesView() {
                 setIsAddSubjectOpen(true);
                 playPaperSlideSound();
               }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border border-dashed border-primary/40 text-primary hover:bg-primary/5 transition-colors"
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium border border-dashed border-primary/40 text-primary hover:bg-primary/5 transition-colors"
             >
               <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
               <span>新建科目 · AI 建大纲</span>
@@ -749,8 +754,8 @@ export default function CoursesView() {
                 </button>
               </div>
 
-              <div className="relative rounded-2xl bg-gradient-to-b from-[#f6f1e6]/70 to-[#ebe2cf]/85 dark:from-slate-900/70 dark:to-slate-900/95 border border-amber-900/10 dark:border-slate-800 px-5 sm:px-7 pt-7 pb-3">
-                <div className="flex flex-wrap items-end gap-6 sm:gap-8 pb-4">
+              <div className="relative rounded-2xl bg-gradient-to-b from-[#f6f1e6]/70 to-[#ebe2cf]/85 dark:from-slate-900/70 dark:to-slate-900/95 border border-amber-900/10 dark:border-slate-800 px-3 sm:px-7 pt-5 sm:pt-7 pb-3">
+                <div className="grid grid-cols-2 justify-items-center sm:flex sm:flex-wrap sm:items-end gap-4 sm:gap-8 pb-4">
                   <AnimatePresence>
                     {shelfBooks.map((book) => (
                       <SubjectBookShelfCard
@@ -821,7 +826,7 @@ export default function CoursesView() {
               exit={{ opacity: 0, scale: 0.96, y: 10 }}
               onSubmit={handleCreateBook}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-6 space-y-4 my-auto"
+              className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-4 sm:p-6 space-y-4 my-auto"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-headline-sm text-lg font-bold text-slate-900 dark:text-white">

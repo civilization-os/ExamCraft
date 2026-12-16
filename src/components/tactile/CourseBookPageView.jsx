@@ -11,6 +11,133 @@ function cleanText(text) {
 }
 
 /**
+ * 将无换行或少换行长段「定义」安全拆分为结构化段落与分条列表（严格隔离 LaTeX 公式，同时适配理科数学与 408/计算机课程）
+ */
+function formatStructuredDefinition(rawText) {
+  const cleaned = cleanText(rawText);
+  if (!cleaned) return '';
+
+  const hasListOrMultiBreak = /\n\s*[-*•]\s+|\n\s*\d+[.、]\s+|\n{2,}/.test(cleaned);
+  if (hasListOrMultiBreak || cleaned.length < 120) {
+    return cleaned;
+  }
+
+  const mathTokens = [];
+  const masked = cleaned
+    // 把原有的单换行段落升级为双换行段落，便于拉开层级间距
+    .replace(/\n+/g, '\n\n')
+    .replace(/(\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g, (match) => {
+      const idx = mathTokens.push(match) - 1;
+      return `__MATH_TOKEN_${idx}__`;
+    });
+
+  const clauseLeadPattern =
+    /(^|[。；;：:\n]\s*)((?:有界性|单调性|奇偶性|周期性|连续性|可微性|可导性|可积性|分段函数|初等函数|反函数|复合函数|隐函数|基本性质|核心性质|常用性质|判定定理|充要条件|充分条件|必要条件|几何意义|物理意义|成立条件|适用条件|约束条件|前提条件|存储结构|时间复杂度|空间复杂度|推论\s*\d*|注\s*\d*|性质\s*\d+[：:]|逻辑上|其中|两(?:个)?函数相同)(?:[：:指是为要求称为]|当且仅当)?)/g;
+
+  const keepPeriod = (sep) => (sep && sep.includes('。') ? '。' : '');
+  const endParagraphPeriod = (sep) => (sep && /[。；;]/.test(sep) ? '。' : '');
+
+  // 把类似「性质均在指定区间 ... 上讨论：」的过渡短句提升为小节引语并断行
+  let formatted = masked.replace(
+    /(^|[。；;\n]\s*)([^。；;\n]{2,36}讨论[：:])/g,
+    (_, sep, intro) => `${endParagraphPeriod(sep)}${sep ? '\n\n' : ''}**${intro.trim()}**\n`
+  );
+
+  formatted = formatted.replace(clauseLeadPattern, (full, sep, lead) => {
+    const cleanLead = lead.trim();
+    const isIntro = /^(其中|两(?:个)?函数相同|逻辑上)/.test(cleanLead);
+    if (!sep && isIntro) return `**${cleanLead}**`;
+    if (isIntro) return `${endParagraphPeriod(sep)}\n\n**${cleanLead}**`;
+    const isConditionBlock = /^(成立条件|适用条件|约束条件|前提条件|存储结构|时间复杂度|空间复杂度)/.test(cleanLead);
+    const baseLabel = cleanLead.replace(/[：:指是为要求称为]+$/, '').trim();
+    if (isConditionBlock) {
+      return `${endParagraphPeriod(sep)}\n\n**${baseLabel}**：`;
+    }
+    const tailVerb = cleanLead.slice(baseLabel.length);
+    const bodyLead = tailVerb && !/^[：:]$/.test(tailVerb) ? tailVerb : '';
+    return `${keepPeriod(sep)}\n- **${baseLabel}**：${bodyLead}`;
+  });
+
+  // 处理形如「常见基本操作包括：A；B；C。后续说明」的长段枚举（适配 408 / 理工科 API 或性质清单）
+  formatted = formatted
+    .split('\n')
+    .map((line) => {
+      if (!line || line.startsWith('- ') || line.startsWith('**')) return line;
+      const enumMatch = line.match(/^([^：\n]{2,42}(?:包括|如下|分为|包含|有)[：:])\s*(.+)$/);
+      if (enumMatch && enumMatch[2].includes('；')) {
+        const header = `**${enumMatch[1]}**`;
+        const rest = enumMatch[2];
+        const periodIdx = rest.indexOf('。');
+        const enumPart = periodIdx !== -1 ? rest.slice(0, periodIdx + 1) : rest;
+        const tailPart = periodIdx !== -1 ? rest.slice(periodIdx + 1).trim() : '';
+        const items = enumPart.split(/；\s*/).filter(Boolean);
+        if (items.length >= 2) {
+          const bullets = items.map((it) => `- ${it.trim()}`).join('\n');
+          return tailPart ? `${header}\n\n${bullets}\n\n${tailPart}` : `${header}\n\n${bullets}`;
+        }
+      }
+      return line;
+    })
+    .join('\n');
+
+  formatted = formatted.replace(/\n{3,}/g, '\n\n');
+
+  // 拆分列表项内部仍用中文分号并列的多条内容
+  formatted = formatted
+    .split('\n')
+    .map((line) => {
+      if (line.startsWith('- ') && line.includes('；')) {
+        const parts = line.split(/；\s*/).filter(Boolean);
+        if (parts.length >= 3) {
+          return parts
+            .map((p, idx) => (idx === 0 ? p : `- ${p.replace(/^(?:且|并|或)/, '')}`))
+            .join('\n');
+        }
+      }
+      return line;
+    })
+    .join('\n');
+
+  // 仅在普通段落与第一条 `- ` 列表之间保留空行，使多条 `- ` 合并为一个完整 <ul>
+  const normalizedLines = [];
+  formatted.split('\n').forEach((line) => {
+    const isList = line.startsWith('- ');
+    const prev = normalizedLines[normalizedLines.length - 1];
+    if (isList && prev !== undefined && prev !== '' && !prev.startsWith('- ')) {
+      normalizedLines.push('');
+    }
+    normalizedLines.push(line);
+  });
+  formatted = normalizedLines.join('\n');
+
+  // 为 408 / 计算机代码签名（如 InitList(&L)、ListInsert(&L,i,e)）加上行内代码高亮
+  formatted = formatted.replace(
+    /(?<!`)\b([A-Za-z][A-Za-z0-9_]{1,28}\([^()\n]{0,30}\))(?!`)/g,
+    '`$1`'
+  );
+
+  // 轻量高亮核心概念词（仅匹配非数学公式、非代码签名区间）
+  [
+    '定义域',
+    '值域',
+    '对应法则',
+    '唯一确定',
+    '有限序列',
+    '直接前驱',
+    '直接后继',
+    '逻辑结构',
+    '顺序存储',
+    '链式存储',
+    '位序'
+  ].forEach((kw) => {
+    const kwRegex = new RegExp(`(?<!\\*\\*)(${kw})(?!\\*\\*)`, 'g');
+    formatted = formatted.replace(kwRegex, '**$1**');
+  });
+
+  return formatted.replace(/__MATH_TOKEN_(\d+)__/g, (_, idx) => mathTokens[Number(idx)] || '');
+}
+
+/**
  * 在线课堂三栏学习工作台
  * 左栏：教材目录树（可收起）
  * 中栏：纯粹的教材正文、活插图、推导、例题与随堂检验
@@ -30,17 +157,31 @@ export default function CourseBookPageView({
   const [chapterIndex, setChapterIndex] = useState(0);
   const [topicIndex, setTopicIndex] = useState(0);
   const [flipDirection, setFlipDirection] = useState(1);
-  const [isOutlineOpen, setIsOutlineOpen] = useState(true);
+  const [isOutlineOpen, setIsOutlineOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsOutlineOpen(false);
+    }
+  }, [book?.id]);
   const [rightPanel, setRightPanel] = useState(null); // null | 'tutor' | 'notes'
 
   // 随堂互动状态
   const [showExampleAnalysis, setShowExampleAnalysis] = useState(false);
   const [selectedQuizOption, setSelectedQuizOption] = useState(null);
 
-  // 右侧 AI 助教状态（按小节保留对话）
+  // 右侧 AI 助教与课堂笔记增强状态
   const [tutorQuestion, setTutorQuestion] = useState('');
   const [tutorThreadByTopic, setTutorThreadByTopic] = useState({});
   const [isTutorThinking, setIsTutorThinking] = useState(false);
+  const [quotedSelection, setQuotedSelection] = useState('');
+  const [showCommandMenu, setShowCommandMenu] = useState(false);
+  const [notesSaveState, setNotesSaveState] = useState('saved'); // 'saving' | 'saved'
+  const [isPolishingNotes, setIsPolishingNotes] = useState(false);
+  const notesSaveTimerRef = useRef(null);
+  const notesTextareaRef = useRef(null);
 
   // 侧栏新增章节/小节状态
   const [newChapterTitle, setNewChapterTitle] = useState('');
@@ -153,6 +294,9 @@ export default function CourseBookPageView({
     setFlipDirection(isForward ? 1 : -1);
     setChapterIndex(cIdx);
     setTopicIndex(tIdx);
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setIsOutlineOpen(false);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -206,6 +350,12 @@ export default function CourseBookPageView({
 
   const handleTopicNotesChange = (notesValue) => {
     if (!onUpdateBook || !activeTopic) return;
+    setNotesSaveState('saving');
+    if (notesSaveTimerRef.current) clearTimeout(notesSaveTimerRef.current);
+    notesSaveTimerRef.current = setTimeout(() => {
+      setNotesSaveState('saved');
+    }, 360);
+
     const nextChapters = chapters.map((ch, idx) => {
       if (idx !== safeChapterIndex) return ch;
       return {
@@ -218,11 +368,105 @@ export default function CourseBookPageView({
     onUpdateBook({ ...book, chapters: nextChapters });
   };
 
+  useEffect(() => {
+    return () => {
+      if (notesSaveTimerRef.current) clearTimeout(notesSaveTimerRef.current);
+    };
+  }, []);
+
+  // 提取当前小节最具代表性的完整公式或核心句作为一键引用兜底
+  const getTopicQuickQuote = () => {
+    const rawDef = cleanText(activeTopic?.definition || activeTopic?.keyPoints || activeTopic?.focusPoint || '');
+    const mathTokens = rawDef.match(/\$\$[\s\S]*?\$\$|\$[^$\n]+\$/g) || [];
+    const substantiveFormula = mathTokens.find((tok) => tok.replace(/\$/g, '').trim().length >= 6);
+    if (substantiveFormula) {
+      return `${activeTopic.title} 核心表达：${substantiveFormula}`;
+    }
+    return rawDef.slice(0, 88) + (rawDef.length > 88 ? '…' : '');
+  };
+
+  // 监听正文选区，若在学习区划词且非输入框，捕获为动态上下文引用
+  const handleArticleSelection = () => {
+    if (typeof window === 'undefined') return;
+    const sel = window.getSelection?.();
+    const text = sel ? String(sel.toString() || '').trim() : '';
+    if (text.length >= 4 && text.length <= 220) {
+      setQuotedSelection(text);
+    }
+  };
+
+  // 向笔记光标处插入 Markdown / 公式 / 引用片段
+  const insertSnippetToNotes = (snippet, wrapSelection = false) => {
+    const currentText = activeTopic?.notes || '';
+    const el = notesTextareaRef.current;
+    if (!el) {
+      handleTopicNotesChange(currentText ? `${currentText}\n${snippet}` : snippet);
+      return;
+    }
+    const start = el.selectionStart ?? currentText.length;
+    const end = el.selectionEnd ?? currentText.length;
+    const selected = currentText.slice(start, end);
+    let insertion = snippet;
+    let cursorOffset = snippet.length;
+    if (wrapSelection) {
+      const token = snippet;
+      const inner = selected || (token === '**' ? '重点内容' : 'x');
+      insertion = `${token}${inner}${token}`;
+      cursorOffset = token.length + inner.length;
+    }
+    const nextText = `${currentText.slice(0, start)}${insertion}${currentText.slice(end)}`;
+    handleTopicNotesChange(nextText);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + (wrapSelection && !selected ? snippet.length : cursorOffset);
+      el.setSelectionRange(pos, pos);
+    });
+  };
+
+  const handleExportNotesMarkdown = () => {
+    const content = activeTopic?.notes || '';
+    const md = `# ${book.title} - ${activeTopic?.title || '课堂笔记'}\n\n${content}\n`;
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${book.title}-${activeTopic?.title || '笔记'}.md`.replace(/[\\/:*?"<>|]/g, '_');
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePolishNotes = async () => {
+    const draft = (activeTopic?.notes || '').trim();
+    if (!draft || !onAiAskTutor || isPolishingNotes) return;
+    setIsPolishingNotes(true);
+    try {
+      const polished = await onAiAskTutor({
+        book,
+        chapter: activeChapter,
+        topic: activeTopic,
+        question: `请将下面这份「${activeTopic.title}」的课堂笔记碎片整理并润色为结构清晰的 Markdown 笔记（保留数学公式规范使用 $...$ / $$...$$，不要闲聊，直接输出整理后的笔记正文）：\n\n${draft}`,
+        history: []
+      });
+      if (polished && polished.trim()) {
+        handleTopicNotesChange(polished.trim());
+      }
+    } finally {
+      setIsPolishingNotes(false);
+    }
+  };
+
   const handleAskTutor = async (customPrompt = null) => {
-    const q = (customPrompt || tutorQuestion).trim();
-    if (!q || !onAiAskTutor || isTutorThinking) return;
+    const rawQ = (customPrompt || tutorQuestion).trim();
+    if (!rawQ || !onAiAskTutor || isTutorThinking) return;
+    const q = quotedSelection && !customPrompt
+      ? `【引用片段】${quotedSelection}\n\n我的问题：${rawQ}`
+      : rawQ;
     setRightPanel('tutor');
-    if (!customPrompt) setTutorQuestion('');
+    setShowCommandMenu(false);
+    if (!customPrompt) {
+      setTutorQuestion('');
+      setQuotedSelection('');
+    }
 
     const topicId = activeTopic.id;
     const prevMsgs = tutorThreadByTopic[topicId] || [];
@@ -324,16 +568,16 @@ export default function CourseBookPageView({
       transition={{ duration: 0.16 }}
       className="w-full flex-1 flex flex-col bg-[#fcfaf4] dark:bg-slate-950"
     >
-      {/* Classroom Single-Row Header Bar */}
-      <div className="sticky top-14 z-20 border-b border-amber-900/10 dark:border-slate-800 bg-[#faf7ef]/95 dark:bg-slate-900/95 backdrop-blur-xs px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Classroom Single-Row Header Bar (solid surface prevents scrolled text bleed-through) */}
+      <div className="sticky top-14 z-20 border-b border-slate-200/80 dark:border-slate-800 bg-[#fcfaf4] dark:bg-slate-950 px-3 sm:px-6 py-2 min-h-12 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={() => {
               playPaperSlideSound();
               onBack?.();
             }}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-amber-900/12 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-slate-700 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-900/5 dark:hover:text-white dark:hover:bg-slate-800 transition-colors"
           >
             <span className="material-symbols-outlined text-[15px]">arrow_back</span>
             <span>书架</span>
@@ -342,10 +586,10 @@ export default function CourseBookPageView({
           <button
             type="button"
             onClick={() => setIsOutlineOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium transition-colors ${
               isOutlineOpen
-                ? 'bg-amber-900/5 dark:bg-slate-800 border-amber-900/12 dark:border-slate-700 text-slate-700 dark:text-slate-200'
-                : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-transparent'
+                ? 'bg-primary/10 text-primary dark:bg-primary/20'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-900/5 dark:hover:bg-slate-800'
             }`}
             title={isOutlineOpen ? '收起左侧目录' : '展开左侧目录'}
           >
@@ -355,11 +599,13 @@ export default function CourseBookPageView({
             <span className="hidden sm:inline">{isOutlineOpen ? '目录' : '展开目录'}</span>
           </button>
 
-          <div className="flex items-center gap-1.5 min-w-0 text-xs pl-1">
+          <span className="text-slate-300 dark:text-slate-700 text-xs" aria-hidden="true">/</span>
+
+          <div className="flex items-center gap-1.5 min-w-0 text-xs">
             <span className={`px-1.5 py-0.5 rounded font-bold font-label-mono shrink-0 ${badgeStyle}`}>
               {book.subject}
             </span>
-            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[180px] sm:max-w-xs">
+            <span className="font-semibold text-slate-800 dark:text-slate-100 truncate max-w-[108px] sm:max-w-xs">
               《{book.title}》
             </span>
             <span className="hidden xl:inline text-slate-300 dark:text-slate-700">|</span>
@@ -371,11 +617,11 @@ export default function CourseBookPageView({
 
         {/* Right Classroom Tools: Progress + Docked Notes + Docked AI Tutor + Subtle Refresh */}
         <div className="flex items-center gap-1.5 sm:gap-2">
-          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-slate-800 border border-amber-900/10 dark:border-slate-700 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+          <div className="hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-900 text-[11px] font-mono text-slate-500 dark:text-slate-400">
             <span>{bookStats.completedTopics}/{bookStats.totalTopics}</span>
-            <div className="w-12 h-1.5 rounded-full bg-amber-900/10 dark:bg-slate-700 overflow-hidden">
+            <div className="w-12 h-1.5 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
               <div
-                className="h-full rounded-full bg-emerald-600 transition-all duration-300"
+                className="h-full rounded-full bg-primary transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -384,40 +630,42 @@ export default function CourseBookPageView({
           <button
             type="button"
             onClick={() => toggleRightPanel('notes')}
-            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
               rightPanel === 'notes'
-                ? 'bg-amber-600 text-white border-amber-600 shadow-2xs'
-                : 'bg-white dark:bg-slate-800 border-amber-900/15 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-slate-700'
+                ? 'bg-primary text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-900/5 dark:hover:text-white dark:hover:bg-slate-800'
             }`}
           >
             <span className="material-symbols-outlined text-[15px]">edit_note</span>
-            <span>课堂笔记</span>
+            <span className="hidden sm:inline">课堂笔记</span>
+            <span className="sm:hidden">笔记</span>
             {hasNotes && rightPanel !== 'notes' && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" aria-hidden="true" />
+              <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
             )}
           </button>
 
           <button
             type="button"
             onClick={() => toggleRightPanel('tutor')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
               rightPanel === 'tutor'
-                ? 'bg-indigo-600 text-white border-indigo-600 shadow-2xs'
-                : 'bg-white dark:bg-slate-800 border-amber-900/15 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-indigo-50/70 dark:hover:bg-slate-700'
+                ? 'bg-primary text-white shadow-2xs'
+                : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 hover:bg-slate-900/5 dark:hover:text-white dark:hover:bg-slate-800'
             }`}
           >
             <span className="material-symbols-outlined text-[15px]">forum</span>
-            <span>AI 助教</span>
+            <span className="hidden sm:inline">AI 助教</span>
+            <span className="sm:hidden">助教</span>
           </button>
 
-          <div className="w-px h-4 bg-amber-900/15 dark:bg-slate-700 mx-0.5 hidden sm:block" />
+          <div className="w-px h-4 bg-slate-200 dark:bg-slate-800 mx-0.5 hidden sm:block" />
 
           <button
             type="button"
             disabled={Boolean(explainingTopicId)}
             onClick={() => onAiExplainTopic?.(book, safeChapterIndex, activeTopic)}
             title="重新生成本节讲义"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-amber-900/5 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
             aria-label="重新生成本节讲义"
           >
             <span className={`material-symbols-outlined text-[17px] block ${isExplainingCurrent ? 'animate-spin' : ''}`}>
@@ -430,7 +678,7 @@ export default function CourseBookPageView({
             disabled={isAiGenerating}
             onClick={() => onAiRegenerateOutline?.(book)}
             title="按标准教材重新编排整本大纲"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-amber-900/5 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
             aria-label="重新编排课程大纲"
           >
             <span className={`material-symbols-outlined text-[17px] block ${isAiGenerating ? 'animate-spin' : ''}`}>
@@ -450,7 +698,26 @@ export default function CourseBookPageView({
 
         {/* PANE 1: Collapsible Left Chapter Outline Rail */}
         {isOutlineOpen && (
-          <aside className="lg:w-[244px] xl:w-[258px] shrink-0 border-b lg:border-b-0 lg:border-r border-amber-900/10 dark:border-slate-800 bg-[#f6f1e6] dark:bg-slate-900/95 lg:sticky lg:top-[101px] lg:h-[calc(100vh-101px)] flex flex-col p-3">
+          <>
+            <div
+              className="fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[1px] lg:hidden"
+              onClick={() => setIsOutlineOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="fixed inset-y-0 left-0 z-50 w-[82vw] max-w-[300px] shadow-2xl lg:shadow-none lg:static lg:w-[244px] xl:w-[258px] shrink-0 border-r border-slate-200/80 dark:border-slate-800 bg-[#f6f1e6] dark:bg-slate-900/95 lg:sticky lg:top-[105px] lg:h-[calc(100vh-105px)] flex flex-col p-3 pt-4 lg:pt-3 overflow-y-auto">
+              <div className="flex items-center justify-between pb-2 mb-2 border-b border-amber-900/10 dark:border-slate-800 lg:hidden">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate">
+                  《{book.title}》目录
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsOutlineOpen(false)}
+                  className="p-1 rounded-md text-slate-500 hover:bg-amber-900/10 dark:text-slate-400 dark:hover:bg-slate-800"
+                  aria-label="关闭目录"
+                >
+                  <span className="material-symbols-outlined text-[18px]">close</span>
+                </button>
+              </div>
             <div className="flex items-center justify-between px-1.5 pb-2 mb-2 border-b border-amber-900/10 dark:border-slate-800">
               <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
                 目录 ({chapters.length}章)
@@ -589,10 +856,14 @@ export default function CourseBookPageView({
               </details>
             )}
           </aside>
+          </>
         )}
 
         {/* PANE 2: Pure Editorial Textbook Main Content Stage */}
-        <main className="flex-1 min-w-0 px-5 sm:px-10 lg:px-12 py-6 sm:py-8">
+        <main
+          onMouseUp={handleArticleSelection}
+          className="flex-1 min-w-0 px-4 sm:px-10 lg:px-12 pt-7 sm:pt-9 pb-5 sm:pb-8 overflow-x-hidden"
+        >
           <AnimatePresence mode="wait" initial={false}>
             <motion.article
               key={activeTopic?.id}
@@ -600,10 +871,10 @@ export default function CourseBookPageView({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: flipDirection > 0 ? -10 : 10 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="max-w-3xl xl:max-w-4xl mx-auto space-y-8 pb-14"
+              className="max-w-3xl xl:max-w-4xl mx-auto space-y-9 sm:space-y-11 pb-24 lg:pb-16 min-w-0"
             >
-              {/* Lesson Title & Subtle Prerequisites Line */}
-              <header className="space-y-3 pb-6 border-b border-amber-900/12 dark:border-slate-800">
+              {/* Lesson Title & Plain-Text Prerequisites */}
+              <header className="space-y-3 pb-6 border-b border-slate-200/80 dark:border-slate-800">
                 <div className="flex items-center justify-between gap-3">
                   <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
                     {activeChapter.title} · {safeTopicIndex + 1} / {activeTopics.length}
@@ -611,10 +882,10 @@ export default function CourseBookPageView({
                   <button
                     type="button"
                     onClick={handleToggleTopicCompleted}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium shrink-0 transition-colors ${
                       activeTopic.completed
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-emerald-500'
+                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary'
                     }`}
                   >
                     <span className="material-symbols-outlined text-[14px]">
@@ -624,23 +895,27 @@ export default function CourseBookPageView({
                   </button>
                 </div>
 
-                <h1 className="font-headline-sm text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white leading-snug">
+                <h1 className="font-headline-sm text-2xl sm:text-[30px] font-bold text-slate-900 dark:text-white leading-snug tracking-tight">
                   <MathMarkdown content={activeTopic.title} />
                 </h1>
 
                 {prereqs.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
-                    <span className="text-slate-400 dark:text-slate-500 mr-0.5">先修：</span>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    <span className="shrink-0">先修：</span>
                     {prereqs.map((pre, pIdx) => (
-                      <button
-                        key={pIdx}
-                        type="button"
-                        title="点击在右侧 AI 助教中回顾该先修知识"
-                        onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
-                        className="px-2.5 py-0.5 rounded-full bg-amber-900/[0.06] dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-indigo-50 hover:text-indigo-700 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-300 transition-colors"
-                      >
-                        <MathMarkdown content={pre} />
-                      </button>
+                      <React.Fragment key={pIdx}>
+                        {pIdx > 0 && (
+                          <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                        )}
+                        <button
+                          type="button"
+                          title="点击在右侧 AI 助教中回顾该先修知识"
+                          onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
+                          className="hover:text-primary hover:underline underline-offset-4 transition-colors text-left cursor-pointer"
+                        >
+                          <MathMarkdown content={pre} />
+                        </button>
+                      </React.Fragment>
                     ))}
                   </div>
                 )}
@@ -653,26 +928,26 @@ export default function CourseBookPageView({
                 )}
               </header>
 
-              {/* Subtle Margin Highlights: Key Point & Common Pitfall */}
+              {/* Container Style 1: Soft-Tinted Semantic Pair (Primary Blue + Single Alert Rose) */}
               {(activeTopic.focusPoint || activeTopic.commonPitfall) && (
-                <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <section className="grid grid-cols-1 md:grid-cols-2 items-stretch gap-4">
                   {activeTopic.focusPoint && (
-                    <div className="border-l-2 border-amber-500 pl-4 py-1 space-y-1">
-                      <div className="text-xs font-bold tracking-wider uppercase text-amber-800 dark:text-amber-400">
+                    <div className="h-full flex flex-col rounded-xl bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 px-4 sm:px-5 py-4 space-y-1.5">
+                      <div className="text-xs font-bold tracking-wider text-primary">
                         核心要点
                       </div>
-                      <div className="text-[15px] leading-7 text-slate-900 dark:text-slate-100">
+                      <div className="text-[14.5px] leading-7 text-slate-800 dark:text-slate-100">
                         <MathMarkdown content={cleanText(activeTopic.focusPoint)} />
                       </div>
                     </div>
                   )}
 
                   {activeTopic.commonPitfall && (
-                    <div className="border-l-2 border-rose-400 pl-4 py-1 space-y-1">
-                      <div className="text-xs font-bold tracking-wider uppercase text-rose-700 dark:text-rose-400">
+                    <div className="h-full flex flex-col rounded-xl bg-rose-50/75 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-900/50 px-4 sm:px-5 py-4 space-y-1.5">
+                      <div className="text-xs font-bold tracking-wider text-rose-700 dark:text-rose-400">
                         易错辨析
                       </div>
-                      <div className="text-[15px] leading-7 text-slate-700 dark:text-slate-300">
+                      <div className="text-[14.5px] leading-7 text-slate-700 dark:text-slate-300">
                         <MathMarkdown content={cleanText(activeTopic.commonPitfall)} />
                       </div>
                     </div>
@@ -680,48 +955,52 @@ export default function CourseBookPageView({
                 </section>
               )}
 
-              {/* Textbook Flow: 1. Why Introduce */}
+              {/* Auxiliary Context (Subdued Editorial Prose — no card border) */}
               {activeTopic.whyNeeded && (
-                <section className="space-y-2">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">引入背景</h2>
-                  <div className="text-[15px] sm:text-base leading-8 text-slate-700 dark:text-slate-200">
+                <section className="space-y-1.5">
+                  <h2 className="text-[13px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+                    引入背景
+                  </h2>
+                  <div className="text-[14.5px] leading-7 text-slate-600 dark:text-slate-300">
                     <MathMarkdown content={cleanText(activeTopic.whyNeeded)} />
                   </div>
                 </section>
               )}
 
-              {/* Textbook Flow: 2. Formal Definition */}
+              {/* Container Style 2 (Anchor): Structured Formal Definition Card */}
               {(activeTopic.definition || activeTopic.keyPoints) && (
-                <section className="space-y-2.5">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">定义</h2>
-                  <div className="rounded-xl bg-white dark:bg-slate-900 border-l-4 border-indigo-600 border-y border-r border-y-slate-200/80 border-r-slate-200/80 dark:border-y-slate-800 dark:border-r-slate-800 px-5 py-4 text-[15px] sm:text-base leading-8 text-slate-900 dark:text-slate-100">
-                    <MathMarkdown content={cleanText(activeTopic.definition || activeTopic.keyPoints)} />
+                <section className="space-y-3">
+                  <h2 className="text-[18px] sm:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white">
+                    定义
+                  </h2>
+                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 border-l-[3px] border-l-primary px-5 sm:px-6 py-5 shadow-2xs text-[15px] leading-8 text-slate-800 dark:text-slate-100 space-y-3 [&_.h-2]:h-4 [&_ul]:mt-3 [&_ul]:space-y-2.5 [&_ul]:list-disc [&_ul]:pl-5 [&_li]:leading-7 [&_li]:text-slate-700 dark:[&_li]:text-slate-200 [&_strong]:font-semibold [&_strong]:text-slate-900 dark:[&_strong]:text-white">
+                    <MathMarkdown content={formatStructuredDefinition(activeTopic.definition || activeTopic.keyPoints)} />
                   </div>
                 </section>
               )}
 
-              {/* Textbook Flow: 3. Intuition + Embedded Interactive Figure */}
-              <section className="space-y-4">
-                {activeTopic.plainIntuition && (
-                  <div className="space-y-2">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">直观理解</h2>
-                    <div className="text-[15px] sm:text-base leading-8 text-slate-700 dark:text-slate-200">
-                      <MathMarkdown content={cleanText(activeTopic.plainIntuition)} />
-                    </div>
+              {/* Auxiliary Intuition + Embedded Interactive Figure */}
+              {activeTopic.plainIntuition && (
+                <section className="space-y-1.5">
+                  <h2 className="text-[13px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
+                    直观理解
+                  </h2>
+                  <div className="text-[14.5px] leading-7 text-slate-600 dark:text-slate-300">
+                    <MathMarkdown content={cleanText(activeTopic.plainIntuition)} />
                   </div>
-                )}
+                </section>
+              )}
 
-                <ConceptVisualFigure book={book} topic={activeTopic} />
-              </section>
+              <ConceptVisualFigure book={book} topic={activeTopic} />
 
               {/* Textbook Flow: 4. Step-by-Step Derivation */}
               <ConceptDerivationStepper topic={activeTopic} />
 
               {/* Textbook Flow: 5. Worked Example */}
               {activeTopic.workedExample && (
-                <section className="space-y-3 pt-2 border-t border-amber-900/10 dark:border-slate-800">
+                <section className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-slate-900 dark:text-white">例题</h2>
+                    <h2 className="text-[18px] sm:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white">例题</h2>
                     <button
                       type="button"
                       onClick={() => setShowExampleAnalysis((prev) => !prev)}
@@ -731,7 +1010,7 @@ export default function CourseBookPageView({
                     </button>
                   </div>
 
-                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-5 py-4 text-[15px] leading-8 text-slate-900 dark:text-white">
+                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 px-5 sm:px-6 py-5 text-[15px] leading-8 text-slate-900 dark:text-white">
                     <MathMarkdown content={activeTopic.workedExample.problem} />
                   </div>
 
@@ -743,8 +1022,8 @@ export default function CourseBookPageView({
                         exit={{ opacity: 0, height: 0 }}
                         className="overflow-hidden"
                       >
-                        <div className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-200/80 dark:border-emerald-900/50 px-5 py-4 text-[15px] leading-8 text-slate-800 dark:text-slate-200">
-                          <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 mb-1">解：</div>
+                        <div className="rounded-xl bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 px-5 sm:px-6 py-4 text-[14.5px] leading-7 text-slate-800 dark:text-slate-200">
+                          <div className="text-xs font-semibold text-primary mb-1.5">解：</div>
                           <MathMarkdown content={activeTopic.workedExample.analysis} />
                         </div>
                       </motion.div>
@@ -755,8 +1034,8 @@ export default function CourseBookPageView({
 
               {/* Textbook Flow: 6. Quick Concept Check */}
               {activeTopic.quickCheck && Array.isArray(activeTopic.quickCheck.options) && (
-                <section className="space-y-3 pt-2 border-t border-amber-900/10 dark:border-slate-800">
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">随堂检验</h2>
+                <section className="space-y-3">
+                  <h2 className="text-[18px] sm:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white">随堂检验</h2>
                   <div className="text-[15px] font-medium text-slate-900 dark:text-white leading-7">
                     <MathMarkdown content={activeTopic.quickCheck.question} />
                   </div>
@@ -810,7 +1089,7 @@ export default function CourseBookPageView({
               )}
 
               {/* Bottom Seamless Lesson Pagination */}
-              <footer className="pt-6 border-t border-amber-900/12 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+              <footer className="pt-6 border-t border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 {prevLesson ? (
                   <button
                     type="button"
@@ -820,7 +1099,7 @@ export default function CourseBookPageView({
                     <span className="material-symbols-outlined text-[16px]">chevron_left</span>
                     <div className="text-left">
                       <div className="text-[10px] text-slate-400">上一节</div>
-                      <div className="font-semibold truncate max-w-[200px]">{prevLesson.topic.title}</div>
+                      <div className="font-semibold truncate max-w-[125px] sm:max-w-[200px]">{prevLesson.topic.title}</div>
                     </div>
                   </button>
                 ) : <div />}
@@ -829,11 +1108,11 @@ export default function CourseBookPageView({
                   <button
                     type="button"
                     onClick={() => navigateToLesson(nextLesson.cIdx, nextLesson.tIdx)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-medium hover:opacity-90 transition-opacity"
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-white text-xs font-medium hover:bg-primary/90 transition-colors"
                   >
                     <div className="text-right">
-                      <div className="text-[10px] opacity-70">下一节</div>
-                      <div className="font-semibold truncate max-w-[200px]">{nextLesson.topic.title}</div>
+                      <div className="text-[10px] opacity-80">下一节</div>
+                      <div className="font-semibold truncate max-w-[125px] sm:max-w-[200px]">{nextLesson.topic.title}</div>
                     </div>
                     <span className="material-symbols-outlined text-[16px]">chevron_right</span>
                   </button>
@@ -848,80 +1127,142 @@ export default function CourseBookPageView({
         {/* PANE 3: Docked Right Classroom Companion Sidebar (AI Tutor / Class Notes) */}
         <AnimatePresence>
           {rightPanel && (
+            <motion.div
+              key="classroom-companion-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setRightPanel(null)}
+              className="fixed inset-0 z-40 bg-slate-950/40 backdrop-blur-[1px] lg:hidden"
+              aria-hidden="true"
+            />
+          )}
+          {rightPanel && (
             <motion.aside
               key="classroom-companion-pane"
               initial={{ opacity: 0, x: 24 }}
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: 24 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="w-full lg:w-[356px] xl:w-[384px] shrink-0 border-t lg:border-t-0 lg:border-l border-amber-900/12 dark:border-slate-800 bg-white dark:bg-slate-900 lg:sticky lg:top-[101px] lg:h-[calc(100vh-101px)] flex flex-col"
+              className="fixed inset-x-0 bottom-0 z-50 h-[78dvh] rounded-t-2xl shadow-2xl lg:shadow-none lg:rounded-none lg:static lg:w-[356px] xl:w-[384px] shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 lg:sticky lg:top-[105px] lg:h-[calc(100vh-105px)] flex flex-col overflow-hidden"
             >
-              {/* Right Companion Switcher Header */}
-              <div className="px-3.5 py-2.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setRightPanel('tutor')}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
-                      rightPanel === 'tutor'
-                        ? 'bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[14px]">forum</span>
-                    <span>AI 助教</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRightPanel('notes')}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1 ${
-                      rightPanel === 'notes'
-                        ? 'bg-white dark:bg-slate-700 text-amber-700 dark:text-amber-300 shadow-2xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[14px]">edit_note</span>
-                    <span>课堂笔记</span>
-                  </button>
+              <div
+                className="lg:hidden flex items-center justify-center pt-2 pb-1 shrink-0 cursor-pointer"
+                onClick={() => setRightPanel(null)}
+                title="收起面板"
+              >
+                <div className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+              </div>
+              {/* Unified DrawerHeader shared identically by AI 助教 & 课堂笔记 (eliminates tab-switch jump) */}
+              <div className="px-4 pt-3 pb-2.5 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-white dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2 h-8">
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setRightPanel('tutor')}
+                      className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 ${
+                        rightPanel === 'tutor'
+                          ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">forum</span>
+                      <span>AI 助教</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightPanel('notes')}
+                      className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 ${
+                        rightPanel === 'notes'
+                          ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">edit_note</span>
+                      <span>课堂笔记</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {rightPanel === 'notes' && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-400 dark:text-slate-500 pr-1">
+                        {notesSaveState === 'saving' ? (
+                          <>
+                            <span className="material-symbols-outlined text-[12px] animate-spin text-primary">progress_activity</span>
+                            <span>保存中...</span>
+                          </>
+                        ) : (
+                          <>
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                            <span>已保存</span>
+                          </>
+                        )}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setRightPanel(null)}
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                      aria-label="关闭伴学栏"
+                    >
+                      <span className="material-symbols-outlined text-[18px] block">close</span>
+                    </button>
+                  </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setRightPanel(null)}
-                  className="p-1 rounded-md text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  aria-label="关闭伴学栏"
-                >
-                  <span className="material-symbols-outlined text-[18px] block">close</span>
-                </button>
+                {/* Merged Context Capsule (dynamically switches to selection quote card when text is quoted) */}
+                {quotedSelection && rightPanel === 'tutor' ? (
+                  <div className="flex items-start justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-primary/[0.06] dark:bg-primary/15 border border-primary/15 text-[11px] text-slate-700 dark:text-slate-200">
+                    <div className="min-w-0 line-clamp-2 leading-relaxed flex items-baseline gap-1 flex-wrap">
+                      <span className="font-semibold text-primary shrink-0">引用：</span>
+                      <MathMarkdown content={quotedSelection} className="inline [&_div]:inline" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setQuotedSelection('')}
+                      className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 shrink-0 mt-0.5"
+                      title="清除引用"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">close</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center">
+                    <span
+                      className="inline-flex items-center gap-1.5 max-w-full px-2.5 py-1 rounded-md bg-slate-100/90 dark:bg-slate-800/90 text-[11px] font-medium text-slate-600 dark:text-slate-300 truncate"
+                      title={activeTopic.title}
+                    >
+                      <span className="material-symbols-outlined text-[13px] text-primary shrink-0">menu_book</span>
+                      <span className="truncate">{activeTopic.title}</span>
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Tab 1: Docked AI Tutor */}
               {rightPanel === 'tutor' && (
                 <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0">
-                  <div className="px-4 py-2 bg-slate-50/80 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                    当前上下文：{activeTopic.title}
-                  </div>
-
-                  <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                  <div className="flex-1 overflow-y-auto drawer-thin-scrollbar px-4 py-3 space-y-3">
                     {currentTutorThread.length === 0 ? (
-                      <div className="py-6 space-y-3">
-                        <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                          阅读本节时遇到卡点或公式不理解，可以直接在此提问，无需离开当前正文位置。
+                      <div className="pt-2 pb-4 space-y-3">
+                        <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                          针对「{activeTopic.title}」提问
                         </p>
-                        <div className="flex flex-col gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {[
-                            '换一个生活里的例子解释这个概念',
-                            '定义里的条件顺序为什么不能反过来？',
-                            '这一节最常怎么结合后面的知识考？'
-                          ].map((presetQ) => (
+                            { icon: '💡', label: '生活类比解释', q: '换一个直观的生活或几何例子解释这个核心概念' },
+                            { icon: '❓', label: '条件顺序为何不能反', q: '定义里的条件顺序或前提为什么不能反过来？' },
+                            { icon: '🎯', label: '高频考法与串联', q: '这一节最常怎么结合后面的知识考查？' }
+                          ].map((preset) => (
                             <button
-                              key={presetQ}
+                              key={preset.label}
                               type="button"
                               disabled={isTutorThinking}
-                              onClick={() => handleAskTutor(presetQ)}
-                              className="text-left px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:border-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 transition-colors"
+                              onClick={() => handleAskTutor(preset.q)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 text-xs text-slate-700 dark:text-slate-300 hover:border-primary/40 hover:bg-primary/[0.04] hover:text-primary dark:hover:text-indigo-300 transition-colors"
                             >
-                              {presetQ}
+                              <span aria-hidden="true">{preset.icon}</span>
+                              <span>{preset.label}</span>
                             </button>
                           ))}
                         </div>
@@ -932,7 +1273,7 @@ export default function CourseBookPageView({
                           key={idx}
                           className={`rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] leading-6 ${
                             msg.role === 'user'
-                              ? 'bg-indigo-600 text-white ml-6'
+                              ? 'bg-primary text-white ml-6'
                               : 'bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-100 mr-2'
                           }`}
                         >
@@ -942,7 +1283,7 @@ export default function CourseBookPageView({
                     )}
 
                     {isTutorThinking && (
-                      <div className="flex items-center gap-1.5 text-xs text-indigo-600 dark:text-indigo-400">
+                      <div className="flex items-center gap-1.5 text-xs text-primary">
                         <span className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
                         <span>思考中...</span>
                       </div>
@@ -950,46 +1291,207 @@ export default function CourseBookPageView({
                     <div ref={tutorBottomRef} />
                   </div>
 
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleAskTutor();
-                    }}
-                    className="p-3 border-t border-slate-200/80 dark:border-slate-800 flex gap-2 bg-white dark:bg-slate-900"
-                  >
-                    <input
-                      type="text"
-                      value={tutorQuestion}
-                      onChange={(e) => setTutorQuestion(e.target.value)}
-                      placeholder="针对本节提问..."
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400/40"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!tutorQuestion.trim() || isTutorThinking}
-                      className="px-3 py-2 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700 disabled:opacity-45 shrink-0"
+                  {/* Upgraded Interactive Composer with Quote + Slash Commands + ↑ Send */}
+                  <div className="p-3 bg-white dark:bg-slate-900 relative">
+                    {showCommandMenu && (
+                      <div className="absolute left-3 right-3 bottom-full mb-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-lg p-1.5 space-y-0.5 z-10">
+                        <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                          快捷指令
+                        </div>
+                        {[
+                          { icon: 'quiz', label: '出道变式题', prompt: `请围绕「${activeTopic.title}」出一道考研/标准考试风格的变式小题，并附分步解析。` },
+                          { icon: 'warning', label: '总结易错点', prompt: `请归纳「${activeTopic.title}」最容易丢分的 3 个陷阱及避坑判断口诀。` },
+                          { icon: 'account_tree', label: '梳理推导骨架', prompt: `请用 3 步提炼「${activeTopic.title}」从引入动机到核心结论的推导主线。` },
+                          { icon: 'compare_arrows', label: '举一个反例', prompt: `请举一个在「${activeTopic.title}」中看似成立实则不满足核心条件的典型反例。` }
+                        ].map((cmd) => (
+                          <button
+                            key={cmd.label}
+                            type="button"
+                            onClick={() => handleAskTutor(cmd.prompt)}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs text-slate-700 dark:text-slate-200 hover:bg-primary/[0.06] hover:text-primary flex items-center gap-2 transition-colors"
+                          >
+                            <span className="material-symbols-outlined text-[15px] text-primary">{cmd.icon}</span>
+                            <span>{cmd.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleAskTutor();
+                      }}
+                      className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/70 px-3 pt-2.5 pb-2 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition-all"
                     >
-                      发送
-                    </button>
-                  </form>
+                      <textarea
+                        rows={2}
+                        value={tutorQuestion}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTutorQuestion(val);
+                          if (val === '/') setShowCommandMenu(true);
+                          else if (showCommandMenu && !val.startsWith('/')) setShowCommandMenu(false);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && !e.shiftKey) {
+                            e.preventDefault();
+                            handleAskTutor();
+                          }
+                        }}
+                        placeholder={`向助教提问「${activeTopic.title}」，或输入 / 呼出指令...`}
+                        className="w-full resize-none bg-transparent text-xs leading-5 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none drawer-thin-scrollbar"
+                      />
+
+                      <div className="flex items-center justify-between gap-2 pt-1.5">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <button
+                            type="button"
+                            onClick={() => setQuotedSelection(getTopicQuickQuote())}
+                            title="引用本节核心公式或段落（也可在左侧正文划词选中）"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-primary hover:bg-primary/[0.06] transition-colors truncate"
+                          >
+                            <span>+ 引用公式/段落</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShowCommandMenu((prev) => !prev)}
+                            title="快捷学习指令"
+                            className={`inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium transition-colors shrink-0 ${
+                              showCommandMenu
+                                ? 'bg-primary/10 text-primary'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-primary hover:bg-primary/[0.06]'
+                            }`}
+                          >
+                            <span className="font-mono font-bold">/</span>
+                            <span>指令</span>
+                          </button>
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={!tutorQuestion.trim() || isTutorThinking}
+                          title="发送提问 (Enter)"
+                          aria-label="发送提问"
+                          className="w-7 h-7 rounded-lg bg-primary text-white flex items-center justify-center hover:bg-primary/90 disabled:opacity-35 shrink-0 transition-opacity"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">arrow_upward</span>
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
 
-              {/* Tab 2: Docked Class Notebook */}
+              {/* Tab 2: Docked Class Notebook with Toolbar, Templates & Export */}
               {rightPanel === 'notes' && (
-                <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 p-4 gap-3 bg-[#fffdf8] dark:bg-slate-900">
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                    <span className="truncate font-medium text-slate-700 dark:text-slate-300">
-                      {activeTopic.title}
-                    </span>
-                    <span className="font-mono shrink-0">自动保存</span>
+                <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 px-4 py-3 gap-2.5 bg-white dark:bg-slate-900">
+                  {/* Minimalist Floating Micro-Toolbar */}
+                  <div className="flex items-center justify-between gap-1.5 pb-1">
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => insertSnippetToNotes('\n## 小节要点\n')}
+                        title="插入 H2 小节标题"
+                        className="px-2 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
+                      >
+                        H2
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertSnippetToNotes('**', true)}
+                        title="加粗标记"
+                        className="px-2 py-1 rounded-md text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
+                      >
+                        B
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertSnippetToNotes('$$', true)}
+                        title="插入 LaTeX 公式块"
+                        className="px-2 py-1 rounded-md text-xs font-serif text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
+                      >
+                        ∑
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => insertSnippetToNotes(`> [${activeTopic.title}] ${quotedSelection || getTopicQuickQuote()}\n`)}
+                        title="插入当前知识点或公式引用"
+                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
+                      >
+                        <span className="material-symbols-outlined text-[14px]">link</span>
+                        <span className="hidden sm:inline">引用</span>
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={!(activeTopic.notes || '').trim() || isPolishingNotes}
+                      onClick={handlePolishNotes}
+                      title="由 AI 助教帮忙梳理并规范笔记排版与公式"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-primary/[0.06] text-primary hover:bg-primary/12 disabled:opacity-40 transition-colors shrink-0"
+                    >
+                      <span className={`material-symbols-outlined text-[13px] ${isPolishingNotes ? 'animate-spin' : ''}`}>
+                        {isPolishingNotes ? 'progress_activity' : 'auto_awesome'}
+                      </span>
+                      <span>{isPolishingNotes ? '整理中...' : 'AI 整理'}</span>
+                    </button>
                   </div>
-                  <textarea
-                    value={activeTopic.notes || ''}
-                    onChange={(e) => handleTopicNotesChange(e.target.value)}
-                    placeholder="边看教材边记录你的推导步骤、理解批注或疑问..."
-                    className="flex-1 w-full resize-none rounded-xl bg-white dark:bg-slate-800/80 border border-amber-900/15 dark:border-slate-700 p-3.5 text-sm leading-7 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-400/40"
-                  />
+
+                  {/* Notebook Editor */}
+                  <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-slate-50/60 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/10 transition-all overflow-hidden">
+                    <textarea
+                      ref={notesTextareaRef}
+                      value={activeTopic.notes || ''}
+                      onChange={(e) => handleTopicNotesChange(e.target.value)}
+                      placeholder="边看教材边记录你的推导步骤、理解批注或疑问..."
+                      className="flex-1 w-full resize-none bg-transparent p-3.5 text-sm leading-7 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none drawer-thin-scrollbar"
+                    />
+
+                    {/* Empty-State Quick Structured Templates */}
+                    {!(activeTopic.notes || '').trim() && (
+                      <div className="px-3.5 pb-3 pt-1 flex flex-wrap items-center gap-1.5 border-t border-slate-200/60 dark:border-slate-700/60">
+                        <span className="text-[11px] text-slate-400 mr-0.5">模板：</span>
+                        {[
+                          {
+                            label: '+ 易错点记录',
+                            tpl: `### 易错点记录（${activeTopic.title}）\n- 错因：\n- 正解：\n`
+                          },
+                          {
+                            label: '+ 推导草稿',
+                            tpl: `### 推导草稿\n1. 前提条件：\n2. 核心转化：\n3. 结论：\n`
+                          },
+                          {
+                            label: '+ 待二刷疑问',
+                            tpl: `### 待二刷疑问\n- 卡点：\n- 待核查方法：\n`
+                          }
+                        ].map((item) => (
+                          <button
+                            key={item.label}
+                            type="button"
+                            onClick={() => handleTopicNotesChange(item.tpl)}
+                            className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:border-primary/40 hover:text-primary transition-colors"
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Subtle Footer: Word Count & Markdown Export */}
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 px-0.5 shrink-0">
+                    <span className="font-mono">{(activeTopic.notes || '').length} 字</span>
+                    <button
+                      type="button"
+                      onClick={handleExportNotesMarkdown}
+                      className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                      title="导出为 Markdown 文件"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">download</span>
+                      <span>导出 Markdown</span>
+                    </button>
+                  </div>
                 </div>
               )}
             </motion.aside>

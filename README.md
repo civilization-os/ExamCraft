@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.9.0"><img src="https://img.shields.io/badge/Release-v1.9.0-blue.svg?logo=github" alt="Release v1.9.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.0"><img src="https://img.shields.io/badge/Release-v1.10.0-blue.svg?logo=github" alt="Release v1.10.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0.00 PostgreSQL Unified Storage, Local-to-Cloud Data Sync & Clean Subject Bookshelf (v1.9.0) 🆕
+### 0.000 手机端课堂适配、结构化教材排版与伴学侧边栏升级 (v1.10.0) 🆕
+- **手机端课程书架与抽屉式在线课堂**：`CoursesView` 与 `SubjectBookShelfCard` 适配移动端双列书架、横向滑动科目标签与防裁剪新建弹窗；`CourseBookPageView` 在 `< 1024px` 视口下默认收起左侧目录直达正文，目录改为左侧滑出抽屉（选节自动收起），`AI 助教 / 课堂笔记` 改为底部 `78dvh` 半屏面板，配合 KaTeX 公式内部横向滚动彻底消除页面横向溢出。
+- **「定义」文字墙自动结构化拆分（理科 + 408 全学科）**：升级 `MathMarkdown` 原生无序列表渲染与 `formatStructuredDefinition`（严格隔离 `$...$` / `$$...$$` 数学公式），自动拆解高数「有界性 / 单调性 / 奇偶性 / 周期性」与 408 计算机「抽象数据类型基本操作清单（`Op()` 行内代码高亮）/ 成立条件」为清晰段落与统一 `<ul>` 列表，并同步强化 `api-router.js` 精讲生成提示词。
+- **视觉层级收敛与顶栏消重**：阅读单本教材时隐藏外层「自习室」二级房间栏，改为实底一体式课堂顶栏防滚动穿帮；全页统一为主色蓝与单一暖警示色（`核心要点` 与 `易错辨析` 等高冷暖对比卡片），弱化「先修」为点分纯文本链接，精简为 2 套容器样式并拉开垂直留白。
+- **统一伴学抽屉（`AI 助教` & `课堂笔记`）**：双面板共享统一 `<DrawerHeader>` 消除切换跳动，整合上下文小节胶囊与正文划词/一键引用动态卡片；`AI 助教` 采用轻量化单行引导、自适应快捷 Chip、`+ 引用公式/段落`、`/ 指令` 菜单与 `↑` 发送按钮；`课堂笔记` 新增 `H2 / B / ∑ / 引用 / AI 整理` 微工具栏、3 套结构化快捷模板、保存状态灯、字数统计与 Markdown 导出，并加入 `4px` 半透明细滚动条。
+
+### 0.00 PostgreSQL Unified Storage, Local-to-Cloud Data Sync & Clean Subject Bookshelf (v1.9.0)
 - **PostgreSQL Storage Backend**: The persistence adapter (`cloudrun-storage.js`) now targets PostgreSQL via `pg` instead of MySQL, keeping the `ec_kv_store` document table, startup hydration, debounced dual-write and the `STORAGE_DRIVER=json` local-fallback mode. Connection is configured with `DATABASE_URL` or `PGHOST / PGPORT / PGUSER / PGPASSWORD / PGDATABASE` (plus `PGSSL`); a bundled `scripts/import-json-to-pg.mjs` idempotently imports existing `data/*.json` (including `data/auth-secret.key`).
 - **Local-to-Cloud Blob Sync (`/api/user/blobs`)**: Whitelisted localStorage keys — subject bookshelf, vocabulary decks, UI/exam preferences and per-paper marks — are synced to the signed-in account as whole blobs with per-key last-write-wins merging and a lightweight `?meta=1` delta probe. Guest / signed-out sessions stay purely local, and keys already covered by dedicated cloud channels (papers, submissions, notebook, subjects, exam sessions) are deliberately excluded.
 - **Clean Subject Bookshelf**: Removed the six bundled demo textbooks; legacy demo books still cached in a browser's localStorage are filtered out on load.

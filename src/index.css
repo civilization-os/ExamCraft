@@ -175,6 +175,22 @@
   ::-webkit-scrollbar-thumb:hover {
     background: rgb(var(--ec-outline));
   }
+
+  /* Sleek 4px semi-transparent scrollbar for companion drawer */
+  .drawer-thin-scrollbar::-webkit-scrollbar {
+    width: 4px;
+    height: 4px;
+  }
+  .drawer-thin-scrollbar::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .drawer-thin-scrollbar::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.35);
+    border-radius: 9999px;
+  }
+  .drawer-thin-scrollbar::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.55);
+  }
 }
 
 /* Keep form controls comfortable and prevent iOS Safari from zooming the page on focus. */
@@ -187,7 +203,12 @@
 }
 
 /* KaTeX custom sizing tweaks */
+.math-markdown {
+  overflow-wrap: anywhere;
+}
+
 .math-markdown .katex-display {
+  max-width: 100%;
   margin: 0.5rem 0 !important;
   overflow-x: auto;
   overflow-y: hidden;

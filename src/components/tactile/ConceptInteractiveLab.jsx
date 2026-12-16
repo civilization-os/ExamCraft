@@ -568,7 +568,7 @@ export function ConceptDerivationStepper({ topic }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold text-slate-900 dark:text-white">推导思路</h2>
+        <h2 className="text-[18px] sm:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white">推导思路</h2>
         <div className="flex items-center gap-2 text-xs">
           <span className="font-mono text-slate-400">
             {Math.min(revealedCount, steps.length)} / {steps.length}
@@ -586,14 +586,14 @@ export function ConceptDerivationStepper({ topic }) {
             type="button"
             disabled={revealedCount >= steps.length}
             onClick={() => setRevealedCount((prev) => Math.min(steps.length, prev + 1))}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-medium hover:opacity-90 disabled:opacity-35 transition-opacity"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-medium hover:bg-primary/90 disabled:opacity-35 transition-opacity"
           >
             <span>{revealedCount >= steps.length ? '已全部展开' : '下一步'}</span>
           </button>
         </div>
       </div>
 
-      <ol className="space-y-2.5 border-l-2 border-amber-900/15 dark:border-slate-700 pl-4">
+      <ol className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
         <AnimatePresence initial={false}>
           {steps.slice(0, revealedCount).map((step, idx) => (
             <motion.li
@@ -601,13 +601,18 @@ export function ConceptDerivationStepper({ topic }) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.18 }}
-              className="space-y-1 py-1"
+              className="px-5 py-4 flex items-start gap-3.5"
             >
-              <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                {step.title}
-              </div>
-              <div className="text-[15px] leading-7 text-slate-700 dark:text-slate-300">
-                <MathMarkdown content={step.detail} />
+              <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
+                {idx + 1}
+              </span>
+              <div className="min-w-0 space-y-1 flex-1">
+                <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                  {step.title}
+                </div>
+                <div className="text-[14.5px] leading-7 text-slate-700 dark:text-slate-300">
+                  <MathMarkdown content={step.detail} />
+                </div>
               </div>
             </motion.li>
           ))}
