@@ -189,8 +189,9 @@ export default function CourseBookPageView({
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [isAddingTopic, setIsAddingTopic] = useState(false);
 
-  // 防止同一未完善小节重复自动请求
+  // 防止同一未完善小节重复自动请求，并记录失败小节以便显示重试按钮
   const autoHydratedIdsRef = useRef(new Set());
+  const [explainErrorByTopic, setExplainErrorByTopic] = useState({});
   const tutorBottomRef = useRef(null);
 
   const chapters = useMemo(() => {
@@ -254,13 +255,28 @@ export default function CourseBookPageView({
     setTutorQuestion('');
   }, [activeTopic?.id]);
 
-  // 若当前小节只有精简大纲条目且平台已配置 AI 模型，静默自动补全完整讲义，不在正文中显示推广横幅
+  // 若当前小节只有精简大纲条目且平台已配置 AI 模型，自动补全完整讲义；失败时展示轻量内联重试入口
   useEffect(() => {
     if (!book || !activeTopic?.id || !onAiExplainTopic) return;
     if (hasRichLesson || !modelConfig?.hasApiKey || explainingTopicId) return;
     if (autoHydratedIdsRef.current.has(activeTopic.id)) return;
     autoHydratedIdsRef.current.add(activeTopic.id);
-    onAiExplainTopic(book, safeChapterIndex, activeTopic, { silent: true });
+    Promise.resolve(onAiExplainTopic(book, safeChapterIndex, activeTopic, { silent: true }))
+      .then((res) => {
+        if (res && res.ok === false) {
+          setExplainErrorByTopic((prev) => ({
+            ...prev,
+            [activeTopic.id]: res.error || '本节讲义补全未能成功'
+          }));
+        } else {
+          setExplainErrorByTopic((prev) => {
+            if (!prev[activeTopic.id]) return prev;
+            const next = { ...prev };
+            delete next[activeTopic.id];
+            return next;
+          });
+        }
+      });
   }, [book, activeTopic, hasRichLesson, modelConfig?.hasApiKey, explainingTopicId, safeChapterIndex, onAiExplainTopic]);
 
   useEffect(() => {
@@ -977,6 +993,41 @@ export default function CourseBookPageView({
                     <MathMarkdown content={formatStructuredDefinition(activeTopic.definition || activeTopic.keyPoints)} />
                   </div>
                 </section>
+              )}
+
+              {/* 未展开完整讲义时的轻量兜底提示（自动补全失败、未配置 Key 或大纲占位节点可见） */}
+              {!hasRichLesson && !isExplainingCurrent && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-dashed border-slate-200 dark:border-slate-800 px-4 py-3 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    {explainErrorByTopic[activeTopic.id]
+                      ? `本节完整讲义生成中断（${explainErrorByTopic[activeTopic.id]}），目前仅显示大纲提要。`
+                      : modelConfig?.hasApiKey
+                        ? '当前仅显示课程大纲提要，点击右侧可展开完整精讲、推导与例题。'
+                        : '当前仅显示课程大纲提要；请由管理员在系统设置配置模型 API Key 后即可展开完整精讲。'}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={Boolean(explainingTopicId)}
+                    onClick={async () => {
+                      setExplainErrorByTopic((prev) => {
+                        const next = { ...prev };
+                        delete next[activeTopic.id];
+                        return next;
+                      });
+                      const res = await onAiExplainTopic?.(book, safeChapterIndex, activeTopic);
+                      if (res && res.ok === false) {
+                        setExplainErrorByTopic((prev) => ({
+                          ...prev,
+                          [activeTopic.id]: res.error || '请求失败'
+                        }));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-white font-medium hover:bg-primary/90 disabled:opacity-45 shrink-0 transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
+                    <span>{explainErrorByTopic[activeTopic.id] ? '重试展开本节讲义' : '展开本节完整精讲'}</span>
+                  </button>
+                </div>
               )}
 
               {/* Auxiliary Intuition + Embedded Interactive Figure */}

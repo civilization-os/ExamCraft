@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.0"><img src="https://img.shields.io/badge/Release-v1.10.0-blue.svg?logo=github" alt="Release v1.10.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.1"><img src="https://img.shields.io/badge/Release-v1.10.1-blue.svg?logo=github" alt="Release v1.10.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.000 手机端课堂适配、结构化教材排版与伴学侧边栏升级 (v1.10.0) 🆕
+### 0.0001 修复普通用户课程讲义自动展开与小节兜底重试入口 (v1.10.1) 🆕
+- **修复普通用户 / 访客模型配置解析**：`CoursesView` 调用 `/api/model/config` 时兼容读取 `res.config || res.model` 并携带账号 Token，彻底解决非管理员打开章节小节时未自动生成完整讲义、只显示单行大纲摘要的问题。
+- **小节精讲内联兜底与失败重试**：当自动生成受阻或暂未配置 Key 时，在 `定义` 下方显示轻量引导条和一键展开 / 重试按钮。
+
+### 0.000 手机端课堂适配、结构化教材排版与伴学侧边栏升级 (v1.10.0)
 - **手机端课程书架与抽屉式在线课堂**：`CoursesView` 与 `SubjectBookShelfCard` 适配移动端双列书架、横向滑动科目标签与可滚动弹窗；`CourseBookPageView` 在 `< 1024px` 下默认收起目录直达正文，目录改为左侧滑出抽屉、伴学栏改为底部 `78dvh` 半屏抽屉，配合 KaTeX 横向内部滚动防止小屏溢出。
 - **「定义」文字墙自动结构化拆分（覆盖数学与 408 计算机课程）**：为 `MathMarkdown` 补齐无序列表解析，新增 `formatStructuredDefinition`（对 LaTeX 公式隔离保护）自动拆分高数四大性质及 408 数据结构 ADT 基本操作清单与 `Op()` 代码签名，并同步优化 `api-router.js` 讲义生成提示词。
 - **视觉层级、留白与顶栏收敛**：进入单本教材后隐去外层「自习室」胶囊条消除双层套娃，课堂顶栏改用实底防穿帮；全页收拢为主色蓝 + 单一暖警示色，调整「核心要点 / 易错辨析」等高对比、「定义」分段间距、`先修` 纯文本链接与统一分步推导卡片。

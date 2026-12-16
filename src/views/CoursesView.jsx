@@ -16,6 +16,7 @@ import {
   getSubjectBadgeStyle
 } from '../utils/paperSubject';
 import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
+import { getToken } from '../utils/auth';
 import { showAppToast } from '../utils/toast';
 
 const STORAGE_KEY = 'examcraft_subject_books_v1';
@@ -141,11 +142,15 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   const [pendingDeleteBook, setPendingDeleteBook] = useState(null);
 
   useEffect(() => {
-    fetch('/api/model/config')
+    const token = getToken();
+    fetch('/api/model/config', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    })
       .then((r) => (r.ok ? r.json() : null))
       .then((res) => {
-        if (res?.success && res?.config) {
-          setModelConfig(res.config);
+        const resolvedConfig = res?.config || res?.model;
+        if (res?.success && resolvedConfig) {
+          setModelConfig(resolvedConfig);
         }
       })
       .catch(() => {});
@@ -536,6 +541,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
           message: `「${targetTopic.title}」已刷新完毕（${payload.modelName || 'AI 模型'}）。`
         });
       }
+      return { ok: true };
     } catch (err) {
       if (!options?.silent) {
         showAppToast({
@@ -544,6 +550,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
           message: err.message
         });
       }
+      return { ok: false, error: err.message || '请求失败' };
     } finally {
       setExplainingTopicId(null);
     }
