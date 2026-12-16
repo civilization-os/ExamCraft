@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.2"><img src="https://img.shields.io/badge/Release-v1.10.2-blue.svg?logo=github" alt="Release v1.10.2"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.3"><img src="https://img.shields.io/badge/Release-v1.10.3-blue.svg?logo=github" alt="Release v1.10.3"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0002 修复 408 与数学交互插图跨学科串图问题 (v1.10.2) 🆕
+### 0.0003 408 分章交互动图拆分、AI 按节动态图解 `visualSpec` 与矩阵公式渲染修复 (v1.10.3) 🆕
+- **彻底解决 408「所有章节同用一张顺序表图」**：收紧内置静态交互图触发条件（`1.2/1.3` 展示顺序表 vs 单链表、`2.1/2.2` 展示新增 **栈 LIFO / 队列 FIFO** 指针动图、`3.1/3.2/3.3` 展示新增 **二叉树先/中/后/层序遍历** 高亮图、`4.1/4.2` 展示新增 **图结构 BFS/DFS 路径** 拓扑图），同时隔离「2.4 特殊矩阵压缩存储」不再误触发线代向量图。
+- **AI 按每节内容动态生成专属图解 `visualSpec`**：升级 `api-router.js` 精讲接口与 `DynamicTopicDiagram`（支持 `sequence / compare / flow / graph` 四种可视化结构），如 `1.4 线性表应用`、`2.4 特殊矩阵压缩存储`、`4.3 最小生成树` 等无固定交互实验室的小节可自动由 AI 现配贴合本节语义的专属图解，不再硬套固定 DEMO。
+- **修复 `MathMarkdown` 行内矩阵占位符泄露（`@@@DISPLAYMATH0@@@`）**：调整 `$...$` 与裸 `\begin{pmatrix}` 提取顺序，确保类似 `$A = \begin{pmatrix}...\end{pmatrix}$` 的行内矩阵完整交由 KaTeX 渲染。
+
+### 0.0002 修复 408 与数学交互插图跨学科串图问题 (v1.10.2)
 - **学科隔离与标题优先的插图推断（`ConceptInteractiveLab.jsx`）**：修复 `408`《数据结构》「线性表的顺序存储」因定义含「地址连续的存储单元」而误匹配高数 `limit-epsilon`（$\varepsilon-N$ 极限图）的问题；改为优先按小节标题精确匹配、严格区分计算机「连续存储 / 连续分配」与数学连续性，使顺序表/链表正确渲染对应的内存对比动图，高数极限/导数/积分继续精确配图。
 
 ### 0.0001 修复普通用户课程讲义自动展开与小节兜底重试入口 (v1.10.1)

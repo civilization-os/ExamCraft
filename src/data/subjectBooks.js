@@ -122,6 +122,7 @@ export function normalizeCourseBook(book) {
               commonPitfall: topic.commonPitfall || '',
               plainIntuition: topic.plainIntuition || '',
               labPreset: topic.labPreset || '',
+              visualSpec: topic.visualSpec || null,
               definition,
               whyNeeded,
               prerequisites,

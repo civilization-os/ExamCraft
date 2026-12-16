@@ -5179,6 +5179,16 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
     "options": ["选项A...", "选项B...", "选项C...", "选项D..."],
     "answerIndex": 1,
     "explanation": "为什么选该项，其他选项错在哪"
+  },
+  "visualSpec": {
+    "kind": "sequence | compare | flow | graph 四选一（必须紧扣本节核心机制：线性序列/演进用 sequence，双方案/概念对比用 compare，算法步骤/处理流程用 flow，树或图结构关系用 graph）",
+    "caption": "一句话说明本图展示的核心机理（紧扣本节标题）",
+    "items": ["短标签1（每个≤10字，可用简短$...$，禁止写长句）", "标签2", "标签3", "标签4"],
+    "edges": [[0, 1], [1, 2]],
+    "leftTitle": "compare模式左侧标题",
+    "leftPoints": ["左侧对比点1", "左侧对比点2"],
+    "rightTitle": "compare模式右侧标题",
+    "rightPoints": ["右侧对比点1", "右侧对比点2"]
   }
 }`;
 
@@ -5223,6 +5233,33 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
         }
       : null;
 
+    const rawVs = parsed.visualSpec;
+    const validVisualKinds = new Set(['sequence', 'compare', 'flow', 'graph']);
+    const visualSpec = rawVs && typeof rawVs === 'object' && validVisualKinds.has(String(rawVs.kind || '').trim())
+      ? {
+          kind: String(rawVs.kind).trim(),
+          caption: stripPrefix(rawVs.caption || '').slice(0, 120),
+          items: Array.isArray(rawVs.items)
+            ? rawVs.items.map((it) => stripPrefix(it)).filter(Boolean).slice(0, 8)
+            : [],
+          edges: Array.isArray(rawVs.edges)
+            ? rawVs.edges
+                .filter((e) => Array.isArray(e) && e.length >= 2)
+                .map((e) => [Number(e[0]), Number(e[1])])
+                .filter(([u, v]) => Number.isInteger(u) && Number.isInteger(v) && u >= 0 && v >= 0)
+                .slice(0, 16)
+            : [],
+          leftTitle: stripPrefix(rawVs.leftTitle || '').slice(0, 40),
+          leftPoints: Array.isArray(rawVs.leftPoints)
+            ? rawVs.leftPoints.map((p) => stripPrefix(p)).filter(Boolean).slice(0, 5)
+            : [],
+          rightTitle: stripPrefix(rawVs.rightTitle || '').slice(0, 40),
+          rightPoints: Array.isArray(rawVs.rightPoints)
+            ? rawVs.rightPoints.map((p) => stripPrefix(p)).filter(Boolean).slice(0, 5)
+            : []
+        }
+      : null;
+
     res.json({
       success: true,
       data: {
@@ -5234,7 +5271,8 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
         prerequisites: prerequisites.length > 0 ? prerequisites : ['本学科前期核心基础概念'],
         derivationSteps,
         workedExample,
-        quickCheck
+        quickCheck,
+        visualSpec
       },
       modelName: currentConfig.modelName,
       provider: model.providerName

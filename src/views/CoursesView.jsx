@@ -526,7 +526,8 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                     ? explained.derivationSteps
                     : tp.derivationSteps,
                   workedExample: explained.workedExample || tp.workedExample,
-                  quickCheck: explained.quickCheck || tp.quickCheck
+                  quickCheck: explained.quickCheck || tp.quickCheck,
+                  visualSpec: explained.visualSpec || tp.visualSpec || null
                 }
               : tp
           )

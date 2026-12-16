@@ -10,7 +10,7 @@ export function inferLabPreset(book, topic) {
   const bodyText = `${topic?.definition || ''}`.toLowerCase();
   const combinedText = `${subjectMeta} ${titleText} ${bodyText}`;
 
-  const isCsDomain = /数据结构|操作系统|组成原理|计算机网络|算法|线性表|顺序表|链表|信号量|死锁|pcb|pv/.test(
+  const isCsDomain = /数据结构|操作系统|组成原理|计算机网络|算法|线性表|顺序表|链表|二叉树|哈夫曼|最小生成树|拓扑排序|信号量|死锁|pcb|pv/.test(
     `${subjectMeta} ${titleText}`
   );
   const isMathDomain =
@@ -19,15 +19,18 @@ export function inferLabPreset(book, topic) {
       `${subjectMeta} ${titleText}`
     );
 
-  // 1. 优先按小节标题精确匹配，避免正文偶发词（如“地址连续”“面积”）导致跨学科串图
-  if (/进程|线程|信号量|死锁|pv|pcb|调度|页面置换/.test(titleText)) return 'os-mechanism';
-  if (/顺序表|链表|线性表|栈|队列|二叉树|哈夫曼树|图的遍历|图论|最短路径|最小生成树|拓扑排序|排序算法|查找/.test(titleText)) {
-    return 'ds-structure';
-  }
-  if (/矩阵|行列式|特征值|特征向量|线性变换|向量组|二次型/.test(titleText)) {
-    return 'matrix-transform';
-  }
+  // 1. 优先按小节标题精确匹配（仅对真实对应的机制小节挂载内置交互实验，其余小节交由 AI 动态 visualSpec 渲染，避免同一张图全章重复出现）
+  if (/信号量|死锁|pv|pcb|临界区|进程同步|进程互斥/.test(titleText)) return 'os-mechanism';
+  if (/特殊矩阵|稀疏矩阵|压缩存储/.test(titleText)) return 'none';
+  if (/栈和队列的基本|栈和队列的存储|栈与队列|栈的基本|队列的基本|循环队列/.test(titleText)) return 'ds-stack-queue';
+  if (/图的遍历|图的存储|图的基本概念/.test(titleText)) return 'ds-graph';
+  if (/树与二叉树的基本|二叉树的存储|二叉树的遍历|线索二叉树/.test(titleText)) return 'ds-tree';
+  if (/顺序存储|顺序表|链式存储|单链表|双链表/.test(titleText)) return 'ds-structure';
+
   if (!isCsDomain) {
+    if (/矩阵|行列式|特征值|特征向量|线性变换|向量组|二次型/.test(titleText)) {
+      return 'matrix-transform';
+    }
     if (/极限|收敛|无穷小|ε-[nδ]|连续函数|闭区间上连续|函数的连续|间断/.test(titleText)) {
       return 'limit-epsilon';
     }
@@ -42,10 +45,11 @@ export function inferLabPreset(book, topic) {
     }
   }
 
-  // 2. 标题未命中时才回退正文，并严格隔离「连续存储 / 连续分配」与数学连续性
+  // 2. 标题未命中时才回退正文；若小节已配有 AI 动态 visualSpec，优先使用专属动态图而不强行套用通用固定图
+  if (topic?.visualSpec?.kind) return 'none';
+
   if (isCsDomain || /顺序表|单链表|双链表|循环链表|时间复杂度/.test(bodyText)) {
     if (/信号量|死锁|pv|pcb|临界区|进程同步|进程互斥/.test(combinedText)) return 'os-mechanism';
-    if (/顺序表|链表|线性表|栈|队列|二叉树|排序|查找/.test(combinedText)) return 'ds-structure';
     return 'none';
   }
 
@@ -353,7 +357,7 @@ function MatrixTransformFigure() {
               onClick={() => setPreset(key)}
               className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
                 preset === key
-                  ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                  ? 'bg-primary text-white'
                   : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
               }`}
             >
@@ -443,6 +447,382 @@ function DsStructureFigure() {
           className="px-3 py-1 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 transition-colors"
         >
           {inserted ? '复位' : '演示插入 99'}
+        </button>
+      </figcaption>
+    </figure>
+  );
+}
+
+function DsStackQueueFigure({ defaultMode = 'stack' }) {
+  const [mode, setMode] = useState(defaultMode);
+  const [items, setItems] = useState([12, 25, 38]);
+  const [nextVal, setNextVal] = useState(46);
+
+  const handlePush = () => {
+    if (items.length >= 6) return;
+    setItems((prev) => [...prev, nextVal]);
+    setNextVal((v) => v + 11);
+  };
+
+  const handlePop = () => {
+    if (items.length === 0) return;
+    setItems((prev) => (mode === 'stack' ? prev.slice(0, -1) : prev.slice(1)));
+  };
+
+  return (
+    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+      <div className="p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
+            {[
+              { id: 'stack', label: '栈 · LIFO（后进先出）' },
+              { id: 'queue', label: '队列 · FIFO（先进先出）' }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setMode(tab.id)}
+                className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                  mode === tab.id
+                    ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <span className="font-mono text-[11px] text-slate-400">
+            {mode === 'stack' ? `top = ${items.length - 1}` : `front = 0, rear = ${items.length}`}
+          </span>
+        </div>
+
+        <div className="min-h-[76px] rounded-xl bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 p-3 flex items-center gap-2 overflow-x-auto">
+          {items.length === 0 ? (
+            <span className="text-xs text-slate-400 font-mono mx-auto">当前结构为空（Empty）</span>
+          ) : (
+            items.map((val, idx) => {
+              const isOutTarget = mode === 'stack' ? idx === items.length - 1 : idx === 0;
+              const isInTarget = idx === items.length - 1;
+              return (
+                <motion.div
+                  key={`${idx}-${val}`}
+                  layout
+                  initial={{ opacity: 0, scale: 0.85 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  className={`relative px-3.5 h-10 rounded-lg border flex items-center justify-center font-mono text-xs font-bold shrink-0 ${
+                    isOutTarget
+                      ? 'bg-primary text-white border-primary'
+                      : isInTarget
+                      ? 'bg-primary/10 border-primary/40 text-primary'
+                      : 'bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                  }`}
+                >
+                  <span>{val}</span>
+                  {mode === 'stack' && idx === items.length - 1 && (
+                    <span className="ml-1.5 text-[9px] opacity-85">top</span>
+                  )}
+                  {mode === 'queue' && idx === 0 && (
+                    <span className="ml-1.5 text-[9px] opacity-85">front</span>
+                  )}
+                </motion.div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span className="text-slate-600 dark:text-slate-400">
+          {mode === 'stack'
+            ? '图 · 栈仅允许在栈顶（top）进行 Push / Pop，时间复杂度 O(1)'
+            : '图 · 队列仅允许队尾（rear）入队、队头（front）出队，时间复杂度 O(1)'}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={items.length >= 6}
+            onClick={handlePush}
+            className="px-2.5 py-1 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 disabled:opacity-40"
+          >
+            {mode === 'stack' ? `入栈 (${nextVal})` : `入队 (${nextVal})`}
+          </button>
+          <button
+            type="button"
+            disabled={items.length === 0}
+            onClick={handlePop}
+            className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-medium hover:border-primary/40 disabled:opacity-40"
+          >
+            {mode === 'stack' ? '出栈' : '出队'}
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  );
+}
+
+function DsTreeFigure() {
+  const [orderType, setOrderType] = useState('pre');
+  const [step, setStep] = useState(7);
+
+  const nodes = {
+    A: { x: 260, y: 34, children: ['B', 'C'] },
+    B: { x: 155, y: 96, children: ['D', 'E'] },
+    C: { x: 365, y: 96, children: ['F', 'G'] },
+    D: { x: 100, y: 158, children: [] },
+    E: { x: 210, y: 158, children: [] },
+    F: { x: 310, y: 158, children: [] },
+    G: { x: 420, y: 158, children: [] }
+  };
+
+  const orders = {
+    pre: { label: '先序 (根→左→右)', seq: ['A', 'B', 'D', 'E', 'C', 'F', 'G'] },
+    in: { label: '中序 (左→根→右)', seq: ['D', 'B', 'E', 'A', 'F', 'C', 'G'] },
+    post: { label: '后序 (左→右→根)', seq: ['D', 'E', 'B', 'F', 'G', 'C', 'A'] },
+    level: { label: '层序 (按层遍历)', seq: ['A', 'B', 'C', 'D', 'E', 'F', 'G'] }
+  };
+
+  const currentOrder = orders[orderType];
+  const visitedSet = new Set(currentOrder.seq.slice(0, step));
+  const activeNode = currentOrder.seq[step - 1] || null;
+
+  return (
+    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+      <div className="p-3 sm:p-4 space-y-2.5">
+        <svg viewBox="0 0 520 190" className="w-full h-auto">
+          {Object.entries(nodes).map(([id, n]) =>
+            n.children.map((cid) => (
+              <line
+                key={`${id}-${cid}`}
+                x1={n.x}
+                y1={n.y}
+                x2={nodes[cid].x}
+                y2={nodes[cid].y}
+                stroke={visitedSet.has(id) && visitedSet.has(cid) ? '#6366f1' : '#cbd5e1'}
+                strokeWidth={visitedSet.has(id) && visitedSet.has(cid) ? '2' : '1.5'}
+              />
+            ))
+          )}
+          {Object.entries(nodes).map(([id, n]) => {
+            const isActive = id === activeNode;
+            const isVisited = visitedSet.has(id);
+            const visitIdx = currentOrder.seq.indexOf(id) + 1;
+            return (
+              <g key={id}>
+                <circle
+                  cx={n.x}
+                  cy={n.y}
+                  r="17"
+                  className={
+                    isActive
+                      ? 'fill-primary stroke-primary'
+                      : isVisited
+                      ? 'fill-indigo-50 dark:fill-indigo-950 stroke-indigo-500'
+                      : 'fill-white dark:fill-slate-800 stroke-slate-300 dark:stroke-slate-600'
+                  }
+                  strokeWidth="2"
+                />
+                <text
+                  x={n.x}
+                  y={n.y + 4}
+                  textAnchor="middle"
+                  className={`text-xs font-mono font-bold ${
+                    isActive ? 'fill-white' : isVisited ? 'fill-indigo-700 dark:fill-indigo-300' : 'fill-slate-700 dark:fill-slate-200'
+                  }`}
+                >
+                  {id}
+                </text>
+                {isVisited && (
+                  <text x={n.x + 20} y={n.y - 10} className="fill-primary text-[10px] font-mono font-bold">
+                    #{visitIdx}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 text-xs font-mono text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-1.5">
+          <span className="text-slate-400">访问序列：</span>
+          {currentOrder.seq.slice(0, step).map((ch, idx) => (
+            <React.Fragment key={ch}>
+              {idx > 0 && <span className="text-slate-300 dark:text-slate-700">→</span>}
+              <span className={ch === activeNode ? 'font-bold text-primary' : ''}>{ch}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+
+      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap gap-1">
+          {Object.entries(orders).map(([key, info]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setOrderType(key);
+                setStep(1);
+              }}
+              className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                orderType === key
+                  ? 'bg-primary text-white'
+                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {info.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setStep((s) => (s >= 7 ? 1 : s + 1))}
+            className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40"
+          >
+            {step >= 7 ? '从头单步' : `下一步 (${step}/7)`}
+          </button>
+          <button
+            type="button"
+            onClick={() => setStep(7)}
+            className="px-2 py-1 text-[11px] text-primary hover:underline"
+          >
+            全部
+          </button>
+        </div>
+      </figcaption>
+    </figure>
+  );
+}
+
+function DsGraphFigure() {
+  const [algo, setAlgo] = useState('bfs');
+  const [step, setStep] = useState(5);
+
+  const vertices = {
+    V0: { x: 105, y: 100 },
+    V1: { x: 225, y: 42 },
+    V2: { x: 225, y: 158 },
+    V3: { x: 375, y: 48 },
+    V4: { x: 375, y: 152 }
+  };
+  const edges = [
+    ['V0', 'V1', 2],
+    ['V0', 'V2', 4],
+    ['V1', 'V2', 1],
+    ['V1', 'V3', 5],
+    ['V2', 'V4', 3],
+    ['V3', 'V4', 2]
+  ];
+  const traversals = {
+    bfs: { label: 'BFS 广度优先（队列）', seq: ['V0', 'V1', 'V2', 'V3', 'V4'] },
+    dfs: { label: 'DFS 深度优先（递归栈）', seq: ['V0', 'V1', 'V2', 'V4', 'V3'] }
+  };
+
+  const current = traversals[algo];
+  const visited = new Set(current.seq.slice(0, step));
+  const activeV = current.seq[step - 1];
+
+  return (
+    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+      <div className="p-3 sm:p-4 space-y-2.5">
+        <svg viewBox="0 0 490 196" className="w-full h-auto">
+          {edges.map(([u, v, w]) => {
+            const bothVisited = visited.has(u) && visited.has(v);
+            const mx = (vertices[u].x + vertices[v].x) / 2;
+            const my = (vertices[u].y + vertices[v].y) / 2;
+            return (
+              <g key={`${u}-${v}`}>
+                <line
+                  x1={vertices[u].x}
+                  y1={vertices[u].y}
+                  x2={vertices[v].x}
+                  y2={vertices[v].y}
+                  stroke={bothVisited ? '#6366f1' : '#cbd5e1'}
+                  strokeWidth={bothVisited ? '2.2' : '1.5'}
+                />
+                <circle cx={mx} cy={my} r="9" className="fill-white dark:fill-slate-900" />
+                <text x={mx} y={my + 3.5} textAnchor="middle" className="fill-slate-400 text-[10px] font-mono">
+                  {w}
+                </text>
+              </g>
+            );
+          })}
+          {Object.entries(vertices).map(([id, pt]) => {
+            const isActive = id === activeV;
+            const isVisited = visited.has(id);
+            const idx = current.seq.indexOf(id) + 1;
+            return (
+              <g key={id}>
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r="19"
+                  className={
+                    isActive
+                      ? 'fill-primary stroke-primary'
+                      : isVisited
+                      ? 'fill-indigo-50 dark:fill-indigo-950 stroke-indigo-500'
+                      : 'fill-white dark:fill-slate-800 stroke-slate-300 dark:stroke-slate-600'
+                  }
+                  strokeWidth="2"
+                />
+                <text
+                  x={pt.x}
+                  y={pt.y + 4}
+                  textAnchor="middle"
+                  className={`text-xs font-mono font-bold ${
+                    isActive ? 'fill-white' : isVisited ? 'fill-indigo-700 dark:fill-indigo-300' : 'fill-slate-700 dark:fill-slate-200'
+                  }`}
+                >
+                  {id}
+                </text>
+                {isVisited && (
+                  <text x={pt.x + 22} y={pt.y - 12} className="fill-primary text-[10px] font-mono font-bold">
+                    #{idx}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        <div className="px-3 py-2 rounded-lg bg-slate-50 dark:bg-slate-950/60 text-xs font-mono text-slate-700 dark:text-slate-300 flex flex-wrap items-center gap-1.5">
+          <span className="text-slate-400">遍历路径：</span>
+          {current.seq.slice(0, step).map((v, idx) => (
+            <React.Fragment key={v}>
+              {idx > 0 && <span className="text-slate-300 dark:text-slate-700">→</span>}
+              <span className={v === activeV ? 'font-bold text-primary' : ''}>{v}</span>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+
+      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap gap-1.5">
+          {Object.entries(traversals).map(([key, info]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                setAlgo(key);
+                setStep(1);
+              }}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors ${
+                algo === key
+                  ? 'bg-primary text-white'
+                  : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {info.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => setStep((s) => (s >= 5 ? 1 : s + 1))}
+          className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40"
+        >
+          {step >= 5 ? '重播路径' : `下一步 (${step}/5)`}
         </button>
       </figcaption>
     </figure>
@@ -569,7 +949,155 @@ function VectorMotionFigure() {
 }
 
 /**
- * 教材嵌入式交互插图（根据当前小节概念自动呈现，无多余营销标题）
+ * AI 动态按节生成专属图解渲染器（sequence / compare / flow / graph）
+ * 当小节无需内置通用组件时，直接渲染该节专属结构图，真正实现「一节一图」
+ */
+function DynamicTopicDiagram({ spec }) {
+  if (!spec || typeof spec !== 'object') return null;
+  const { kind, caption, items = [], edges = [], leftTitle, leftPoints = [], rightTitle, rightPoints = [] } = spec;
+
+  if (kind === 'compare' && (leftTitle || rightTitle || leftPoints.length > 0 || rightPoints.length > 0)) {
+    return (
+      <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+        <div className="p-4 grid grid-cols-1 md:grid-cols-2 items-stretch gap-3">
+          <div className="h-full rounded-xl bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 p-3.5 space-y-2">
+            <div className="text-xs font-bold text-primary">{leftTitle || '方案 A'}</div>
+            <ul className="space-y-1.5 text-xs leading-6 text-slate-700 dark:text-slate-200 list-disc pl-4">
+              {leftPoints.map((pt, i) => (
+                <li key={i}><MathMarkdown content={pt} /></li>
+              ))}
+            </ul>
+          </div>
+          <div className="h-full rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/75 dark:border-rose-900/45 p-3.5 space-y-2">
+            <div className="text-xs font-bold text-rose-700 dark:text-rose-400">{rightTitle || '方案 B'}</div>
+            <ul className="space-y-1.5 text-xs leading-6 text-slate-700 dark:text-slate-200 list-disc pl-4">
+              {rightPoints.map((pt, i) => (
+                <li key={i}><MathMarkdown content={pt} /></li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        {caption && (
+          <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+            <MathMarkdown content={`图 · ${caption}`} />
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
+  if (kind === 'graph' && items.length >= 2) {
+    const count = Math.min(items.length, 8);
+    const cx = 290;
+    const cy = 126;
+    const rx = 196;
+    const ry = 82;
+    const coords = items.slice(0, count).map((label, idx) => {
+      const angle = -Math.PI / 2 + (idx * 2 * Math.PI) / count;
+      return {
+        label,
+        x: cx + rx * Math.cos(angle),
+        y: cy + ry * Math.sin(angle)
+      };
+    });
+    const safeEdges = edges.length > 0
+      ? edges.filter(([u, v]) => u >= 0 && v >= 0 && u < count && v < count)
+      : coords.slice(0, -1).map((_, idx) => [idx, idx + 1]);
+
+    return (
+      <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+        <div className="p-3 sm:p-4">
+          <svg viewBox="0 0 580 252" className="w-full h-auto">
+            <defs>
+              <marker id="dyn-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">
+                <path d="M0,0 L0,6 L6,3 z" fill="#6366f1" />
+              </marker>
+            </defs>
+            {safeEdges.map(([u, v], idx) => {
+              const p1 = coords[u];
+              const p2 = coords[v];
+              const dx = p2.x - p1.x;
+              const dy = p2.y - p1.y;
+              const len = Math.hypot(dx, dy) || 1;
+              const pad = Math.min(34, len * 0.24);
+              return (
+                <line
+                  key={`${u}-${v}-${idx}`}
+                  x1={p1.x + (dx / len) * pad}
+                  y1={p1.y + (dy / len) * pad}
+                  x2={p2.x - (dx / len) * pad}
+                  y2={p2.y - (dy / len) * pad}
+                  stroke="#818cf8"
+                  strokeWidth="1.8"
+                  markerEnd="url(#dyn-arrow)"
+                />
+              );
+            })}
+            {coords.map((node, idx) => (
+              <foreignObject
+                key={idx}
+                x={node.x - 68}
+                y={node.y - 23}
+                width="136"
+                height="46"
+              >
+                <div
+                  xmlns="http://www.w3.org/1999/xhtml"
+                  title={String(node.label)}
+                  className="w-full h-full rounded-lg bg-indigo-50/95 dark:bg-indigo-950/90 border border-indigo-400/80 dark:border-indigo-700 px-2 py-1 flex items-center justify-center text-center text-[11px] leading-tight text-slate-800 dark:text-slate-100 shadow-2xs overflow-hidden"
+                >
+                  <MathMarkdown
+                    content={String(node.label)}
+                    className="[&_.katex]:text-[11px] line-clamp-2"
+                  />
+                </div>
+              </foreignObject>
+            ))}
+          </svg>
+        </div>
+        {caption && (
+          <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+            <MathMarkdown content={`图 · ${caption}`} />
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
+  if (items.length === 0) return null;
+
+  return (
+    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+      <div className="p-4 flex flex-wrap items-center gap-2">
+        {items.map((item, idx) => (
+          <React.Fragment key={idx}>
+            <div className="px-3 py-2 rounded-lg bg-primary/[0.04] dark:bg-primary/10 border border-primary/20 text-xs font-medium text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+              {kind === 'flow' && (
+                <span className="font-mono text-[10px] font-bold text-primary">
+                  {String(idx + 1).padStart(2, '0')}
+                </span>
+              )}
+              <MathMarkdown content={item} />
+            </div>
+            {idx < items.length - 1 && (
+              <span className="text-primary/60 font-mono text-sm" aria-hidden="true">
+                {kind === 'sequence' ? '⇄' : '→'}
+              </span>
+            )}
+          </React.Fragment>
+        ))}
+      </div>
+      {caption && (
+        <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+          <MathMarkdown content={`图 · ${caption}`} />
+        </figcaption>
+      )}
+    </figure>
+  );
+}
+
+/**
+ * 教材嵌入式交互插图（优先按精确匹配的交互实验渲染，否则渲染 AI 为本节定制的 visualSpec 图解）
  */
 export function ConceptVisualFigure({ book, topic }) {
   const labPreset = inferLabPreset(book, topic);
@@ -584,12 +1112,21 @@ export function ConceptVisualFigure({ book, topic }) {
       return <MatrixTransformFigure />;
     case 'ds-structure':
       return <DsStructureFigure />;
+    case 'ds-stack-queue': {
+      const t = String(topic?.title || '');
+      const defaultMode = /队列/.test(t) && !/栈/.test(t) ? 'queue' : 'stack';
+      return <DsStackQueueFigure key={topic?.id || defaultMode} defaultMode={defaultMode} />;
+    }
+    case 'ds-tree':
+      return <DsTreeFigure key={topic?.id || 'ds-tree'} />;
+    case 'ds-graph':
+      return <DsGraphFigure key={topic?.id || 'ds-graph'} />;
     case 'os-mechanism':
       return <OsMechanismFigure />;
     case 'vector-motion':
       return <VectorMotionFigure />;
     default:
-      return null;
+      return topic?.visualSpec ? <DynamicTopicDiagram spec={topic.visualSpec} /> : null;
   }
 }
 

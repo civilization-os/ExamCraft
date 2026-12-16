@@ -48,14 +48,7 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       return `@@@DISPLAY_MATH_${idx}@@@`;
     });
 
-    // 2. Any standalone matrix/aligned/cases environment that was NOT inside $$...$$
-    str = str.replace(/\\begin\{(pmatrix|bmatrix|vmatrix|Vmatrix|matrix|aligned|cases)\}([\s\S]*?)\\end\{\1\}/g, (match) => {
-      const idx = mathBlocks.length;
-      mathBlocks.push(match.trim());
-      return `@@@DISPLAY_MATH_${idx}@@@`;
-    });
-
-    // 3. Extract inline math: $...$
+    // 2. Extract inline math BEFORE bare environment fallback so $A = \begin{pmatrix}...\end{pmatrix}$ stays intact
     str = str.replace(/\$([^\$\n]+?)\$/g, (match, math) => {
       const idx = mathInlines.length;
       mathInlines.push(math.trim());
@@ -66,6 +59,13 @@ export default function MathMarkdown({ content, className = '', highlightWords =
       const idx = mathInlines.length;
       mathInlines.push(math.trim());
       return `@@@INLINE_MATH_${idx}@@@`;
+    });
+
+    // 3. Any standalone matrix/aligned/cases environment that was NOT inside $$...$$ or $...$
+    str = str.replace(/\\begin\{(pmatrix|bmatrix|vmatrix|Vmatrix|matrix|aligned|cases)\}([\s\S]*?)\\end\{\1\}/g, (match) => {
+      const idx = mathBlocks.length;
+      mathBlocks.push(match.trim());
+      return `@@@DISPLAY_MATH_${idx}@@@`;
     });
 
     // 3.5 Escape all raw HTML in non-math text BEFORE Markdown-to-HTML conversion to prevent XSS
