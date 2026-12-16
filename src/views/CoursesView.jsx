@@ -152,7 +152,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   const [activeBookId, setActiveBookId] = useState(null);
   const [modelConfig, setModelConfig] = useState(null);
   const [isAiBusy, setIsAiBusy] = useState(false);
-  const [explainingTopicId, setExplainingTopicId] = useState(null);
+  const [explainingTopicIds, setExplainingTopicIds] = useState([]);
 
   // 新建科目书本弹窗状态
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -533,9 +533,11 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   };
 
   const handleAiExplainTopic = async (targetBook, chapterIdx, targetTopic, options = {}) => {
-    if (!targetBook || !targetTopic) return;
+    if (!targetBook || !targetTopic) return { ok: false, error: '无效小节' };
     const chapter = targetBook.chapters?.[chapterIdx];
-    setExplainingTopicId(targetTopic.id);
+    const targetBookId = targetBook.id;
+    const targetTopicId = targetTopic.id;
+    setExplainingTopicIds((prev) => (prev.includes(targetTopicId) ? prev : [...prev, targetTopicId]));
     try {
       const payload = await requestAiExplainTopic({
         subject: targetBook.subject,
@@ -545,34 +547,40 @@ export default function CoursesView({ onBookActiveChange } = {}) {
         topicTitle: targetTopic.title
       });
       const explained = payload.data;
-      const nextChapters = (targetBook.chapters || []).map((ch, idx) => {
-        if (idx !== chapterIdx) return ch;
-        return {
-          ...ch,
-          topics: (ch.topics || []).map((tp) =>
-            tp.id === targetTopic.id
-              ? {
-                  ...tp,
-                  focusPoint: explained.focusPoint || tp.focusPoint,
-                  commonPitfall: explained.commonPitfall || tp.commonPitfall,
-                  plainIntuition: explained.plainIntuition || tp.plainIntuition,
-                  definition: explained.definition || tp.definition,
-                  whyNeeded: explained.whyNeeded || tp.whyNeeded,
-                  prerequisites: Array.isArray(explained.prerequisites) && explained.prerequisites.length > 0
-                    ? explained.prerequisites
-                    : tp.prerequisites,
-                  derivationSteps: Array.isArray(explained.derivationSteps) && explained.derivationSteps.length > 0
-                    ? explained.derivationSteps
-                    : tp.derivationSteps,
-                  workedExample: explained.workedExample || tp.workedExample,
-                  quickCheck: explained.quickCheck || tp.quickCheck,
-                  visualSpec: explained.visualSpec || tp.visualSpec || null
-                }
-              : tp
-          )
-        };
-      });
-      handleUpdateBook({ ...targetBook, chapters: nextChapters });
+      // 使用函数式更新合并到最新 books，避免快速切节并发请求互相覆盖
+      setBooks((prevBooks) =>
+        prevBooks.map((bk) => {
+          if (bk.id !== targetBookId) return bk;
+          const nextChapters = (bk.chapters || []).map((ch, idx) => {
+            if (idx !== chapterIdx) return ch;
+            return {
+              ...ch,
+              topics: (ch.topics || []).map((tp) =>
+                tp.id === targetTopicId
+                  ? {
+                      ...tp,
+                      focusPoint: explained.focusPoint || tp.focusPoint,
+                      commonPitfall: explained.commonPitfall || tp.commonPitfall,
+                      plainIntuition: explained.plainIntuition || tp.plainIntuition,
+                      definition: explained.definition || tp.definition,
+                      whyNeeded: explained.whyNeeded || tp.whyNeeded,
+                      prerequisites: Array.isArray(explained.prerequisites) && explained.prerequisites.length > 0
+                        ? explained.prerequisites
+                        : tp.prerequisites,
+                      derivationSteps: Array.isArray(explained.derivationSteps) && explained.derivationSteps.length > 0
+                        ? explained.derivationSteps
+                        : tp.derivationSteps,
+                      workedExample: explained.workedExample || tp.workedExample,
+                      quickCheck: explained.quickCheck || tp.quickCheck,
+                      visualSpec: explained.visualSpec || tp.visualSpec || null
+                    }
+                  : tp
+              )
+            };
+          });
+          return normalizeCourseBook({ ...bk, chapters: nextChapters });
+        })
+      );
       if (!options?.silent) {
         playCardFlipSound();
         showAppToast({
@@ -592,7 +600,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
       }
       return { ok: false, error: err.message || '请求失败' };
     } finally {
-      setExplainingTopicId(null);
+      setExplainingTopicIds((prev) => prev.filter((id) => id !== targetTopicId));
     }
   };
 
@@ -661,7 +669,8 @@ export default function CoursesView({ onBookActiveChange } = {}) {
         onAiAskTutor={handleAiAskTutor}
         onAiGenerateNotes={handleAiGenerateNotes}
         isAiGenerating={isAiBusy}
-        explainingTopicId={explainingTopicId}
+        explainingTopicId={explainingTopicIds[0] || null}
+        explainingTopicIds={explainingTopicIds}
         modelConfig={modelConfig}
       />
     );

@@ -161,6 +161,7 @@ export default function CourseBookPageView({
   onAiGenerateNotes,
   isAiGenerating = false,
   explainingTopicId = null,
+  explainingTopicIds = [],
   modelConfig = null
 }) {
   const [chapterIndex, setChapterIndex] = useState(0);
@@ -273,10 +274,13 @@ export default function CourseBookPageView({
     setTutorQuestion('');
   }, [activeTopic?.id]);
 
-  // 若当前小节只有精简大纲条目且平台已配置 AI 模型，自动补全完整讲义；失败时展示轻量内联重试入口
+  // 若当前小节只有精简大纲条目且平台已配置 AI 模型，自动补全完整讲义；多小节切换时支持并发生成不阻塞
   useEffect(() => {
     if (!book || !activeTopic?.id || !onAiExplainTopic) return;
-    if (hasRichLesson || !modelConfig?.hasApiKey || explainingTopicId) return;
+    const isBusyHere =
+      (Array.isArray(explainingTopicIds) && explainingTopicIds.includes(activeTopic.id)) ||
+      explainingTopicId === activeTopic.id;
+    if (hasRichLesson || !modelConfig?.hasApiKey || isBusyHere) return;
     if (autoHydratedIdsRef.current.has(activeTopic.id)) return;
     autoHydratedIdsRef.current.add(activeTopic.id);
     Promise.resolve(onAiExplainTopic(book, safeChapterIndex, activeTopic, { silent: true }))
@@ -295,7 +299,7 @@ export default function CourseBookPageView({
           });
         }
       });
-  }, [book, activeTopic, hasRichLesson, modelConfig?.hasApiKey, explainingTopicId, safeChapterIndex, onAiExplainTopic]);
+  }, [book, activeTopic, hasRichLesson, modelConfig?.hasApiKey, explainingTopicId, explainingTopicIds, safeChapterIndex, onAiExplainTopic]);
 
   useEffect(() => {
     if (rightPanel === 'tutor' && tutorBottomRef.current) {
@@ -661,7 +665,9 @@ export default function CourseBookPageView({
     navigateToLesson(safeChapterIndex, nextIdx);
   };
 
-  const isExplainingCurrent = explainingTopicId === activeTopic?.id;
+  const isExplainingCurrent =
+    (Array.isArray(explainingTopicIds) && explainingTopicIds.includes(activeTopic?.id)) ||
+    explainingTopicId === activeTopic?.id;
   const prereqs = Array.isArray(activeTopic?.prerequisites) ? activeTopic.prerequisites : [];
   const hasNotes = Boolean(activeTopic?.notes?.trim());
 
@@ -772,7 +778,7 @@ export default function CourseBookPageView({
 
           <button
             type="button"
-            disabled={Boolean(explainingTopicId)}
+            disabled={isExplainingCurrent}
             onClick={() => onAiExplainTopic?.(book, safeChapterIndex, activeTopic)}
             title="重新生成本节讲义"
             className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-slate-800 disabled:opacity-40 transition-colors"
@@ -1309,7 +1315,7 @@ export default function CourseBookPageView({
                   </span>
                   <button
                     type="button"
-                    disabled={Boolean(explainingTopicId)}
+                    disabled={isExplainingCurrent}
                     onClick={async () => {
                       setExplainErrorByTopic((prev) => {
                         const next = { ...prev };

@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.0"><img src="https://img.shields.io/badge/Release-v1.11.0-blue.svg?logo=github" alt="Release v1.11.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.1"><img src="https://img.shields.io/badge/Release-v1.11.1-blue.svg?logo=github" alt="Release v1.11.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0.0004 三档掌握度标记、章节 Tag 与 AI 按描述生成笔记 (v1.11.0) 🆕
+### 0.0005 彻底消除同章相邻小节重复配图与并发精讲阻塞 (v1.11.1) 🆕
+- **AI 动态 `visualSpec` 优先渲染 & 静态交互图精确收窄**：`ConceptInteractiveLab` 调整为优先渲染该节专属生成的 `visualSpec`，并将 `顺序表 vs 单链表`、`栈 / 队列`、`二叉树遍历`、`图遍历` 等内置静态实验严格限制到各自唯一核心对比/机制节，彻底杜绝「2.2 顺序表」「2.3 单双链表」「2.4 比较」连续三节渲染同一张固定图的问题。
+- **多小节并发 AI 精讲不阻塞、不互相覆盖**：将 `CoursesView` 精讲加载锁从单值 `explainingTopicId` 升级为 `explainingTopicIds` 集合并采用函数式更新，用户快速切换 `2.2 → 2.3 → 2.4` 时每个小节都能立刻并发请求各自精讲与专属图解。
+
+### 0.0004 三档掌握度标记、章节 Tag 与 AI 按描述生成笔记 (v1.11.0)
 - **三档学习掌握度（`掌握 / 略懂 / 疑难`）**：小节顶栏由单布尔状态升级为三档分段胶囊（再次点击当前档位可取消），并在左侧目录小节列表同步显示对应语义圆点，支持按 `疑难` / `略懂` 快速筛选待攻克小节（仍兼容旧版 `completed` 进度统计）。
 - **章节自定义 Tag 标签与快速筛选**：支持直接在学习页章节行点击 `+ 标签` 为章节添加自定义 Tag 或选用预设标签（`高频考点`、`二刷重点`、`易错卡点`、`必背公式`、`代码模板`），并在左侧目录树实时显示章节标签与 `#Tag` 一键过滤。
 - **AI 按描述直接生成章节 / 小节笔记（`POST /api/model/generate-course-notes`）**：右侧「课堂笔记」新增 `AI 按描述生成笔记` 输入栏，支持切换「本小节 / 整章串联」范围并输入一句自然语言描述（或点一键快捷芯片），模型自动结合本章小节清单、章节 Tag、当前掌握度与公式定义生成结构化 Markdown 二刷笔记。

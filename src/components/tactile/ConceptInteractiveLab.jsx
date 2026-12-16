@@ -4,6 +4,8 @@ import MathMarkdown from '../MathMarkdown';
 
 export function inferLabPreset(book, topic) {
   if (topic?.labPreset) return topic.labPreset;
+  // 若本小节已有 AI 按正文专属生成的 visualSpec，优先展示动态图解，绝不用通用静态 DEMO 覆盖
+  if (topic?.visualSpec?.kind) return 'none';
 
   const subjectMeta = `${book?.subject || ''} ${book?.title || ''}`.toLowerCase();
   const titleText = `${topic?.title || ''}`.toLowerCase();
@@ -19,48 +21,44 @@ export function inferLabPreset(book, topic) {
       `${subjectMeta} ${titleText}`
     );
 
-  // 1. 优先按小节标题精确匹配（仅对真实对应的机制小节挂载内置交互实验，其余小节交由 AI 动态 visualSpec 渲染，避免同一张图全章重复出现）
-  if (/信号量|死锁|pv|pcb|临界区|进程同步|进程互斥/.test(titleText)) return 'os-mechanism';
+  // 1. 静态交互实验室仅精准绑定到「唯一最核心的机制节」，绝不让同一张 DEMO 图在同一章多节反复出现
+  if (/信号量|死锁|pv操作|p\/v|临界区/.test(titleText)) return 'os-mechanism';
   if (/特殊矩阵|稀疏矩阵|压缩存储/.test(titleText)) return 'none';
-  if (/栈和队列的基本|栈和队列的存储|栈与队列|栈的基本|队列的基本|循环队列/.test(titleText)) return 'ds-stack-queue';
-  if (/图的遍历|图的存储|图的基本概念/.test(titleText)) return 'ds-graph';
-  if (/树与二叉树的基本|二叉树的存储|二叉树的遍历|线索二叉树/.test(titleText)) return 'ds-tree';
-  if (/顺序存储|顺序表|链式存储|单链表|双链表/.test(titleText)) return 'ds-structure';
+  if (/顺序表与链表的比较|顺序存储与链式存储|链表与顺序表/.test(titleText)) return 'ds-structure';
+  if (/栈的概念|栈的基本|队列与双端|队列的基本|循环队列/.test(titleText)) return 'ds-stack-queue';
+  if (/二叉树的遍历/.test(titleText)) return 'ds-tree';
+  if (/图的遍历/.test(titleText)) return 'ds-graph';
 
   if (!isCsDomain) {
-    if (/矩阵|行列式|特征值|特征向量|线性变换|向量组|二次型/.test(titleText)) {
+    if (/矩阵与变换|矩阵的乘法|特征值与特征向量|线性变换/.test(titleText)) {
       return 'matrix-transform';
     }
-    if (/极限|收敛|无穷小|ε-[nδ]|连续函数|闭区间上连续|函数的连续|间断/.test(titleText)) {
+    if (/数列与函数极限|数列极限|函数极限|无穷小|ε-[nδ]|闭区间上连续/.test(titleText)) {
       return 'limit-epsilon';
     }
-    if (/导数|微分(?!方程)|切线|中值定理|罗尔|拉格朗日|泰勒/.test(titleText)) {
+    if (/导数与微分概念|导数的概念|微分的定义/.test(titleText)) {
       return 'derivative-tangent';
     }
-    if (/定积分|不定积分|黎曼|微积分基本|曲边梯形/.test(titleText)) {
+    if (/定积分概念|定积分的定义|黎曼和|微积分基本定理/.test(titleText)) {
       return 'integral-riemann';
     }
-    if (/矢量|运动|速度|加速度|电磁|力学|受力/.test(titleText)) {
+    if (/曲线运动|抛体|速度与加速度矢量/.test(titleText)) {
       return 'vector-motion';
     }
   }
 
-  // 2. 标题未命中时才回退正文；若小节已配有 AI 动态 visualSpec，优先使用专属动态图而不强行套用通用固定图
-  if (topic?.visualSpec?.kind) return 'none';
-
-  if (isCsDomain || /顺序表|单链表|双链表|循环链表|时间复杂度/.test(bodyText)) {
-    if (/信号量|死锁|pv|pcb|临界区|进程同步|进程互斥/.test(combinedText)) return 'os-mechanism';
+  // 2. 正文兜底同样严格隔离，避免在 AI 尚未生成完前把通用静态图贴到所有小节上
+  if (isCsDomain) {
+    if (/信号量|pv原语|临界区互斥/.test(combinedText)) return 'os-mechanism';
     return 'none';
   }
 
   if (isMathDomain) {
-    if (/(?:函数|数列)极限|无穷小量|ε-[nδ]|间断点|闭区间上连续/.test(bodyText)) return 'limit-epsilon';
-    if (/导数|可导|切线斜率|微分(?!方程)/.test(bodyText)) return 'derivative-tangent';
-    if (/定积分|黎曼和|微积分基本定理/.test(bodyText)) return 'integral-riemann';
-    if (/矩阵|行列式|特征值|线性变换/.test(bodyText)) return 'matrix-transform';
+    if (/(?:函数|数列)极限|ε-[nδ]|闭区间上连续/.test(bodyText)) return 'limit-epsilon';
+    if (/切线斜率|可导必连续/.test(bodyText)) return 'derivative-tangent';
+    if (/黎曼和|微积分基本定理/.test(bodyText)) return 'integral-riemann';
   }
 
-  if (/质点|牛顿|抛体|速度矢量|加速度|电场|磁场/.test(combinedText)) return 'vector-motion';
   return 'none';
 }
 
