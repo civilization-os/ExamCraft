@@ -4,15 +4,59 @@ import MathMarkdown from '../MathMarkdown';
 
 export function inferLabPreset(book, topic) {
   if (topic?.labPreset) return topic.labPreset;
-  const text = `${book?.subject || ''} ${book?.title || ''} ${topic?.title || ''} ${topic?.definition || ''}`.toLowerCase();
 
-  if (/极限|收敛|无穷小|ε|连续|间断/.test(text)) return 'limit-epsilon';
-  if (/导数|微分|切线|中值|罗尔|拉格朗日|泰勒/.test(text)) return 'derivative-tangent';
-  if (/积分|黎曼|微积分基本|面积/.test(text)) return 'integral-riemann';
-  if (/矩阵|行列式|特征|线性变换|向量组|秩/.test(text)) return 'matrix-transform';
-  if (/顺序表|链表|栈|队列|树|图|排序|查找/.test(text)) return 'ds-structure';
-  if (/进程|信号量|死锁|内存|分页|调度|pv|pcb/.test(text)) return 'os-mechanism';
-  if (/矢量|运动|速度|加速度|电磁|力学|受力|场/.test(text)) return 'vector-motion';
+  const subjectMeta = `${book?.subject || ''} ${book?.title || ''}`.toLowerCase();
+  const titleText = `${topic?.title || ''}`.toLowerCase();
+  const bodyText = `${topic?.definition || ''}`.toLowerCase();
+  const combinedText = `${subjectMeta} ${titleText} ${bodyText}`;
+
+  const isCsDomain = /数据结构|操作系统|组成原理|计算机网络|算法|线性表|顺序表|链表|信号量|死锁|pcb|pv/.test(
+    `${subjectMeta} ${titleText}`
+  );
+  const isMathDomain =
+    !isCsDomain &&
+    /数学|高数|数一|数二|数三|微积分|线代|线性代数|极限|导数|积分|矩阵|行列式/.test(
+      `${subjectMeta} ${titleText}`
+    );
+
+  // 1. 优先按小节标题精确匹配，避免正文偶发词（如“地址连续”“面积”）导致跨学科串图
+  if (/进程|线程|信号量|死锁|pv|pcb|调度|页面置换/.test(titleText)) return 'os-mechanism';
+  if (/顺序表|链表|线性表|栈|队列|二叉树|哈夫曼树|图的遍历|图论|最短路径|最小生成树|拓扑排序|排序算法|查找/.test(titleText)) {
+    return 'ds-structure';
+  }
+  if (/矩阵|行列式|特征值|特征向量|线性变换|向量组|二次型/.test(titleText)) {
+    return 'matrix-transform';
+  }
+  if (!isCsDomain) {
+    if (/极限|收敛|无穷小|ε-[nδ]|连续函数|闭区间上连续|函数的连续|间断/.test(titleText)) {
+      return 'limit-epsilon';
+    }
+    if (/导数|微分(?!方程)|切线|中值定理|罗尔|拉格朗日|泰勒/.test(titleText)) {
+      return 'derivative-tangent';
+    }
+    if (/定积分|不定积分|黎曼|微积分基本|曲边梯形/.test(titleText)) {
+      return 'integral-riemann';
+    }
+    if (/矢量|运动|速度|加速度|电磁|力学|受力/.test(titleText)) {
+      return 'vector-motion';
+    }
+  }
+
+  // 2. 标题未命中时才回退正文，并严格隔离「连续存储 / 连续分配」与数学连续性
+  if (isCsDomain || /顺序表|单链表|双链表|循环链表|时间复杂度/.test(bodyText)) {
+    if (/信号量|死锁|pv|pcb|临界区|进程同步|进程互斥/.test(combinedText)) return 'os-mechanism';
+    if (/顺序表|链表|线性表|栈|队列|二叉树|排序|查找/.test(combinedText)) return 'ds-structure';
+    return 'none';
+  }
+
+  if (isMathDomain) {
+    if (/(?:函数|数列)极限|无穷小量|ε-[nδ]|间断点|闭区间上连续/.test(bodyText)) return 'limit-epsilon';
+    if (/导数|可导|切线斜率|微分(?!方程)/.test(bodyText)) return 'derivative-tangent';
+    if (/定积分|黎曼和|微积分基本定理/.test(bodyText)) return 'integral-riemann';
+    if (/矩阵|行列式|特征值|线性变换/.test(bodyText)) return 'matrix-transform';
+  }
+
+  if (/质点|牛顿|抛体|速度矢量|加速度|电场|磁场/.test(combinedText)) return 'vector-motion';
   return 'none';
 }
 
@@ -396,7 +440,7 @@ function DsStructureFigure() {
         <button
           type="button"
           onClick={() => setInserted((prev) => !prev)}
-          className="px-3 py-1 rounded-md bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-medium hover:opacity-90"
+          className="px-3 py-1 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary/90 transition-colors"
         >
           {inserted ? '复位' : '演示插入 99'}
         </button>

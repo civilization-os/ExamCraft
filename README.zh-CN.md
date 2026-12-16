@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.1"><img src="https://img.shields.io/badge/Release-v1.10.1-blue.svg?logo=github" alt="Release v1.10.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.2"><img src="https://img.shields.io/badge/Release-v1.10.2-blue.svg?logo=github" alt="Release v1.10.2"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,10 @@
 
 ## 🌟 核心功能特色
 
-### 0.0001 修复普通用户课程讲义自动展开与小节兜底重试入口 (v1.10.1) 🆕
+### 0.0002 修复 408 与数学交互插图跨学科串图问题 (v1.10.2) 🆕
+- **交互插图跨学科防串图（`ConceptInteractiveLab.jsx`）**：重构 `inferLabPreset`，改为先按小节标题精确匹配并隔离计算机「连续存储 / 连续分配」与数学「极限 / 连续函数」术语，解决 408「线性表的顺序存储」误挂高数 $\varepsilon-N$ 极限收敛图的问题，正确匹配「顺序表 vs 单链表」交互动图。
+
+### 0.0001 修复普通用户课程讲义自动展开与小节兜底重试入口 (v1.10.1)
 - **修复普通用户 / 访客模型配置解析**：`CoursesView` 调用 `/api/model/config` 时兼容读取 `res.config || res.model` 并携带账号 Token，彻底解决非管理员打开章节小节时未自动生成完整讲义、只显示单行大纲摘要的问题。
 - **小节精讲内联兜底与失败重试**：当自动生成受阻或暂未配置 Key 时，在 `定义` 下方显示轻量引导条和一键展开 / 重试按钮。
 
