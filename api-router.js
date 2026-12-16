@@ -5286,6 +5286,96 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
   }
 });
 
+
+// POST /api/model/generate-course-notes
+// 根据学习者的一句话描述、章节 Tag 与掌握状态（掌握/略懂/疑难），生成结构化 Markdown 章节或小节笔记
+apiRouter.post('/model/generate-course-notes', async (req, res) => {
+  const {
+    subject = '',
+    bookTitle = '',
+    referenceTextbook = '',
+    chapterTitle = '',
+    chapterTags = [],
+    chapterTopics = [],
+    topicTitle = '',
+    topicMastery = 'none',
+    topicDefinition = '',
+    existingNotes = '',
+    instruction = '',
+    scope = 'topic'
+  } = req.body || {};
+
+  const cleanInstruction = String(instruction || '').trim();
+  if (!cleanInstruction) {
+    return res.status(400).json({
+      success: false,
+      error: '请用一句话描述你想让 AI 生成的笔记内容或侧重点'
+    });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在「系统设置」中配置有效的 API Key 后再使用 AI 生成笔记'
+    });
+  }
+
+  try {
+    const model = createTrackedChatModel('course.notes-generate');
+    const masteryLabelMap = {
+      mastered: '已掌握',
+      fuzzy: '略懂（需巩固边界与变式）',
+      hard: '疑难（卡点重点突破）',
+      none: '尚未标记'
+    };
+    const topicsSummary = Array.isArray(chapterTopics) && chapterTopics.length > 0
+      ? chapterTopics.map((t) => `- ${t.title} [${masteryLabelMap[t.mastery] || '未标记'}]`).join('\n')
+      : '暂无小节清单';
+    const tagsSummary = Array.isArray(chapterTags) && chapterTags.length > 0
+      ? chapterTags.map((t) => `#${t}`).join(' ')
+      : '无';
+
+    const prompt = `请根据用户的描述，为下方课程生成一份可以直接保存和二刷复习的 Markdown 课堂笔记：
+- 学科与书目：${subject || '基础学科'} · 《${bookTitle || '课程讲义'}》（参考教材：${referenceTextbook || '标准教材'}）
+- 生成范围：${scope === 'chapter' ? '整章串联总结笔记' : '当前小节精炼笔记'}
+- 所属章节：${chapterTitle || '当前章'}
+- 章节标签 Tag：${tagsSummary}
+- 本章小节与掌握情况：
+${topicsSummary}
+- 当前所在小节：${topicTitle || '当前小节'}（当前掌握度：${masteryLabelMap[topicMastery] || '未标记'}）
+- 本节定义参考：${String(topicDefinition || '').slice(0, 500) || '暂无'}
+${existingNotes ? `- 用户已有草稿（如有关联可融合保留）：\n${String(existingNotes).slice(0, 600)}` : ''}
+
+用户明确需求描述：「${cleanInstruction}」
+
+要求：
+1. 直接输出干净、结构化的 Markdown 笔记正文（可用 ## / ### 小标题、- 列表、**加粗关键词**、行内代码 \`...\`），禁止输出「好的」「以下是笔记」之类的寒暄废话。
+2. 数学/物理公式规范使用 $...$（行内）或 $...$（独立块）；计算机代码/接口名用行内代码或代码块。
+3. 若本章有「疑难」或「略懂」小节，主动在对应处给出避坑提示或速记口诀；紧扣用户描述重点输出（控制在 250~700 字，适合二刷速览）。`;
+
+    const response = await model.invoke([
+      {
+        role: 'system',
+        content: '你是一位擅长将复杂理工科与考试教材提炼为高含金量二刷笔记的学习教练。只输出结构清晰的 Markdown 笔记正文。'
+      },
+      { role: 'user', content: prompt }
+    ]);
+
+    res.json({
+      success: true,
+      notes: String(response.content || '').trim(),
+      modelName: currentConfig.modelName,
+      provider: model.providerName
+    });
+  } catch (err) {
+    console.warn('[generate-course-notes error]:', err);
+    res.status(500).json({
+      success: false,
+      error: `AI 生成笔记失败: ${err.message}`
+    });
+  }
+});
+
 // POST /api/model/ask-course-tutor
 // 随书 AI 伴学助教：针对当前小节或前置知识随时追问互动，给出直觉化、分步式答疑
 apiRouter.post('/model/ask-course-tutor', async (req, res) => {

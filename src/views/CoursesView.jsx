@@ -102,6 +102,45 @@ async function requestAiCourseTutor({ subject, bookTitle, referenceTextbook, cha
   return payload.answer;
 }
 
+async function requestAiGenerateCourseNotes({
+  subject,
+  bookTitle,
+  referenceTextbook,
+  chapterTitle,
+  chapterTags,
+  chapterTopics,
+  topicTitle,
+  topicMastery,
+  topicDefinition,
+  existingNotes,
+  instruction,
+  scope = 'topic'
+}) {
+  const res = await fetch('/api/model/generate-course-notes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      subject,
+      bookTitle,
+      referenceTextbook,
+      chapterTitle,
+      chapterTags,
+      chapterTopics,
+      topicTitle,
+      topicMastery,
+      topicDefinition,
+      existingNotes,
+      instruction,
+      scope
+    })
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success || !payload.notes) {
+    throw new Error(payload.error || `请求失败 (${res.status})`);
+  }
+  return payload;
+}
+
 /**
  * 课程模块 — 按科目分架陈列的 3D 书架 + 整页大纲学习视图 + AI 生成课程大纲
  */
@@ -571,6 +610,30 @@ export default function CoursesView({ onBookActiveChange } = {}) {
     });
   };
 
+  const handleAiGenerateNotes = async ({ book: targetBook, chapter, topic, instruction, scope }) => {
+    const chapterTopics = Array.isArray(chapter?.topics)
+      ? chapter.topics.map((tp) => ({
+          title: tp.title,
+          mastery: tp.mastery || (tp.completed ? 'mastered' : 'none')
+        }))
+      : [];
+    const payload = await requestAiGenerateCourseNotes({
+      subject: targetBook?.subject,
+      bookTitle: targetBook?.title,
+      referenceTextbook: targetBook?.referenceTextbook || '',
+      chapterTitle: chapter?.title || '',
+      chapterTags: Array.isArray(chapter?.tags) ? chapter.tags : [],
+      chapterTopics,
+      topicTitle: topic?.title || '',
+      topicMastery: topic?.mastery || (topic?.completed ? 'mastered' : 'none'),
+      topicDefinition: topic?.definition || topic?.keyPoints || '',
+      existingNotes: topic?.notes || '',
+      instruction,
+      scope
+    });
+    return payload.notes;
+  };
+
   const handleConfirmDelete = () => {
     if (!pendingDeleteBook) return;
     setBooks((prev) => prev.filter((item) => item.id !== pendingDeleteBook.id));
@@ -596,6 +659,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
         onAiRegenerateOutline={handleAiRegenerateForActiveBook}
         onAiExplainTopic={handleAiExplainTopic}
         onAiAskTutor={handleAiAskTutor}
+        onAiGenerateNotes={handleAiGenerateNotes}
         isAiGenerating={isAiBusy}
         explainingTopicId={explainingTopicId}
         modelConfig={modelConfig}

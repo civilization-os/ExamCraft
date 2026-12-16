@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.3"><img src="https://img.shields.io/badge/Release-v1.10.3-blue.svg?logo=github" alt="Release v1.10.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.0"><img src="https://img.shields.io/badge/Release-v1.11.0-blue.svg?logo=github" alt="Release v1.11.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0003 408 分章交互动图拆分、AI 按节动态图解与矩阵公式修复 (v1.10.3) 🆕
+### 0.0004 三档掌握度标记、章节 Tag 与 AI 按描述生成笔记 (v1.11.0) 🆕
+- **三档掌握程度标记（`掌握 / 略懂 / 疑难`）**：小节右上角支持一键标记 `掌握`、`略懂`、`疑难`，目录树以绿/琥珀/红圆点区分状态，并支持按 `疑难` / `略懂` 过滤查看重点小节。
+- **章节打 Tag 标签与筛选**：在章节行点击 `+ 标签` 即可自由打自定义 Tag 或点选高频预设标签，目录树同步显示 `#Tag` 并支持按标签过滤章节。
+- **AI 按描述直接生成章节 / 小节笔记**：在「课堂笔记」新增 `AI 按描述生成笔记`（支持 `本小节 / 整章串联` 切换与一键快捷提示），输入一句话需求即可结合当前章节 Tag、小节掌握度与定义公式生成结构化 Markdown 笔记。
+
+### 0.0003 408 分章交互动图拆分、AI 按节动态图解与矩阵公式修复 (v1.10.3)
 - **408 数据结构告别全章同图**：第 1 章（1.2/1.3）保留「顺序表 vs 单链表」，第 2 章（2.1/2.2）配「栈 LIFO / 队列 FIFO 操作动图」，第 3 章（3.1~3.3）配「二叉树先/中/后/层序遍历动图」，第 4 章（4.1/4.2）配「图 BFS / DFS 遍历动图」，「2.4 特殊矩阵压缩存储」不再误触发线代向量图。
 - **AI 按小节动态生成专属图解 `visualSpec`**：`explain-course-topic` 与 `DynamicTopicDiagram` 支持 `sequence / compare / flow / graph` 四类动态图解，为 `1.4 线性表应用`、`2.4 特殊矩阵`、`4.3 最小生成树` 等其余小节按本节内容现配结构图。
 - **修复 `MathMarkdown` 行内矩阵占位符渲染 Bug**：修正 `$A = \begin{pmatrix}...\end{pmatrix}$` 误输出 `@@@DISPLAYMATH0@@@` 的提取顺序问题。

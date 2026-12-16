@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.10.3"><img src="https://img.shields.io/badge/Release-v1.10.3-blue.svg?logo=github" alt="Release v1.10.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.0"><img src="https://img.shields.io/badge/Release-v1.11.0-blue.svg?logo=github" alt="Release v1.11.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0003 408 分章交互动图拆分、AI 按节动态图解 `visualSpec` 与矩阵公式渲染修复 (v1.10.3) 🆕
+### 0.0004 三档掌握度标记、章节 Tag 与 AI 按描述生成笔记 (v1.11.0) 🆕
+- **三档学习掌握度（`掌握 / 略懂 / 疑难`）**：小节顶栏由单布尔状态升级为三档分段胶囊（再次点击当前档位可取消），并在左侧目录小节列表同步显示对应语义圆点，支持按 `疑难` / `略懂` 快速筛选待攻克小节（仍兼容旧版 `completed` 进度统计）。
+- **章节自定义 Tag 标签与快速筛选**：支持直接在学习页章节行点击 `+ 标签` 为章节添加自定义 Tag 或选用预设标签（`高频考点`、`二刷重点`、`易错卡点`、`必背公式`、`代码模板`），并在左侧目录树实时显示章节标签与 `#Tag` 一键过滤。
+- **AI 按描述直接生成章节 / 小节笔记（`POST /api/model/generate-course-notes`）**：右侧「课堂笔记」新增 `AI 按描述生成笔记` 输入栏，支持切换「本小节 / 整章串联」范围并输入一句自然语言描述（或点一键快捷芯片），模型自动结合本章小节清单、章节 Tag、当前掌握度与公式定义生成结构化 Markdown 二刷笔记。
+
+### 0.0003 408 分章交互动图拆分、AI 按节动态图解 `visualSpec` 与矩阵公式渲染修复 (v1.10.3)
 - **彻底解决 408「所有章节同用一张顺序表图」**：收紧内置静态交互图触发条件（`1.2/1.3` 展示顺序表 vs 单链表、`2.1/2.2` 展示新增 **栈 LIFO / 队列 FIFO** 指针动图、`3.1/3.2/3.3` 展示新增 **二叉树先/中/后/层序遍历** 高亮图、`4.1/4.2` 展示新增 **图结构 BFS/DFS 路径** 拓扑图），同时隔离「2.4 特殊矩阵压缩存储」不再误触发线代向量图。
 - **AI 按每节内容动态生成专属图解 `visualSpec`**：升级 `api-router.js` 精讲接口与 `DynamicTopicDiagram`（支持 `sequence / compare / flow / graph` 四种可视化结构），如 `1.4 线性表应用`、`2.4 特殊矩阵压缩存储`、`4.3 最小生成树` 等无固定交互实验室的小节可自动由 AI 现配贴合本节语义的专属图解，不再硬套固定 DEMO。
 - **修复 `MathMarkdown` 行内矩阵占位符泄露（`@@@DISPLAYMATH0@@@`）**：调整 `$...$` 与裸 `\begin{pmatrix}` 提取顺序，确保类似 `$A = \begin{pmatrix}...\end{pmatrix}$` 的行内矩阵完整交由 KaTeX 渲染。

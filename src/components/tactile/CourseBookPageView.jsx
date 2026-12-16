@@ -137,6 +137,14 @@ function formatStructuredDefinition(rawText) {
   return formatted.replace(/__MATH_TOKEN_(\d+)__/g, (_, idx) => mathTokens[Number(idx)] || '');
 }
 
+function getTopicMastery(tp) {
+  const raw = String(tp?.mastery || '').trim();
+  if (raw === 'mastered' || raw === 'fuzzy' || raw === 'hard' || raw === 'none') return raw;
+  return tp?.completed ? 'mastered' : 'none';
+}
+
+const PRESET_CHAPTER_TAGS = ['高频考点', '二刷重点', '易错卡点', '必背公式', '代码模板'];
+
 /**
  * 在线课堂三栏学习工作台
  * 左栏：教材目录树（可收起）
@@ -150,6 +158,7 @@ export default function CourseBookPageView({
   onAiRegenerateOutline,
   onAiExplainTopic,
   onAiAskTutor,
+  onAiGenerateNotes,
   isAiGenerating = false,
   explainingTopicId = null,
   modelConfig = null
@@ -180,8 +189,17 @@ export default function CourseBookPageView({
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [notesSaveState, setNotesSaveState] = useState('saved'); // 'saving' | 'saved'
   const [isPolishingNotes, setIsPolishingNotes] = useState(false);
+  const [aiNoteInstruction, setAiNoteInstruction] = useState('');
+  const [aiNoteScope, setAiNoteScope] = useState('topic'); // 'topic' | 'chapter'
+  const [isGeneratingAiNotes, setIsGeneratingAiNotes] = useState(false);
+  const [aiNotesError, setAiNotesError] = useState('');
   const notesSaveTimerRef = useRef(null);
   const notesTextareaRef = useRef(null);
+
+  // 章节 Tag 与目录筛选状态
+  const [chapterTagInput, setChapterTagInput] = useState('');
+  const [isAddingTag, setIsAddingTag] = useState(false);
+  const [outlineFilter, setOutlineFilter] = useState('all'); // 'all' | 'hard' | 'fuzzy' | 'tag:<name>'
 
   // 侧栏新增章节/小节状态
   const [newChapterTitle, setNewChapterTitle] = useState('');
@@ -339,28 +357,74 @@ export default function CourseBookPageView({
     (acc, ch) => {
       const topics = Array.isArray(ch.topics) ? ch.topics : [];
       acc.totalTopics += topics.length;
-      acc.completedTopics += topics.filter((t) => t.completed).length;
+      topics.forEach((t) => {
+        const m = getTopicMastery(t);
+        if (m === 'mastered') acc.completedTopics += 1;
+        else if (m === 'fuzzy') acc.fuzzyTopics += 1;
+        else if (m === 'hard') acc.hardTopics += 1;
+      });
       return acc;
     },
-    { totalTopics: 0, completedTopics: 0 }
+    { totalTopics: 0, completedTopics: 0, fuzzyTopics: 0, hardTopics: 0 }
   );
+
+  const allChapterTags = useMemo(() => {
+    const tagSet = new Set();
+    chapters.forEach((ch) => {
+      if (Array.isArray(ch.tags)) {
+        ch.tags.forEach((t) => {
+          const clean = String(t || '').trim();
+          if (clean) tagSet.add(clean);
+        });
+      }
+    });
+    return Array.from(tagSet);
+  }, [chapters]);
 
   const progressPercent = bookStats.totalTopics > 0
     ? Math.round((bookStats.completedTopics / bookStats.totalTopics) * 100)
     : 0;
 
-  const handleToggleTopicCompleted = () => {
+  const handleSetTopicMastery = (level) => {
     if (!onUpdateBook || !activeTopic) return;
+    const current = getTopicMastery(activeTopic);
+    const nextMastery = current === level ? 'none' : level;
     const nextChapters = chapters.map((ch, idx) => {
       if (idx !== safeChapterIndex) return ch;
       return {
         ...ch,
         topics: (ch.topics || []).map((tp) =>
-          tp.id === activeTopic.id ? { ...tp, completed: !tp.completed } : tp
+          tp.id === activeTopic.id
+            ? { ...tp, mastery: nextMastery, completed: nextMastery === 'mastered' }
+            : tp
         )
       };
     });
-    playStampSound(1.05);
+    playStampSound(nextMastery === 'mastered' ? 1.1 : 0.96);
+    onUpdateBook({ ...book, chapters: nextChapters });
+  };
+
+  const handleAddChapterTag = (rawTag, targetChapterIdx = safeChapterIndex) => {
+    const cleanTag = String(rawTag || '').trim().replace(/^#+/, '').slice(0, 16);
+    if (!cleanTag || !onUpdateBook) return;
+    const nextChapters = chapters.map((ch, idx) => {
+      if (idx !== targetChapterIdx) return ch;
+      const existing = Array.isArray(ch.tags) ? ch.tags : [];
+      if (existing.includes(cleanTag)) return ch;
+      return { ...ch, tags: [...existing, cleanTag] };
+    });
+    playPaperSlideSound();
+    onUpdateBook({ ...book, chapters: nextChapters });
+    setChapterTagInput('');
+  };
+
+  const handleRemoveChapterTag = (tagToRemove, targetChapterIdx = safeChapterIndex) => {
+    if (!onUpdateBook) return;
+    const nextChapters = chapters.map((ch, idx) => {
+      if (idx !== targetChapterIdx) return ch;
+      const existing = Array.isArray(ch.tags) ? ch.tags : [];
+      return { ...ch, tags: existing.filter((t) => t !== tagToRemove) };
+    });
     onUpdateBook({ ...book, chapters: nextChapters });
   };
 
@@ -468,6 +532,36 @@ export default function CourseBookPageView({
       }
     } finally {
       setIsPolishingNotes(false);
+    }
+  };
+
+  const handleGenerateAiNotes = async (customInstruction = null, overrideScope = null) => {
+    const promptText = String(customInstruction ?? aiNoteInstruction).trim();
+    if (!promptText || !onAiGenerateNotes || isGeneratingAiNotes) return;
+    const effectiveScope = overrideScope || aiNoteScope;
+    setIsGeneratingAiNotes(true);
+    setAiNotesError('');
+    try {
+      const generatedMd = await onAiGenerateNotes({
+        book,
+        chapter: activeChapter,
+        topic: activeTopic,
+        instruction: promptText,
+        scope: effectiveScope
+      });
+      if (generatedMd && generatedMd.trim()) {
+        const currentNotes = (activeTopic?.notes || '').trim();
+        const nextNotes = currentNotes
+          ? `${currentNotes}\n\n---\n\n${generatedMd.trim()}`
+          : generatedMd.trim();
+        handleTopicNotesChange(nextNotes);
+        if (!customInstruction) setAiNoteInstruction('');
+        playCardFlipSound();
+      }
+    } catch (err) {
+      setAiNotesError(err.message || 'AI 生成笔记失败，请重试');
+    } finally {
+      setIsGeneratingAiNotes(false);
     }
   };
 
@@ -763,10 +857,81 @@ export default function CourseBookPageView({
               </form>
             )}
 
-            <div className="flex-1 overflow-y-auto space-y-2 pr-0.5">
+            {(bookStats.hardTopics > 0 || bookStats.fuzzyTopics > 0 || allChapterTags.length > 0) && (
+              <div className="flex flex-wrap items-center gap-1 pb-2 mb-2 border-b border-amber-900/10 dark:border-slate-800 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => setOutlineFilter('all')}
+                  className={`px-1.5 py-0.5 rounded font-medium transition-colors ${
+                    outlineFilter === 'all'
+                      ? 'bg-primary text-white'
+                      : 'bg-white/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  全部
+                </button>
+                {bookStats.hardTopics > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOutlineFilter((prev) => (prev === 'hard' ? 'all' : 'hard'))}
+                    className={`px-1.5 py-0.5 rounded font-medium transition-colors ${
+                      outlineFilter === 'hard'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300'
+                    }`}
+                  >
+                    疑难 {bookStats.hardTopics}
+                  </button>
+                )}
+                {bookStats.fuzzyTopics > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setOutlineFilter((prev) => (prev === 'fuzzy' ? 'all' : 'fuzzy'))}
+                    className={`px-1.5 py-0.5 rounded font-medium transition-colors ${
+                      outlineFilter === 'fuzzy'
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
+                    }`}
+                  >
+                    略懂 {bookStats.fuzzyTopics}
+                  </button>
+                )}
+                {allChapterTags.map((tag) => {
+                  const filterKey = `tag:${tag}`;
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setOutlineFilter((prev) => (prev === filterKey ? 'all' : filterKey))}
+                      className={`px-1.5 py-0.5 rounded font-medium transition-colors ${
+                        outlineFilter === filterKey
+                          ? 'bg-primary text-white'
+                          : 'bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto drawer-thin-scrollbar space-y-2 pr-0.5">
               {chapters.map((ch, cIdx) => {
                 const isCurrentChap = cIdx === safeChapterIndex;
                 const tList = Array.isArray(ch.topics) ? ch.topics : [];
+                const chTags = Array.isArray(ch.tags) ? ch.tags : [];
+                if (outlineFilter.startsWith('tag:') && !chTags.includes(outlineFilter.slice(4))) {
+                  return null;
+                }
+                const visibleTopics = (outlineFilter === 'hard' || outlineFilter === 'fuzzy')
+                  ? tList
+                      .map((tp, originalIdx) => ({ tp, originalIdx }))
+                      .filter(({ tp }) => getTopicMastery(tp) === outlineFilter)
+                  : tList.map((tp, originalIdx) => ({ tp, originalIdx }));
+                if ((outlineFilter === 'hard' || outlineFilter === 'fuzzy') && visibleTopics.length === 0) {
+                  return null;
+                }
                 return (
                   <div key={ch.id || cIdx} className="space-y-0.5">
                     <button
@@ -781,12 +946,27 @@ export default function CourseBookPageView({
                       <span className="font-mono text-[10px] text-slate-400 mt-0.5">
                         {String(cIdx + 1).padStart(2, '0')}
                       </span>
-                      <span className="leading-snug">{ch.title}</span>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <span className="leading-snug block">{ch.title}</span>
+                        {chTags.length > 0 && (
+                          <div className="flex flex-wrap gap-1">
+                            {chTags.map((tg) => (
+                              <span
+                                key={tg}
+                                className="px-1.5 py-0.2 rounded bg-primary/10 text-primary text-[10px] font-medium"
+                              >
+                                #{tg}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                     </button>
 
                     <div className="ml-3 pl-2.5 border-l border-amber-900/12 dark:border-slate-800 space-y-0.5">
-                      {tList.map((tp, tIdx) => {
+                      {visibleTopics.map(({ tp, originalIdx: tIdx }) => {
                         const isCurrentLesson = isCurrentChap && tIdx === safeTopicIndex;
+                        const mastery = getTopicMastery(tp);
                         return (
                           <button
                             key={tp.id || tIdx}
@@ -799,12 +979,25 @@ export default function CourseBookPageView({
                             }`}
                           >
                             <span
+                              title={
+                                mastery === 'mastered'
+                                  ? '已掌握'
+                                  : mastery === 'fuzzy'
+                                    ? '略懂'
+                                    : mastery === 'hard'
+                                      ? '疑难'
+                                      : '未标记'
+                              }
                               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                tp.completed
+                                mastery === 'mastered'
                                   ? 'bg-emerald-400'
-                                  : isCurrentLesson
-                                  ? 'bg-white'
-                                  : 'bg-slate-300 dark:bg-slate-600'
+                                  : mastery === 'fuzzy'
+                                    ? 'bg-amber-400'
+                                    : mastery === 'hard'
+                                      ? 'bg-rose-500'
+                                      : isCurrentLesson
+                                        ? 'bg-white'
+                                        : 'bg-slate-300 dark:bg-slate-600'
                               }`}
                             />
                             <span className="truncate">{tp.title}</span>
@@ -891,25 +1084,134 @@ export default function CourseBookPageView({
             >
               {/* Lesson Title & Plain-Text Prerequisites */}
               <header className="space-y-3 pb-6 border-b border-slate-200/80 dark:border-slate-800">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="text-xs font-mono text-slate-500 dark:text-slate-400">
-                    {activeChapter.title} · {safeTopicIndex + 1} / {activeTopics.length}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleTopicCompleted}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium shrink-0 transition-colors ${
-                      activeTopic.completed
-                        ? 'bg-emerald-600 text-white'
-                        : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary'
-                    }`}
-                  >
-                    <span className="material-symbols-outlined text-[14px]">
-                      {activeTopic.completed ? 'check_circle' : 'radio_button_unchecked'}
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                      {activeChapter.title} · {safeTopicIndex + 1} / {activeTopics.length}
                     </span>
-                    <span>{activeTopic.completed ? '已掌握' : '标记掌握'}</span>
-                  </button>
+
+                    {/* 章节 Tag 标签管理 */}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {(Array.isArray(activeChapter.tags) ? activeChapter.tags : []).map((tag) => (
+                        <span
+                          key={tag}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-medium"
+                        >
+                          <span>#{tag}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveChapterTag(tag)}
+                            className="hover:text-rose-600 leading-none"
+                            aria-label={`移除章节标签 ${tag}`}
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setIsAddingTag((prev) => !prev)}
+                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[11px] text-slate-500 hover:text-primary hover:bg-primary/[0.06] transition-colors"
+                        title="给当前章节打标签"
+                      >
+                        <span className="material-symbols-outlined text-[13px]">sell</span>
+                        <span>+ 标签</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* 三档掌握状态控制：掌握 / 略懂 / 疑难 */}
+                  {(() => {
+                    const currentMastery = getTopicMastery(activeTopic);
+                    const masteryButtons = [
+                      {
+                        id: 'mastered',
+                        label: '掌握',
+                        icon: 'check_circle',
+                        activeClass: 'bg-emerald-600 text-white shadow-2xs',
+                        idleClass: 'text-slate-600 dark:text-slate-300 hover:text-emerald-700 hover:bg-emerald-50/80 dark:hover:bg-emerald-950/40'
+                      },
+                      {
+                        id: 'fuzzy',
+                        label: '略懂',
+                        icon: 'timelapse',
+                        activeClass: 'bg-amber-500 text-white shadow-2xs',
+                        idleClass: 'text-slate-600 dark:text-slate-300 hover:text-amber-700 hover:bg-amber-50/80 dark:hover:bg-amber-950/40'
+                      },
+                      {
+                        id: 'hard',
+                        label: '疑难',
+                        icon: 'priority_high',
+                        activeClass: 'bg-rose-600 text-white shadow-2xs',
+                        idleClass: 'text-slate-600 dark:text-slate-300 hover:text-rose-700 hover:bg-rose-50/80 dark:hover:bg-rose-950/40'
+                      }
+                    ];
+                    return (
+                      <div
+                        className="inline-flex items-center p-0.5 rounded-full bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 shrink-0"
+                        role="group"
+                        aria-label="学习掌握程度标记"
+                      >
+                        {masteryButtons.map((btn) => {
+                          const isActive = currentMastery === btn.id;
+                          return (
+                            <button
+                              key={btn.id}
+                              type="button"
+                              onClick={() => handleSetTopicMastery(btn.id)}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
+                                isActive ? btn.activeClass : btn.idleClass
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-[13px]">{btn.icon}</span>
+                              <span>{btn.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
+
+                {isAddingTag && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleAddChapterTag(chapterTagInput);
+                      }}
+                      className="inline-flex items-center gap-1"
+                    >
+                      <input
+                        type="text"
+                        autoFocus
+                        value={chapterTagInput}
+                        onChange={(e) => setChapterTagInput(e.target.value)}
+                        placeholder="输入章节 Tag..."
+                        className="w-32 px-2.5 py-1 rounded-md text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 focus:outline-none focus:border-primary"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!chapterTagInput.trim()}
+                        className="px-2.5 py-1 rounded-md bg-primary text-white text-xs font-medium disabled:opacity-40"
+                      >
+                        添加
+                      </button>
+                    </form>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {PRESET_CHAPTER_TAGS.filter((t) => !(activeChapter.tags || []).includes(t)).map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => handleAddChapterTag(preset)}
+                          className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-primary/10 hover:text-primary transition-colors"
+                        >
+                          + {preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <h1 className="font-headline-sm text-2xl sm:text-[30px] font-bold text-slate-900 dark:text-white leading-snug tracking-tight">
                   <MathMarkdown content={activeTopic.title} />
@@ -1479,14 +1781,101 @@ export default function CourseBookPageView({
                       type="button"
                       disabled={!(activeTopic.notes || '').trim() || isPolishingNotes}
                       onClick={handlePolishNotes}
-                      title="由 AI 助教帮忙梳理并规范笔记排版与公式"
+                      title="由 AI 助教帮忙梳理并规范已有笔记排版与公式"
                       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-primary/[0.06] text-primary hover:bg-primary/12 disabled:opacity-40 transition-colors shrink-0"
                     >
                       <span className={`material-symbols-outlined text-[13px] ${isPolishingNotes ? 'animate-spin' : ''}`}>
-                        {isPolishingNotes ? 'progress_activity' : 'auto_awesome'}
+                        {isPolishingNotes ? 'progress_activity' : 'auto_fix_high'}
                       </span>
-                      <span>{isPolishingNotes ? '整理中...' : 'AI 整理'}</span>
+                      <span>{isPolishingNotes ? '整理中...' : '润色已有'}</span>
                     </button>
+                  </div>
+
+                  {/* AI Prompt-to-Notes Bar（一句话描述让模型直接生成本节或整章笔记） */}
+                  <div className="rounded-xl bg-primary/[0.035] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 p-2.5 space-y-2 shrink-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary">
+                        <span className="material-symbols-outlined text-[14px]">auto_awesome</span>
+                        <span>AI 按描述生成笔记</span>
+                      </span>
+                      <div className="inline-flex p-0.5 rounded-md bg-white/80 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-[10px]">
+                        {[
+                          { id: 'topic', label: '本小节' },
+                          { id: 'chapter', label: '整章串联' }
+                        ].map((sc) => (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            onClick={() => setAiNoteScope(sc.id)}
+                            className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                              aiNoteScope === sc.id
+                                ? 'bg-primary text-white'
+                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800'
+                            }`}
+                          >
+                            {sc.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        handleGenerateAiNotes();
+                      }}
+                      className="flex items-center gap-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={aiNoteInstruction}
+                        onChange={(e) => setAiNoteInstruction(e.target.value)}
+                        placeholder={
+                          aiNoteScope === 'chapter'
+                            ? '描述章节笔记要求（如：总结本章公式、时间复杂度与Tag考点）...'
+                            : '说一句你想记的内容（如：提炼本节核心定义与易错反例）...'
+                        }
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-primary"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!aiNoteInstruction.trim() || isGeneratingAiNotes}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-primary text-white text-xs font-medium hover:bg-primary/90 disabled:opacity-40 shrink-0 transition-colors"
+                      >
+                        {isGeneratingAiNotes && (
+                          <span className="material-symbols-outlined text-[13px] animate-spin">progress_activity</span>
+                        )}
+                        <span>{isGeneratingAiNotes ? '生成中' : '生成'}</span>
+                      </button>
+                    </form>
+
+                    {!aiNoteInstruction.trim() && !isGeneratingAiNotes && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[
+                          { label: '本节核心速记', scope: 'topic', prompt: '提炼本节核心定义、关键公式/代码接口和 2 个易错提醒' },
+                          { label: '整章串联框架', scope: 'chapter', prompt: '结合本章小节脉络与标签重点，生成一页式二刷复习总览笔记' },
+                          { label: '疑难/略懂避坑', scope: 'chapter', prompt: '重点针对本章标记为疑难和略懂的知识点，整理避坑口诀与解题切入点' }
+                        ].map((q) => (
+                          <button
+                            key={q.label}
+                            type="button"
+                            onClick={() => {
+                              setAiNoteScope(q.scope);
+                              handleGenerateAiNotes(q.prompt, q.scope);
+                            }}
+                            className="px-2 py-0.5 rounded bg-white/90 dark:bg-slate-800 border border-slate-200/70 dark:border-slate-700 text-[10px] text-slate-600 dark:text-slate-300 hover:border-primary/40 hover:text-primary transition-colors"
+                          >
+                            ✨ {q.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {aiNotesError && (
+                      <div className="text-[11px] text-rose-600 dark:text-rose-400">
+                        {aiNotesError}
+                      </div>
+                    )}
                   </div>
 
                   {/* Notebook Editor */}

@@ -107,12 +107,21 @@ export function normalizeCourseBook(book) {
     theme: book.theme || getThemeForSubject(book.subject),
     chapters: chapters.map((ch, idx) => {
       const existingTopics = Array.isArray(ch.topics) ? ch.topics : [];
+      const chapterTags = Array.isArray(ch.tags)
+        ? Array.from(new Set(ch.tags.map((t) => String(t || '').trim()).filter(Boolean)))
+        : [];
       const normalizedTopics = existingTopics.length > 0
         ? existingTopics.map((topic, tIdx) => {
             const brief = String(topic.brief || '').trim();
             const definition = String(topic.definition || '').trim();
             const whyNeeded = String(topic.whyNeeded || '').trim();
             const prerequisites = normalizePrerequisites(topic.prerequisites);
+            const rawMastery = String(topic.mastery || '').trim();
+            const mastery = ['mastered', 'fuzzy', 'hard', 'none'].includes(rawMastery)
+              ? rawMastery
+              : topic.completed
+                ? 'mastered'
+                : 'none';
             return {
               ...topic,
               id: topic.id || `${ch.id || `ch-${idx}`}-t-${tIdx}`,
@@ -133,7 +142,8 @@ export function normalizeCourseBook(book) {
               quickCheck: topic.quickCheck || null,
               keyPoints: topic.keyPoints || definition || brief,
               notes: typeof topic.notes === 'string' ? topic.notes : '',
-              completed: Boolean(topic.completed)
+              mastery,
+              completed: mastery === 'mastered'
             };
           })
         : [
@@ -146,6 +156,7 @@ export function normalizeCourseBook(book) {
               whyNeeded: '明确该概念产生的历史/工程/数学动机，理解为何不能只停留在前序方法。',
               prerequisites: ['前置基础概念'],
               notes: '',
+              mastery: 'none',
               completed: false
             }
           ];
@@ -153,6 +164,7 @@ export function normalizeCourseBook(book) {
       return {
         id: ch.id || `ch-${idx}`,
         title: ch.title || `第 ${idx + 1} 章`,
+        tags: chapterTags,
         summary: ch.summary || '按标准教材章节演进顺序理解概念定义、引入动机与前置依赖。',
         estimatedMinutes: Number(ch.estimatedMinutes) || 45,
         topics: normalizedTopics
