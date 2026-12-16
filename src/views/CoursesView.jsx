@@ -13,7 +13,8 @@ import {
   DEFAULT_SUBJECTS,
   addCustomSubject,
   getCustomSubjects,
-  getSubjectBadgeStyle
+  getSubjectBadgeStyle,
+  inferPaperSubject
 } from '../utils/paperSubject';
 import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
 import { getToken } from '../utils/auth';
@@ -158,6 +159,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [createMode, setCreateMode] = useState('ai'); // 'ai' | 'manual'
   const [newSubject, setNewSubject] = useState('数学');
+  const [hasManualSubjectLock, setHasManualSubjectLock] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newSubtitle, setNewSubtitle] = useState('');
   const [newEdition, setNewEdition] = useState('');
@@ -270,10 +272,12 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   };
 
   const openCreateModal = (presetSubject = null) => {
-    const initialSubject = presetSubject || (selectedSubject === '全部科目' ? (allSubjects[0] || '数学') : selectedSubject);
+    const hasExplicitPreset = Boolean(presetSubject) || selectedSubject !== '全部科目';
+    const initialSubject = presetSubject || (selectedSubject === '全部科目' ? '' : selectedSubject);
     setCreateMode('ai');
     setNewSubject(initialSubject);
-    setNewTheme(getThemeForSubject(initialSubject));
+    setHasManualSubjectLock(hasExplicitPreset);
+    setNewTheme(getThemeForSubject(initialSubject || '数学'));
     setNewTitle('');
     setNewSubtitle('');
     setNewEdition('');
@@ -288,17 +292,27 @@ export default function CoursesView({ onBookActiveChange } = {}) {
     playPaperSlideSound();
   };
 
+  const resolveEffectiveSubject = (rawSubject = newSubject, rawTitle = newTitle) => {
+    const cleanSub = String(rawSubject || '').trim();
+    if (cleanSub) return cleanSub;
+    const cleanT = String(rawTitle || '').trim();
+    const inferred = inferPaperSubject(cleanT);
+    if (inferred && inferred !== '未分类') return inferred;
+    return cleanT || '自命题专业课';
+  };
+
   const handleAiGenerateDraftOutline = async () => {
     const cleanTitle = newTitle.trim();
     if (!cleanTitle && !newTextbook.trim()) {
       setCreateError('请至少输入书本/课程名称或参考教材，才能联网检索标准目录。');
       return null;
     }
+    const effectiveSubject = resolveEffectiveSubject(newSubject, cleanTitle || newTextbook.trim());
     setCreateError('');
     setIsAiBusy(true);
     try {
       const payload = await requestAiCourseOutline({
-        subject: newSubject,
+        subject: effectiveSubject,
         title: cleanTitle || newTextbook.trim(),
         referenceTextbook: newTextbook.trim(),
         focusNote: newFocusNote.trim(),
@@ -353,6 +367,11 @@ export default function CoursesView({ onBookActiveChange } = {}) {
       return;
     }
 
+    const effectiveSubject = resolveEffectiveSubject(newSubject, titleInput || newTextbook.trim());
+    if (effectiveSubject && !allSubjects.includes(effectiveSubject)) {
+      setCustomSubjects(addCustomSubject(effectiveSubject));
+    }
+
     // 在「联网按教材生成」模式下，若尚未先预览生成，点主按钮直接一键联网生成并上架打开
     if (createMode === 'ai' && (!Array.isArray(aiDraftChapters) || aiDraftChapters.length === 0)) {
       const payload = await handleAiGenerateDraftOutline();
@@ -360,19 +379,19 @@ export default function CoursesView({ onBookActiveChange } = {}) {
       const generated = payload.data;
       const createdBook = normalizeCourseBook({
         id: `book-${Date.now()}`,
-        subject: newSubject,
-        title: titleInput || generated.title || `${newSubject}标准讲义`,
-        subtitle: generated.subtitle || `${newSubject} · 标准教材体系`,
+        subject: effectiveSubject,
+        title: titleInput || generated.title || `${effectiveSubject}标准讲义`,
+        subtitle: generated.subtitle || `${effectiveSubject} · 标准教材体系`,
         edition: generated.edition || '标准教材大纲',
         referenceTextbook: generated.referenceTextbook || newTextbook.trim() || undefined,
         outlineSources: Array.isArray(generated.outlineSources) ? generated.outlineSources : [],
         outlineSearchProvider: generated.outlineSearchProvider || 'none',
-        theme: newTheme || getThemeForSubject(newSubject),
+        theme: newTheme || getThemeForSubject(effectiveSubject),
         chapters: generated.chapters
       });
       setBooks((prev) => [createdBook, ...prev]);
       setIsCreateOpen(false);
-      setSelectedSubject(newSubject);
+      setSelectedSubject(effectiveSubject);
       setActiveBookId(createdBook.id);
       return;
     }
@@ -383,20 +402,20 @@ export default function CoursesView({ onBookActiveChange } = {}) {
 
     const createdBook = normalizeCourseBook({
       id: `book-${Date.now()}`,
-      subject: newSubject,
+      subject: effectiveSubject,
       title: titleInput || newTextbook.trim(),
-      subtitle: newSubtitle.trim() || `${newSubject} · 按大纲系统学习`,
+      subtitle: newSubtitle.trim() || `${effectiveSubject} · 按大纲系统学习`,
       edition: newEdition.trim() || (createMode === 'ai' ? '标准教材大纲' : '自编目录'),
       referenceTextbook: newTextbook.trim() || undefined,
       outlineSources: createMode === 'ai' ? aiDraftSources : [],
       outlineSearchProvider: createMode === 'ai' ? aiDraftSearchProvider : 'none',
-      theme: newTheme || getThemeForSubject(newSubject),
+      theme: newTheme || getThemeForSubject(effectiveSubject),
       chapters
     });
 
     setBooks((prev) => [createdBook, ...prev]);
     setIsCreateOpen(false);
-    setSelectedSubject(newSubject);
+    setSelectedSubject(effectiveSubject);
     setActiveBookId(createdBook.id);
     playPaperSlideSound();
     showAppToast({
@@ -954,61 +973,107 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                 </button>
               </div>
 
-              {/* Subject + Compact Cover Color Dots */}
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                <div className="flex-1">
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                    所属科目
-                  </label>
-                  <select
-                    value={newSubject}
-                    onChange={(e) => {
-                      const sub = e.target.value;
-                      setNewSubject(sub);
-                      setNewTheme(getThemeForSubject(sub));
-                    }}
-                    className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-                  >
-                    {allSubjects.map((sub) => (
-                      <option key={sub} value={sub}>{sub}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
-                    封面色
-                  </label>
-                  <div className="flex items-center gap-1.5 py-1">
-                    {Object.entries(BOOK_COVER_THEMES).map(([key, item]) => (
-                      <button
-                        key={key}
-                        type="button"
-                        title={item.name}
-                        onClick={() => setNewTheme(key)}
-                        className={`w-6 h-6 rounded-full bg-gradient-to-br ${item.coverClass} transition-transform ${
-                          newTheme === key ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'opacity-75 hover:opacity-100'
-                        }`}
-                        aria-label={item.name}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-
+              {/* Primary Input: Exam / Course Name First (with auto subject detection) */}
               <div>
                 <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">
-                  课程 / 书本名称 *
+                  考试 / 课程名称 *
                 </label>
                 <input
                   type="text"
                   autoFocus
                   required
                   value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="例如：概率论与数理统计 / 计算机组成原理"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewTitle(val);
+                    if (!hasManualSubjectLock) {
+                      const inferred = inferPaperSubject(val.trim());
+                      if (inferred && inferred !== '未分类') {
+                        setNewSubject(inferred);
+                        setNewTheme(getThemeForSubject(inferred));
+                      } else if (!val.trim()) {
+                        setNewSubject('');
+                      }
+                    }
+                  }}
+                  placeholder="例如：考研数二 / 408 数据结构 / 软考架构师 / 大学物理"
                   className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                 />
+              </div>
+
+              {/* Editable Subject + Quick Pills + Cover Color Dots */}
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                        归属科目（可点选或直接输入）
+                      </label>
+                      {!hasManualSubjectLock && newSubject && (
+                        <span className="text-[10px] font-medium text-primary">✨ 已自动匹配</span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      value={newSubject}
+                      onChange={(e) => {
+                        const sub = e.target.value;
+                        setHasManualSubjectLock(Boolean(sub.trim()));
+                        setNewSubject(sub);
+                        if (sub.trim()) {
+                          setNewTheme(getThemeForSubject(sub.trim()));
+                        }
+                      }}
+                      placeholder="留空按名称自动归类，或直接填新科目..."
+                      className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+                      封面色
+                    </label>
+                    <div className="flex items-center gap-1.5 py-1">
+                      {Object.entries(BOOK_COVER_THEMES).map(([key, item]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          title={item.name}
+                          onClick={() => setNewTheme(key)}
+                          className={`w-6 h-6 rounded-full bg-gradient-to-br ${item.coverClass} transition-transform ${
+                            newTheme === key ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'opacity-75 hover:opacity-100'
+                          }`}
+                          aria-label={item.name}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Subject Selector Pills */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {allSubjects.map((sub) => {
+                    const isPicked = newSubject === sub;
+                    return (
+                      <button
+                        key={sub}
+                        type="button"
+                        onClick={() => {
+                          setHasManualSubjectLock(true);
+                          setNewSubject(sub);
+                          setNewTheme(getThemeForSubject(sub));
+                        }}
+                        className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${
+                          isPicked
+                            ? 'bg-primary text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-primary hover:bg-primary/10'
+                        }`}
+                      >
+                        {sub}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {createMode === 'ai' ? (

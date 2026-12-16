@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.1"><img src="https://img.shields.io/badge/Release-v1.11.1-blue.svg?logo=github" alt="Release v1.11.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.2"><img src="https://img.shields.io/badge/Release-v1.11.2-blue.svg?logo=github" alt="Release v1.11.2"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0005 彻底消除同章相邻小节重复配图与并发精讲阻塞 (v1.11.1) 🆕
+### 0.0006 新建书本名称优先 + 智能归类与自由输入科目 (v1.11.2) 🆕
+- **首行输入考试名即可**：将「考试 / 课程名称」提至首行并自动聚焦；「归属科目」改掉死板下拉框，支持直接打字输入新科目或点选下方快捷胶囊。
+- **防误归类自动识别**：输入 `考研数二`、`408`、`大学物理` 等会自动归入对应学科并切换封面色，新考试名直接输入即可自动入栏。
+
+### 0.0005 彻底消除同章相邻小节重复配图与并发精讲阻塞 (v1.11.1)
 - **AI 专属图解优先 + 静态图唯一化**：`inferLabPreset` 优先使用各节 AI 生成的 `visualSpec`，静态交互图只保留在唯一匹配的对比/遍历核心节，不再让 `2.2`、`2.3`、`2.4` 连续三节展示同一张 `顺序表 插入 99`。
 - **支持快速连点多小节并发生成**：改用 `explainingTopicIds` 并发队列与函数式状态合并，连点多个小节不阻塞、不互相覆盖。
 

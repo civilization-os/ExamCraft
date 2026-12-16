@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.1"><img src="https://img.shields.io/badge/Release-v1.11.1-blue.svg?logo=github" alt="Release v1.11.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.2"><img src="https://img.shields.io/badge/Release-v1.11.2-blue.svg?logo=github" alt="Release v1.11.2"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0.0005 彻底消除同章相邻小节重复配图与并发精讲阻塞 (v1.11.1) 🆕
+### 0.0006 新建书本「考试 / 课程名称优先 + 智能归类与自由输入科目」(v1.11.2) 🆕
+- **输入顺序与交互重构（`CoursesView.jsx`）**：将 `考试 / 课程名称` 提至新建弹窗首行并默认聚焦；取消死板的 `<select>` 下拉框，改为「可自由输入文本框 + 一排快捷科目胶囊」，输入全新考试/科目名时自动加入书架科目栏，不再需要提前退出弹窗新建科目。
+- **自动识别所属科目与封面联动**：输入 `考研数二`、`线性代数`、`数据结构`、`408`、`大学物理` 等名称时自动匹配对应学科（如自动切入 `数学` / `408` / `物理`）并同步切换推荐封面色，避免把数二等课程误归进默认科目。
+
+### 0.0005 彻底消除同章相邻小节重复配图与并发精讲阻塞 (v1.11.1)
 - **AI 动态 `visualSpec` 优先渲染 & 静态交互图精确收窄**：`ConceptInteractiveLab` 调整为优先渲染该节专属生成的 `visualSpec`，并将 `顺序表 vs 单链表`、`栈 / 队列`、`二叉树遍历`、`图遍历` 等内置静态实验严格限制到各自唯一核心对比/机制节，彻底杜绝「2.2 顺序表」「2.3 单双链表」「2.4 比较」连续三节渲染同一张固定图的问题。
 - **多小节并发 AI 精讲不阻塞、不互相覆盖**：将 `CoursesView` 精讲加载锁从单值 `explainingTopicId` 升级为 `explainingTopicIds` 集合并采用函数式更新，用户快速切换 `2.2 → 2.3 → 2.4` 时每个小节都能立刻并发请求各自精讲与专属图解。
 
