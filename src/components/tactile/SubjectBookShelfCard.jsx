@@ -6,7 +6,7 @@ import { playCardFlipSound } from '../../utils/tactileSound';
 /**
  * 书架上的单本 3D 精装科目书本卡片
  */
-export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
+export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete }) {
   const theme = BOOK_COVER_THEMES[book.theme] || BOOK_COVER_THEMES.indigo;
   const chapterCount = Array.isArray(book.chapters) ? book.chapters.length : 0;
 
@@ -115,20 +115,38 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
         aria-hidden="true"
       />
 
-      {/* Optional Delete Button on Hover for custom books */}
-      {onDelete && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(book);
-          }}
-          className="absolute -top-2 -right-2 z-20 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-outline hover:text-error shadow-sm opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity flex items-center justify-center cursor-pointer"
-          title={`移出《${book.title}》`}
-          aria-label={`移出《${book.title}》`}
-        >
-          <span className="material-symbols-outlined text-[14px]">close</span>
-        </button>
+      {/* Edit & Delete Quick Actions on Hover */}
+      {(onEdit || onDelete) && (
+        <div className="absolute -top-2 -right-2 z-20 flex items-center gap-1 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+          {onEdit && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(book);
+              }}
+              className="w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/50 text-slate-600 hover:text-primary shadow-sm flex items-center justify-center cursor-pointer"
+              title={`调整《${book.title}》所属科目或书名`}
+              aria-label={`编辑《${book.title}》`}
+            >
+              <span className="material-symbols-outlined text-[13px]">edit</span>
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(book);
+              }}
+              className="w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/50 text-outline hover:text-error shadow-sm flex items-center justify-center cursor-pointer"
+              title={`移出《${book.title}》`}
+              aria-label={`移出《${book.title}》`}
+            >
+              <span className="material-symbols-outlined text-[14px]">close</span>
+            </button>
+          )}
+        </div>
       )}
     </motion.div>
   );

@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.4"><img src="https://img.shields.io/badge/Release-v1.11.4-blue.svg?logo=github" alt="Release v1.11.4"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/Release-v1.12.0-blue.svg?logo=github" alt="Release v1.12.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4) 🆕
+### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0) 🆕
+- **打通「学 → 测 → 错题」闭环（`api-router.js` / `CoursesView.jsx` / `CourseBookPageView.jsx`）**：新增 `POST /api/model/generate-course-drill` 接口，小节「随堂检验」下方提供「围绕本节练 4 题」与「本章疑难刷 5 题」，直接命制多题型梯度小卷送入真实考场作答判分；随堂检验答错/复盘支持一键「收入错题手账」并纳入艾宾浩斯记忆曲线。
+- **补齐「高频题型与切入套路」与「正式定义遮罩背诵」**：`explain-course-topic` 新增 `examMethods` 结构化题型套路（含识别信号与核心解法）；「正式定义」面板右上角增加「遮罩背诵」，支持模糊核心关键词与公式并用悬停/点击核对记忆。
+- **所见即所得公式笔记（`MathMarkdown.jsx` / `CourseBookPageView.jsx`）**：扩展 Markdown `#/##/###` 标题、引用块与分割线渲染，右侧「课堂笔记」有内容时默认以 KaTeX + 排版阅读模式呈现，双击或点击「编辑」可切换源码修改与快捷公式工具栏。
+- **AI 助教持久化 + 写入笔记 + 静默预加载 + 先修直达跳转**：助教对话记录直接持久化写入书本节点并同步上云，每条回复支持一键「写入笔记」；当前节加载后后台自动静默预加载下一节；先修标签自动匹配本书前序章节提供 `↗` 直达跳转；书架卡片新增编辑图标支持调整所属科目、书名、参考教材与封面色。
+
+### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4)
 - **重塑学院墨蓝与暖纸质感色彩系统（`src/index.css` / `Header.jsx`）**：收敛先前高饱和紫蓝模板色，切换为沉稳的学院墨蓝（`#1E3A8A`）与温润纸页表面色阶；移除顶部导航按钮冗余内嵌胶囊，全站头部更克制清爽且不再截断模型徽标。
 - **实感精装书页工作台（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx`）**：将正文嵌入带有微纹理与层叠书页边缘的开放式教材页面（`textbook-page-sheet`），左侧目录槽引入书脊阴影与象牙色书签选中条；升级「核心要点 / 易错辨析」眉批卡、「正式定义 · DEFINITION」学术框与制图网格交互图板（并修复导数示意图 `x₀+Δx` 标签遮挡）。
 - **科目书架光影打磨（`CoursesView.jsx` / `SubjectBookShelfCard.jsx`）**：精简书架顶栏标签堆叠，为立式精装书本增加布纹高光与木架接触阴影。

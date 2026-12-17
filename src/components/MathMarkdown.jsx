@@ -92,6 +92,22 @@ export default function MathMarkdown({ content, className = '', highlightWords =
     // 5. Bold: **text**
     str = str.replace(/\*\*(.*?)\*\*/g, '<strong class="font-bold text-on-surface">$1</strong>');
 
+    // 5.5 Headings (# / ## / ### / ####), Horizontal Rules (---), Blockquotes (&gt;)
+    str = str.replace(/(?:^|\n)---+[ \t]*(?=\n|$)/g, '\n<hr class="my-3 border-amber-900/12 dark:border-slate-700"/>');
+    str = str.replace(/(?:^|\n)####[ \t]+([^\n]+)/g, '\n<h4 class="text-xs font-bold text-slate-900 dark:text-slate-100 mt-2.5 mb-1">$1</h4>');
+    str = str.replace(/(?:^|\n)###[ \t]+([^\n]+)/g, '\n<h3 class="text-[13.5px] font-bold text-slate-900 dark:text-white mt-3 mb-1">$1</h3>');
+    str = str.replace(/(?:^|\n)##[ \t]+([^\n]+)/g, '\n<h2 class="text-[15px] font-bold text-slate-950 dark:text-white mt-3.5 mb-1.5 pb-1 border-b border-amber-900/10 dark:border-slate-700">$1</h2>');
+    str = str.replace(/(?:^|\n)#[ \t]+([^\n]+)/g, '\n<h1 class="text-base font-bold text-slate-950 dark:text-white mt-3 mb-1.5">$1</h1>');
+    str = str.replace(/(?:^|\n)((?:&gt;[ \t]?[^\n]*(?:\n|$))+)/g, (match, block) => {
+      const inner = block
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.replace(/^&gt;[ \t]?/, '').trim())
+        .join('<br/>');
+      const leadingBreak = match.startsWith('\n') ? '\n' : '';
+      return `${leadingBreak}<blockquote class="my-2 pl-3 py-1 border-l-2 border-primary/50 bg-primary/[0.04] dark:bg-primary/10 rounded-r-md text-slate-700 dark:text-slate-200">${inner}</blockquote>`;
+    });
+
     // 6. Inline code: `code`
     str = str.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-surface-container-high font-mono text-xs text-primary font-medium">$1</code>');
 
@@ -118,8 +134,8 @@ export default function MathMarkdown({ content, className = '', highlightWords =
     // 8. Line breaks & paragraph spacing
     str = str.replace(/\n\n/g, '<div class="h-2"></div>');
     str = str.replace(/\n/g, '<br/>');
-    str = str.replace(/(?:<div class="h-2"><\/div>|<br\/>)+\s*(<ul )/g, '$1');
-    str = str.replace(/(<\/ul>)\s*(?:<div class="h-2"><\/div>|<br\/>)+/g, '$1');
+    str = str.replace(/(?:<div class="h-2"><\/div>|<br\/>)+\s*(<(?:ul|h[1-4]|blockquote|hr)[\s>])/g, '$1');
+    str = str.replace(/(<\/(?:ul|h[1-4]|blockquote)>|<hr[^>]*\/>)\s*(?:<div class="h-2"><\/div>|<br\/>)+/g, '$1');
 
     // 8.1 Highlight vocabulary words if provided (only on text nodes outside HTML tags and math placeholders)
     if (Array.isArray(highlightWords) && highlightWords.length > 0) {

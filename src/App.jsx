@@ -829,7 +829,10 @@ export default function App() {
         )}
 
         {currentPath === 'courses' && (
-          <CoursesView onBookActiveChange={setIsReadingCourseBook} />
+          <CoursesView
+            onBookActiveChange={setIsReadingCourseBook}
+            onStartExam={handleStartExam}
+          />
         )}
 
         {currentPath === 'exam-generator' && (

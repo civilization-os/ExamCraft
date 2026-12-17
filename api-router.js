@@ -5175,6 +5175,13 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
     { "title": "关键构造与转化", "detail": "核心转化思路（可用公式）" },
     { "title": "结论与适用边界", "detail": "得到的核心结论及适用边界" }
   ],
+  "examMethods": [
+    {
+      "pattern": "常考题型或考法名称（例如：利用导数定义求极限 / 分段点可导性判定）",
+      "clue": "题目出现什么信号/特征时优先选用该题型思路（15~35字）",
+      "method": "标准解题切入步骤与核心变换（35~80字，可含关键公式）"
+    }
+  ],
   "workedExample": {
     "problem": "一道紧扣本节核心概念的典型小例题（含条件与问题，可用公式）",
     "analysis": "清晰的思考切入点与分步解答过程（可用公式）"
@@ -5228,6 +5235,17 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
         }
       : null;
 
+    const examMethods = Array.isArray(parsed.examMethods)
+      ? parsed.examMethods
+          .filter((m) => m && (m.pattern || m.method))
+          .slice(0, 3)
+          .map((m) => ({
+            pattern: stripPrefix(m.pattern || '常见考法').slice(0, 48),
+            clue: stripPrefix(m.clue || ''),
+            method: stripPrefix(m.method || '')
+          }))
+      : [];
+
     const rawQc = parsed.quickCheck;
     const quickCheck = rawQc && rawQc.question && Array.isArray(rawQc.options) && rawQc.options.length >= 2
       ? {
@@ -5275,6 +5293,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
         whyNeeded: stripPrefix(parsed.whyNeeded || ''),
         prerequisites: prerequisites.length > 0 ? prerequisites : ['本学科前期核心基础概念'],
         derivationSteps,
+        examMethods,
         workedExample,
         quickCheck,
         visualSpec
@@ -5442,6 +5461,160 @@ apiRouter.post('/model/ask-course-tutor', async (req, res) => {
     res.status(500).json({
       success: false,
       error: `AI 伴学答疑失败: ${err.message}`
+    });
+  }
+});
+
+// POST /api/model/generate-course-drill
+// 基于当前小节或章节（尤其是已标记疑难/略懂的知识节点）直接生成靶向小卷，无缝送入 ExamRoomView 练习
+apiRouter.post('/model/generate-course-drill', async (req, res) => {
+  const {
+    subject = '',
+    bookTitle = '',
+    referenceTextbook = '',
+    chapterTitle = '',
+    chapterTags = [],
+    topics = [],
+    mode = 'topic',
+    questionCount = 4
+  } = req.body || {};
+
+  const safeTopics = Array.isArray(topics)
+    ? topics.filter((t) => t && (t.title || typeof t === 'string')).slice(0, 8)
+    : [];
+
+  if (safeTopics.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: '请至少指定一个学习小节以生成靶向练习题'
+    });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在「系统设置」中配置有效的 API Key 后再生成专项练习卷'
+    });
+  }
+
+  const targetCount = Math.min(8, Math.max(3, Number(questionCount) || (mode === 'chapter-weak' ? 5 : 4)));
+
+  try {
+    const model = createTrackedChatModel('course.topic-explain');
+    const domainText = `${subject || ''} ${bookTitle || ''} ${chapterTitle || ''} ${safeTopics.map((t) => t.title || t).join(' ')}`;
+    const isCsDomain = /408|数据结构|操作系统|组成原理|计组|计网|计算机|算法|c语言|python|java|代码|链表|顺序表|栈|队列|二叉树|图论|排序|查找/i.test(domainText);
+
+    const topicBriefs = safeTopics
+      .map((t, i) => {
+        if (typeof t === 'string') return `${i + 1}. ${t}`;
+        const masteryTag = t.mastery === 'hard' ? '【疑难重点】' : t.mastery === 'fuzzy' ? '【略懂巩固】' : '';
+        const defSnippet = t.definition ? `（要点：${String(t.definition).slice(0, 120)}）` : '';
+        return `${i + 1}. ${masteryTag}${t.title}${defSnippet}`;
+      })
+      .join('\n');
+
+    const prompt = `请为正在学习《${bookTitle || subject || '课程'}》（参考教材：${referenceTextbook || '权威标准教材'}）的学习者，命制一套精准靶向强化小测验（共 ${targetCount} 题）。
+练习范围：
+- 所属章节：${chapterTitle || '当前章节'}${Array.isArray(chapterTags) && chapterTags.length > 0 ? `（标签：${chapterTags.join('、')}）` : ''}
+- 考查小节：
+${topicBriefs}
+
+出题与格式要求：
+1. ${isCsDomain ? '学科为计算机/408，题目紧扣数据结构/系统原理/复杂度分析或手写核心片段，严禁跑偏到其他科目。' : '学科为数学/非编程科学，题型聚焦概念辨析、计算求值、边界反例或证明推演，严禁捏造函数名/代码伪代码。'}
+2. 题型搭配合理：包含 2~3 道「单选题」（提供完整 4 个选项 options，standardAnswer 写对应选项大写字母如 A 或 B），以及 1~2 道「填空题」或「计算题 / 解答题」（options 置为空数组 []）。
+3. 梯度递进：前两题检验核心定义与易错条件辨析，后两题结合典型解题方法考查综合计算或应用，总分按单题 score 加总，建议每题 5~10 分。
+4. 所有公式用 $...$ 或 $$...$$ 包裹，JSON 字符串内反斜杠双写（如 \\\\frac）；中文文本内严禁使用英文双引号 "，改用「」。
+5. 直接输出合法 JSON（不要 Markdown 代码块）：
+{
+  "title": "专项微练卷标题（如：《数二 · 导数与微分概念 靶向精练》）",
+  "questions": [
+    {
+      "type": "单选题",
+      "score": 5,
+      "prompt": "题干内容...",
+      "options": ["选项内容1", "选项内容2", "选项内容3", "选项内容4"],
+      "standardAnswer": "B",
+      "weakPoint": "对应的具体考点名称",
+      "analysis": "详细分步解析与易错避坑点..."
+    }
+  ]
+}`;
+
+    const messages = [
+      {
+        role: 'system',
+        content: '你是命题严谨的考研与大学课程教研命题专家。请根据学生当前所学小节与薄弱点，命制高质量梯度小练，只返回纯 JSON 对象。'
+      },
+      { role: 'user', content: prompt }
+    ];
+
+    let parsed = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await model.invoke(messages);
+      const candidate = extractJsonFromAiResponse(response.content);
+      if (candidate && Array.isArray(candidate.questions) && candidate.questions.length > 0) {
+        parsed = candidate;
+        break;
+      }
+      console.warn(`[generate-course-drill] attempt ${attempt + 1} invalid JSON, len=${String(response?.content || '').length}`);
+    }
+
+    const rawQuestions = Array.isArray(parsed?.questions) ? parsed.questions : [];
+    if (rawQuestions.length === 0) {
+      throw new Error('AI 未能生成有效的专项练习题，请重试');
+    }
+
+    const baseTs = Date.now();
+    const questions = rawQuestions.slice(0, 10).map((q, idx) => {
+      const qType = String(q.type || (Array.isArray(q.options) && q.options.length > 0 ? '单选题' : '解答题')).trim();
+      const opts = Array.isArray(q.options)
+        ? q.options.map((o) => String(o || '').trim()).filter(Boolean)
+        : [];
+      return {
+        id: `course-drill-${baseTs}-${idx}`,
+        num: idx + 1,
+        type: qType,
+        score: Math.max(1, Number(q.score) || (opts.length > 0 ? 5 : 10)),
+        prompt: String(q.prompt || `第 ${idx + 1} 题`).trim(),
+        mathExpression: String(q.mathExpression || '').trim(),
+        options: opts,
+        standardAnswer: String(q.standardAnswer || '').trim(),
+        weakPoint: String(q.weakPoint || safeTopics[0]?.title || chapterTitle || '').trim(),
+        analysis: String(q.analysis || '').trim()
+      };
+    });
+
+    const totalScore = questions.reduce((sum, q) => sum + q.score, 0);
+    const drillTitle = String(parsed?.title || '').trim() || `《${bookTitle || subject} · ${chapterTitle} 靶向练习》`;
+
+    res.json({
+      success: true,
+      paper: {
+        id: `paper-drill-${baseTs}`,
+        title: drillTitle,
+        subject: subject || '未分类',
+        source: `自习室靶向练测 · ${bookTitle || subject}`,
+        sourceType: 'ai-drill',
+        date: '刚刚',
+        questionCount: questions.length,
+        totalScore,
+        duration: Math.max(10, questions.length * 6),
+        difficulty: mode === 'chapter-weak' ? 4 : 3,
+        tags: [
+          '#以学促练',
+          ...(Array.isArray(chapterTags) ? chapterTags.slice(0, 2).map((t) => `#${t}`) : [])
+        ],
+        status: '未作答',
+        questions
+      },
+      modelName: currentConfig.modelName,
+      provider: model.providerName
+    });
+  } catch (err) {
+    console.warn('[generate-course-drill error]:', err);
+    res.status(500).json({
+      success: false,
+      error: `靶向练习卷生成失败: ${err.message}`
     });
   }
 });

@@ -138,10 +138,14 @@ export function normalizeCourseBook(book) {
               derivationSteps: Array.isArray(topic.derivationSteps) && topic.derivationSteps.length > 0
                 ? topic.derivationSteps
                 : [],
+              examMethods: Array.isArray(topic.examMethods) && topic.examMethods.length > 0
+                ? topic.examMethods
+                : [],
               workedExample: topic.workedExample || null,
               quickCheck: topic.quickCheck || null,
               keyPoints: topic.keyPoints || definition || brief,
               notes: typeof topic.notes === 'string' ? topic.notes : '',
+              tutorHistory: Array.isArray(topic.tutorHistory) ? topic.tutorHistory : [],
               mastery,
               completed: mastery === 'mastered'
             };

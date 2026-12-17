@@ -3,8 +3,39 @@ import { motion, AnimatePresence } from 'motion/react';
 import { BOOK_COVER_THEMES, getSuggestedTextbookForSubject } from '../../data/subjectBooks';
 import { getSubjectBadgeStyle } from '../../utils/paperSubject';
 import { playCardFlipSound, playPaperSlideSound, playStampSound } from '../../utils/tactileSound';
+import { useNotebookStore } from '../../stores/useNotebookStore';
+import { showAppToast } from '../../utils/toast';
 import MathMarkdown from '../MathMarkdown';
 import { ConceptVisualFigure, ConceptDerivationStepper } from './ConceptInteractiveLab';
+
+function findMatchingPrereqLesson(flatSequence, currentFlatIndex, prereqText) {
+  if (!Array.isArray(flatSequence) || currentFlatIndex <= 0 || !prereqText) return null;
+  const cleaned = String(prereqText)
+    .replace(/\$[^$]*\$/g, '')
+    .replace(/(?:的定义|的概念|及性质|与性质|与运算|与计算|法则|定理|基本)$/g, '')
+    .trim();
+  const tokens = cleaned
+    .split(/[、，,;；\s·与和]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  if (tokens.length === 0) return null;
+
+  let best = null;
+  let bestScore = 0;
+  for (let i = 0; i < currentFlatIndex; i += 1) {
+    const item = flatSequence[i];
+    const hay = `${item?.topic?.title || ''} ${item?.topic?.brief || ''} ${item?.topic?.focusPoint || ''}`;
+    let score = 0;
+    tokens.forEach((tok) => {
+      if (hay.includes(tok)) score += tok.length;
+    });
+    if (score >= 2 && score > bestScore) {
+      bestScore = score;
+      best = item;
+    }
+  }
+  return best;
+}
 
 function cleanText(text) {
   return String(text || '')
@@ -161,6 +192,8 @@ export default function CourseBookPageView({
   onAiExplainTopic,
   onAiAskTutor,
   onAiGenerateNotes,
+  onStartDrill,
+  isGeneratingDrill = false,
   isAiGenerating = false,
   explainingTopicId = null,
   explainingTopicIds = [],
@@ -180,9 +213,12 @@ export default function CourseBookPageView({
   }, [book?.id]);
   const [rightPanel, setRightPanel] = useState(null); // null | 'tutor' | 'notes'
 
-  // 随堂互动状态
+  // 随堂互动、遮罩背诵与错题收录状态
   const [showExampleAnalysis, setShowExampleAnalysis] = useState(false);
   const [selectedQuizOption, setSelectedQuizOption] = useState(null);
+  const [isReciteMode, setIsReciteMode] = useState(false);
+  const [recitePeek, setRecitePeek] = useState(false);
+  const [savedQuickCheckIds, setSavedQuickCheckIds] = useState({});
 
   // 右侧 AI 助教与课堂笔记增强状态
   const [tutorQuestion, setTutorQuestion] = useState('');
@@ -191,6 +227,7 @@ export default function CourseBookPageView({
   const [quotedSelection, setQuotedSelection] = useState('');
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [notesSaveState, setNotesSaveState] = useState('saved'); // 'saving' | 'saved'
+  const [notesViewMode, setNotesViewMode] = useState('preview'); // 'preview' | 'edit'
   const [isPolishingNotes, setIsPolishingNotes] = useState(false);
   const [aiNoteInstruction, setAiNoteInstruction] = useState('');
   const [aiNoteScope, setAiNoteScope] = useState('topic'); // 'topic' | 'chapter'
@@ -264,16 +301,23 @@ export default function CourseBookPageView({
 
   const safeTopicIndex = Math.min(topicIndex, Math.max(0, activeTopics.length - 1));
   const activeTopic = activeTopics[safeTopicIndex] || activeTopics[0];
-  const currentTutorThread = tutorThreadByTopic[activeTopic?.id] || [];
+  const currentTutorThread = (Array.isArray(activeTopic?.tutorHistory) && activeTopic.tutorHistory.length > 0)
+    ? activeTopic.tutorHistory
+    : (tutorThreadByTopic[activeTopic?.id] || []);
 
   const hasRichLesson = Boolean(
     activeTopic?.plainIntuition || activeTopic?.workedExample || activeTopic?.quickCheck
   );
+  const isExplainingCurrent =
+    (Array.isArray(explainingTopicIds) && explainingTopicIds.includes(activeTopic?.id)) ||
+    explainingTopicId === activeTopic?.id;
 
   useEffect(() => {
     setShowExampleAnalysis(false);
     setSelectedQuizOption(null);
     setTutorQuestion('');
+    setRecitePeek(false);
+    setNotesViewMode((activeTopic?.notes || '').trim() ? 'preview' : 'edit');
   }, [activeTopic?.id]);
 
   // 若当前小节只有精简大纲条目且平台已配置 AI 模型，自动补全完整讲义；多小节切换时支持并发生成不阻塞
@@ -327,6 +371,24 @@ export default function CourseBookPageView({
   const nextLesson = currentFlatIndex >= 0 && currentFlatIndex < flatSequence.length - 1
     ? flatSequence[currentFlatIndex + 1]
     : null;
+
+  // 当前小节就绪后，后台静默预加载下一节空白节点，连续学习翻页无需干等
+  useEffect(() => {
+    if (!book || !hasRichLesson || isExplainingCurrent || !modelConfig?.hasApiKey || !onAiExplainTopic) return;
+    const nextTopic = nextLesson?.topic;
+    if (!nextTopic?.id) return;
+    const nextHasRich = Boolean(nextTopic.plainIntuition || nextTopic.workedExample || nextTopic.quickCheck);
+    const nextBusy =
+      (Array.isArray(explainingTopicIds) && explainingTopicIds.includes(nextTopic.id)) ||
+      explainingTopicId === nextTopic.id;
+    if (nextHasRich || nextBusy || autoHydratedIdsRef.current.has(nextTopic.id)) return;
+
+    const timer = window.setTimeout(() => {
+      autoHydratedIdsRef.current.add(nextTopic.id);
+      Promise.resolve(onAiExplainTopic(book, nextLesson.cIdx, nextTopic, { silent: true })).catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [book, hasRichLesson, isExplainingCurrent, modelConfig?.hasApiKey, nextLesson, explainingTopicId, explainingTopicIds, onAiExplainTopic]);
 
   const navigateToLesson = (cIdx, tIdx) => {
     const isForward = cIdx > safeChapterIndex || (cIdx === safeChapterIndex && tIdx >= safeTopicIndex);
@@ -535,6 +597,7 @@ export default function CourseBookPageView({
       });
       if (polished && polished.trim()) {
         handleTopicNotesChange(polished.trim());
+        setNotesViewMode('preview');
       }
     } finally {
       setIsPolishingNotes(false);
@@ -561,6 +624,7 @@ export default function CourseBookPageView({
           ? `${currentNotes}\n\n---\n\n${generatedMd.trim()}`
           : generatedMd.trim();
         handleTopicNotesChange(nextNotes);
+        setNotesViewMode('preview');
         if (!customInstruction) setAiNoteInstruction('');
         playCardFlipSound();
       }
@@ -568,6 +632,109 @@ export default function CourseBookPageView({
       setAiNotesError(err.message || 'AI 生成笔记失败，请重试');
     } finally {
       setIsGeneratingAiNotes(false);
+    }
+  };
+
+  const persistTopicTutorHistory = (targetChapterIdx, targetTopicId, messagesList) => {
+    if (!onUpdateBook || !book) return;
+    const nextChapters = chapters.map((ch, idx) => {
+      if (idx !== targetChapterIdx) return ch;
+      return {
+        ...ch,
+        topics: (ch.topics || []).map((tp) =>
+          tp.id === targetTopicId ? { ...tp, tutorHistory: messagesList } : tp
+        )
+      };
+    });
+    onUpdateBook({ ...book, chapters: nextChapters });
+  };
+
+  const handleClearTutorThread = () => {
+    if (!activeTopic?.id) return;
+    setTutorThreadByTopic((prev) => ({ ...prev, [activeTopic.id]: [] }));
+    persistTopicTutorHistory(safeChapterIndex, activeTopic.id, []);
+  };
+
+  const handleSaveTutorAnswerToNotes = (answerContent) => {
+    const clean = String(answerContent || '').trim();
+    if (!clean || !activeTopic) return;
+    const snippet = `> **AI 助教答疑（${activeTopic.title}）**：\n${clean}`;
+    const existing = String(activeTopic.notes || '').trim();
+    const nextNotes = existing ? `${existing}\n\n${snippet}` : snippet;
+    handleTopicNotesChange(nextNotes);
+    playPaperSlideSound();
+    showAppToast({
+      type: 'success',
+      title: '已摘录进课堂笔记',
+      message: `助教回复已保存至「${activeTopic.title}」笔记中。`
+    });
+  };
+
+  const handleSaveQuickCheckToMistakeBook = () => {
+    const qc = activeTopic?.quickCheck;
+    if (!qc || !activeTopic) return;
+    const pickedText = selectedQuizOption !== null ? qc.options?.[selectedQuizOption] : '';
+    const correctLabel = String.fromCharCode(65 + (Number(qc.answerIndex) || 0));
+    const pickedLabel = selectedQuizOption !== null ? String.fromCharCode(65 + selectedQuizOption) : '未填写';
+    const isWrong = selectedQuizOption !== null && selectedQuizOption !== qc.answerIndex;
+    const itemId = `course-qc-${activeTopic.id}`;
+
+    try {
+      const raw = localStorage.getItem('examcraft_notebook_data');
+      const existingData = raw ? JSON.parse(raw) : {};
+      const collections = Array.isArray(existingData.collections) && existingData.collections.length > 0
+        ? existingData.collections
+        : [{
+            id: 'col-default',
+            title: '默认错题集',
+            active: true,
+            code: 'COL-DEFAULT',
+            updated: '刚刚',
+            priority: '通用复习',
+            desc: '收录您复盘时保存的错题与精选题。',
+            icon: 'folder_open'
+          }];
+      const targetColId = collections[0].id;
+      const itemPayload = {
+        id: itemId,
+        collectionId: targetColId,
+        num: `自习室 · ${activeTopic.title}`,
+        type: '单选题',
+        score: 5,
+        title: String(qc.question || activeTopic.title).slice(0, 80),
+        formula: '',
+        fullPrompt: qc.question,
+        options: Array.isArray(qc.options) ? qc.options : [],
+        source: `《${book.title}》· ${activeChapter.title}`,
+        isCorrect: !isWrong,
+        gradingStatus: isWrong ? 'incorrect' : 'correct',
+        myDeduction: isWrong ? '-5分' : '+0分 (主动收录巩固)',
+        errorReason: qc.explanation || '请结合核心定义与边界条件复核。',
+        weakPoint: activeTopic.title,
+        userWrongAnswer: selectedQuizOption !== null ? `${pickedLabel}. ${pickedText || ''}` : '未填写',
+        standardAnswer: `${correctLabel}. ${qc.options?.[qc.answerIndex] || ''}`,
+        aiInsight: qc.explanation || activeTopic.commonPitfall || '',
+        analysis: qc.explanation || ''
+      };
+      const items = Array.isArray(existingData.items) ? existingData.items : [];
+      const nextItems = [itemPayload, ...items.filter((i) => i && i.id !== itemId)];
+      const nextPayload = { collections, items: nextItems };
+      localStorage.setItem('examcraft_notebook_data', JSON.stringify(nextPayload));
+      window.dispatchEvent(new CustomEvent('examcraft-notebook-updated', { detail: nextPayload }));
+      useNotebookStore.getState().saveNotebook(nextPayload).catch(() => {});
+      setSavedQuickCheckIds((prev) => ({ ...prev, [activeTopic.id]: true }));
+      playStampSound(1.0);
+      showAppToast({
+        type: 'success',
+        title: '已收入错题手账',
+        message: `该随堂检验题已加入「${collections[0].title}」，可在艾宾浩斯卡片中复习。`
+      });
+    } catch (err) {
+      showAppToast({
+        type: 'warning',
+        title: '收录失败',
+        message: err.message || '请稍后重试'
+      });
     }
   };
 
@@ -585,9 +752,11 @@ export default function CourseBookPageView({
     }
 
     const topicId = activeTopic.id;
-    const prevMsgs = tutorThreadByTopic[topicId] || [];
+    const targetChapterIdx = safeChapterIndex;
+    const prevMsgs = currentTutorThread;
     const nextMsgs = [...prevMsgs, { role: 'user', content: q }];
     setTutorThreadByTopic((prev) => ({ ...prev, [topicId]: nextMsgs }));
+    persistTopicTutorHistory(targetChapterIdx, topicId, nextMsgs);
     setIsTutorThinking(true);
 
     try {
@@ -598,14 +767,17 @@ export default function CourseBookPageView({
         question: q,
         history: prevMsgs
       });
+      const completedMsgs = [...nextMsgs, { role: 'assistant', content: answer }];
       setTutorThreadByTopic((prev) => ({
         ...prev,
-        [topicId]: [...nextMsgs, { role: 'assistant', content: answer }]
+        [topicId]: completedMsgs
       }));
+      persistTopicTutorHistory(targetChapterIdx, topicId, completedMsgs);
     } catch (err) {
+      const failedMsgs = [...nextMsgs, { role: 'assistant', content: `暂时无法回复：${err.message}` }];
       setTutorThreadByTopic((prev) => ({
         ...prev,
-        [topicId]: [...nextMsgs, { role: 'assistant', content: `暂时无法回复：${err.message}` }]
+        [topicId]: failedMsgs
       }));
     } finally {
       setIsTutorThinking(false);
@@ -667,9 +839,6 @@ export default function CourseBookPageView({
     navigateToLesson(safeChapterIndex, nextIdx);
   };
 
-  const isExplainingCurrent =
-    (Array.isArray(explainingTopicIds) && explainingTopicIds.includes(activeTopic?.id)) ||
-    explainingTopicId === activeTopic?.id;
   const prereqs = Array.isArray(activeTopic?.prerequisites) ? activeTopic.prerequisites : [];
   const hasNotes = Boolean(activeTopic?.notes?.trim());
 
@@ -1232,25 +1401,51 @@ export default function CourseBookPageView({
                 </h1>
 
                 {prereqs.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
                     <span className="shrink-0 font-mono text-[11px] text-amber-800/70 dark:text-slate-400">
                       前置衔接 →
                     </span>
-                    {prereqs.map((pre, pIdx) => (
-                      <React.Fragment key={pIdx}>
-                        {pIdx > 0 && (
-                          <span className="text-amber-900/25 dark:text-slate-700" aria-hidden="true">·</span>
-                        )}
-                        <button
-                          type="button"
-                          title="点击在右侧 AI 助教中回顾该先修知识"
-                          onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
-                          className="hover:text-primary underline decoration-amber-900/20 hover:decoration-primary underline-offset-4 transition-colors text-left cursor-pointer"
-                        >
-                          <MathMarkdown content={pre} />
-                        </button>
-                      </React.Fragment>
-                    ))}
+                    {prereqs.map((pre, pIdx) => {
+                      const matched = findMatchingPrereqLesson(flatSequence, currentFlatIndex, pre);
+                      return (
+                        <React.Fragment key={pIdx}>
+                          {pIdx > 0 && (
+                            <span className="text-amber-900/25 dark:text-slate-700" aria-hidden="true">·</span>
+                          )}
+                          {matched ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-950/[0.04] dark:bg-slate-800/80 px-2 py-0.5 border border-amber-900/10 dark:border-slate-700/80">
+                              <button
+                                type="button"
+                                title={`直接跳转回顾本书前序小节「${matched.topic.title}」`}
+                                onClick={() => navigateToLesson(matched.cIdx, matched.tIdx)}
+                                className="inline-flex items-center gap-1 hover:text-primary font-medium text-slate-700 dark:text-slate-200 transition-colors text-left cursor-pointer"
+                              >
+                                <span className="text-[10px] font-mono text-primary">↗</span>
+                                <MathMarkdown content={pre} />
+                              </button>
+                              <button
+                                type="button"
+                                title={`请 AI 助教讲解「${pre}」`}
+                                onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
+                                className="text-slate-400 hover:text-primary transition-colors cursor-pointer pl-0.5"
+                                aria-label={`请助教讲解${pre}`}
+                              >
+                                <span className="material-symbols-outlined text-[13px] block">chat_bubble_outline</span>
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              title="点击在右侧 AI 助教中回顾该先修知识"
+                              onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
+                              className="hover:text-primary underline decoration-amber-900/20 hover:decoration-primary underline-offset-4 transition-colors text-left cursor-pointer"
+                            >
+                              <MathMarkdown content={pre} />
+                            </button>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
                   </div>
                 )}
 
@@ -1306,7 +1501,7 @@ export default function CourseBookPageView({
                 </section>
               )}
 
-              {/* 02 · Academic Definition Plate */}
+              {/* 02 · Academic Definition Plate with Active-Recall Veil Mode */}
               {(activeTopic.definition || activeTopic.keyPoints) && (
                 <section className="rounded-xl bg-[#fbf8ef] dark:bg-slate-800/55 border border-amber-900/15 dark:border-slate-700/80 overflow-hidden shadow-2xs">
                   <div className="px-5 py-2.5 bg-[#f4efe1]/85 dark:bg-slate-800/90 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2">
@@ -1315,12 +1510,45 @@ export default function CourseBookPageView({
                       <h2 className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
                         正式定义
                       </h2>
+                      <span className="hidden sm:inline text-[10px] font-mono tracking-widest text-amber-900/55 dark:text-slate-400 uppercase ml-1">
+                        Definition
+                      </span>
                     </div>
-                    <span className="text-[10px] font-mono tracking-widest text-amber-900/60 dark:text-slate-400 uppercase">
-                      Definition
-                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {isReciteMode && (
+                        <button
+                          type="button"
+                          onClick={() => setRecitePeek((prev) => !prev)}
+                          className="px-2 py-0.5 rounded text-[11px] font-medium text-amber-900/80 dark:text-slate-300 hover:bg-amber-900/10 transition-colors cursor-pointer"
+                        >
+                          {recitePeek ? '重新遮罩' : '全部揭晓'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsReciteMode((prev) => !prev);
+                          setRecitePeek(false);
+                        }}
+                        title="模糊公式与核心关键词，悬停或点击即可核对背诵"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                          isReciteMode
+                            ? 'bg-primary text-white'
+                            : 'bg-white/75 dark:bg-slate-900/80 text-slate-600 dark:text-slate-300 border border-amber-900/12 dark:border-slate-700 hover:text-primary'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[13px]">
+                          {isReciteMode ? 'visibility_off' : 'psychology'}
+                        </span>
+                        <span>{isReciteMode ? '退出背诵' : '遮罩背诵'}</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="px-5 sm:px-6 py-5 text-[15px] leading-8 text-slate-800 dark:text-slate-100 space-y-3 [&_.h-2]:h-3.5 [&_ul]:mt-3 [&_ul]:space-y-2.5 [&_ul]:list-disc [&_ul]:pl-5 [&_li::marker]:text-primary/65 [&_li]:leading-7 [&_li]:text-slate-700 dark:[&_li]:text-slate-200 [&_strong]:font-semibold [&_strong]:text-slate-950 dark:[&_strong]:text-white [&_.katex-display]:bg-white/80 dark:[&_.katex-display]:bg-slate-900/60 [&_.katex-display]:rounded-lg [&_.katex-display]:py-3 [&_.katex-display]:px-4 [&_.katex-display]:border [&_.katex-display]:border-amber-900/10 dark:[&_.katex-display]:border-slate-700/60">
+                  <div
+                    className={`px-5 sm:px-6 py-5 text-[15px] leading-8 text-slate-800 dark:text-slate-100 space-y-3 [&_.h-2]:h-3.5 [&_ul]:mt-3 [&_ul]:space-y-2.5 [&_ul]:list-disc [&_ul]:pl-5 [&_li::marker]:text-primary/65 [&_li]:leading-7 [&_li]:text-slate-700 dark:[&_li]:text-slate-200 [&_strong]:font-semibold [&_strong]:text-slate-950 dark:[&_strong]:text-white [&_.katex-display]:bg-white/80 dark:[&_.katex-display]:bg-slate-900/60 [&_.katex-display]:rounded-lg [&_.katex-display]:py-3 [&_.katex-display]:px-4 [&_.katex-display]:border [&_.katex-display]:border-amber-900/10 dark:[&_.katex-display]:border-slate-700/60 ${
+                      isReciteMode && !recitePeek ? 'recite-veil-active' : ''
+                    }`}
+                  >
                     <MathMarkdown content={formatStructuredDefinition(activeTopic.definition || activeTopic.keyPoints)} />
                   </div>
                 </section>
@@ -1380,6 +1608,48 @@ export default function CourseBookPageView({
 
               {/* Textbook Flow: 4. Step-by-Step Derivation */}
               <ConceptDerivationStepper topic={activeTopic} />
+
+              {/* Textbook Flow: 4.5 High-Frequency Problem Solving Patterns */}
+              {Array.isArray(activeTopic.examMethods) && activeTopic.examMethods.length > 0 && (
+                <section className="space-y-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-mono tracking-wider text-amber-800/65 dark:text-slate-400 uppercase">
+                      Methods
+                    </span>
+                    <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white">
+                      高频题型与切入套路
+                    </h2>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {activeTopic.examMethods.map((item, mIdx) => (
+                      <div
+                        key={mIdx}
+                        className="rounded-xl bg-[#fcf9f2] dark:bg-slate-800/50 border border-amber-900/12 dark:border-slate-700/80 p-4 space-y-2 flex flex-col"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-primary/[0.09] text-primary text-[10px] font-mono font-bold shrink-0">
+                            题型 {mIdx + 1}
+                          </span>
+                          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                            {item.pattern}
+                          </h3>
+                        </div>
+                        {item.clue && (
+                          <div className="text-xs leading-6 text-amber-900/80 dark:text-amber-300/90 bg-amber-50/70 dark:bg-amber-950/25 rounded-lg px-2.5 py-1.5 border border-amber-900/10 dark:border-amber-900/30">
+                            <span className="font-semibold">识别信号：</span>
+                            <MathMarkdown content={item.clue} className="inline [&_p]:inline" />
+                          </div>
+                        )}
+                        {item.method && (
+                          <div className="text-[13.5px] leading-6 text-slate-700 dark:text-slate-300">
+                            <MathMarkdown content={item.method} />
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* Textbook Flow: 5. Worked Example Plate */}
               {activeTopic.workedExample && (
@@ -1481,13 +1751,84 @@ export default function CourseBookPageView({
 
                   {selectedQuizOption !== null && (
                     <div
-                      className={`rounded-xl px-4 py-3 text-sm leading-7 border ${
+                      className={`rounded-xl px-4 py-3 text-sm leading-7 border space-y-2.5 ${
                         selectedQuizOption === activeTopic.quickCheck.answerIndex
                           ? 'bg-emerald-50/75 dark:bg-emerald-950/30 border-emerald-200 text-emerald-900 dark:text-emerald-200'
                           : 'bg-rose-50/75 dark:bg-rose-950/30 border-rose-200 text-rose-900 dark:text-rose-200'
                       }`}
                     >
                       <MathMarkdown content={activeTopic.quickCheck.explanation} />
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-current/10">
+                        <button
+                          type="button"
+                          onClick={handleSaveQuickCheckToMistakeBook}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                            savedQuickCheckIds[activeTopic.id]
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white/85 dark:bg-slate-900/80 text-slate-700 dark:text-slate-200 border border-current/20 hover:bg-white'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[14px]">
+                            {savedQuickCheckIds[activeTopic.id] ? 'bookmark_added' : 'bookmark_add'}
+                          </span>
+                          <span>{savedQuickCheckIds[activeTopic.id] ? '已收入错题手账' : '收入错题手账'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Practice Bridge: Direct Exam Drill Launchpad */}
+                  {onStartDrill && (
+                    <div className="mt-4 rounded-xl bg-[#f6f1e4] dark:bg-slate-800/70 border border-amber-900/12 dark:border-slate-700 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-[15px] text-primary">target</span>
+                          <span>学完即练 · 进考场实战巩固</span>
+                        </div>
+                        <p className="text-[11.5px] text-slate-600 dark:text-slate-400">
+                          只做 1 道检验题不够稳？一键生成多题型梯度小卷，直接进考场定时作答并判分入错题本。
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                          onClick={() =>
+                            onStartDrill({
+                              book,
+                              chapter: activeChapter,
+                              topics: [activeTopic],
+                              mode: 'topic'
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-hover disabled:opacity-45 transition-colors cursor-pointer shadow-2xs"
+                        >
+                          <span className={`material-symbols-outlined text-[15px] ${isGeneratingDrill ? 'animate-spin' : ''}`}>
+                            {isGeneratingDrill ? 'progress_activity' : 'quiz'}
+                          </span>
+                          <span>{isGeneratingDrill ? '命题中...' : '围绕本节练 4 题'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                          onClick={() => {
+                            const weakTopics = activeTopics.filter((tp) => {
+                              const m = getTopicMastery(tp);
+                              return m === 'hard' || m === 'fuzzy';
+                            });
+                            onStartDrill({
+                              book,
+                              chapter: activeChapter,
+                              topics: weakTopics.length > 0 ? weakTopics : activeTopics,
+                              mode: 'chapter-weak'
+                            });
+                          }}
+                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/90 dark:bg-slate-900 border border-amber-900/15 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary disabled:opacity-45 transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[15px]">bolt</span>
+                          <span>本章疑难刷 5 题</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </section>
@@ -1606,6 +1947,17 @@ export default function CourseBookPageView({
                         )}
                       </span>
                     )}
+                    {currentTutorThread.length > 0 && rightPanel === 'tutor' && (
+                      <button
+                        type="button"
+                        onClick={handleClearTutorThread}
+                        title="清空本节助教问答记录"
+                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors cursor-pointer"
+                        aria-label="清空助教对话"
+                      >
+                        <span className="material-symbols-outlined text-[16px] block">delete_sweep</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setRightPanel(null)}
@@ -1681,10 +2033,27 @@ export default function CourseBookPageView({
                           className={`rounded-xl px-3.5 py-2.5 text-xs sm:text-[13px] leading-6 ${
                             msg.role === 'user'
                               ? 'bg-primary text-white ml-6'
-                              : 'bg-slate-50 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-800 dark:text-slate-100 mr-2'
+                              : 'bg-white dark:bg-slate-800 border border-amber-900/12 dark:border-slate-700 text-slate-800 dark:text-slate-100 mr-2 space-y-2'
                           }`}
                         >
-                          {msg.role === 'user' ? msg.content : <MathMarkdown content={msg.content} />}
+                          {msg.role === 'user' ? (
+                            msg.content
+                          ) : (
+                            <>
+                              <MathMarkdown content={msg.content} />
+                              <div className="flex justify-end pt-1 border-t border-amber-900/8 dark:border-slate-700/70">
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveTutorAnswerToNotes(msg.content)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-primary transition-colors cursor-pointer"
+                                  title="将这条助教讲解摘录进本节课堂笔记"
+                                >
+                                  <span className="material-symbols-outlined text-[13px]">note_add</span>
+                                  <span>写入笔记</span>
+                                </button>
+                              </div>
+                            </>
+                          )}
                         </div>
                       ))
                     )}
@@ -1793,42 +2162,75 @@ export default function CourseBookPageView({
               {/* Tab 2: Docked Class Notebook with Toolbar, Templates & Export */}
               {rightPanel === 'notes' && (
                 <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 px-4 py-3 gap-2.5 bg-[#fdfbf6] dark:bg-slate-900">
-                  {/* Minimalist Floating Micro-Toolbar */}
+                  {/* Notes Mode Switcher (Rendered Preview vs Markdown Edit) & Micro-Toolbar */}
                   <div className="flex items-center justify-between gap-1.5 pb-1">
-                    <div className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => insertSnippetToNotes('\n## 小节要点\n')}
-                        title="插入 H2 小节标题"
-                        className="px-2 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
-                      >
-                        H2
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertSnippetToNotes('**', true)}
-                        title="加粗标记"
-                        className="px-2 py-1 rounded-md text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
-                      >
-                        B
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertSnippetToNotes('$$', true)}
-                        title="插入 LaTeX 公式块"
-                        className="px-2 py-1 rounded-md text-xs font-serif text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
-                      >
-                        ∑
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => insertSnippetToNotes(`> [${activeTopic.title}] ${quotedSelection || getTopicQuickQuote()}\n`)}
-                        title="插入当前知识点或公式引用"
-                        className="inline-flex items-center gap-0.5 px-2 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">link</span>
-                        <span className="hidden sm:inline">引用</span>
-                      </button>
+                    <div className="flex items-center gap-1 min-w-0">
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-[#f3eee2] dark:bg-slate-800 text-[11px] shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setNotesViewMode('preview')}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                            notesViewMode === 'preview'
+                              ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[13px]">visibility</span>
+                          <span>预览</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNotesViewMode('edit');
+                            requestAnimationFrame(() => notesTextareaRef.current?.focus());
+                          }}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium transition-colors cursor-pointer ${
+                            notesViewMode === 'edit'
+                              ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[13px]">edit</span>
+                          <span>编辑</span>
+                        </button>
+                      </div>
+
+                      {notesViewMode === 'edit' && (
+                        <div className="flex items-center gap-0.5 pl-1 border-l border-amber-900/10 dark:border-slate-700">
+                          <button
+                            type="button"
+                            onClick={() => insertSnippetToNotes('\n## 小节要点\n')}
+                            title="插入 H2 小节标题"
+                            className="px-1.5 py-1 rounded-md text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            H2
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippetToNotes('**', true)}
+                            title="加粗标记"
+                            className="px-1.5 py-1 rounded-md text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            B
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippetToNotes('$$', true)}
+                            title="插入 LaTeX 公式块"
+                            className="px-1.5 py-1 rounded-md text-xs font-serif text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            ∑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => insertSnippetToNotes(`> [${activeTopic.title}] ${quotedSelection || getTopicQuickQuote()}\n`)}
+                            title="插入当前知识点或公式引用"
+                            className="inline-flex items-center px-1.5 py-1 rounded-md text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-primary transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[14px]">link</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     <button
@@ -1836,7 +2238,7 @@ export default function CourseBookPageView({
                       disabled={!(activeTopic.notes || '').trim() || isPolishingNotes}
                       onClick={handlePolishNotes}
                       title="由 AI 助教帮忙梳理并规范已有笔记排版与公式"
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-primary/[0.06] text-primary hover:bg-primary/12 disabled:opacity-40 transition-colors shrink-0"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium bg-primary/[0.08] text-primary hover:bg-primary/14 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
                     >
                       <span className={`material-symbols-outlined text-[13px] ${isPolishingNotes ? 'animate-spin' : ''}`}>
                         {isPolishingNotes ? 'progress_activity' : 'auto_fix_high'}
@@ -1932,44 +2334,59 @@ export default function CourseBookPageView({
                     )}
                   </div>
 
-                  {/* Notebook Editor */}
-                  <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-slate-50/60 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/10 transition-all overflow-hidden">
-                    <textarea
-                      ref={notesTextareaRef}
-                      value={activeTopic.notes || ''}
-                      onChange={(e) => handleTopicNotesChange(e.target.value)}
-                      placeholder="边看教材边记录你的推导步骤、理解批注或疑问..."
-                      className="flex-1 w-full resize-none bg-transparent p-3.5 text-sm leading-7 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none drawer-thin-scrollbar"
-                    />
-
-                    {/* Empty-State Quick Structured Templates */}
-                    {!(activeTopic.notes || '').trim() && (
-                      <div className="px-3.5 pb-3 pt-1 flex flex-wrap items-center gap-1.5 border-t border-slate-200/60 dark:border-slate-700/60">
-                        <span className="text-[11px] text-slate-400 mr-0.5">模板：</span>
-                        {[
-                          {
-                            label: '+ 易错点记录',
-                            tpl: `### 易错点记录（${activeTopic.title}）\n- 错因：\n- 正解：\n`
-                          },
-                          {
-                            label: '+ 推导草稿',
-                            tpl: `### 推导草稿\n1. 前提条件：\n2. 核心转化：\n3. 结论：\n`
-                          },
-                          {
-                            label: '+ 待二刷疑问',
-                            tpl: `### 待二刷疑问\n- 卡点：\n- 待核查方法：\n`
-                          }
-                        ].map((item) => (
-                          <button
-                            key={item.label}
-                            type="button"
-                            onClick={() => handleTopicNotesChange(item.tpl)}
-                            className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:border-primary/40 hover:text-primary transition-colors"
-                          >
-                            {item.label}
-                          </button>
-                        ))}
+                  {/* Notebook Rendered Reader / Markdown Editor */}
+                  <div className="flex-1 min-h-0 flex flex-col rounded-xl bg-[#fffdf8] dark:bg-slate-800/60 border border-amber-900/12 dark:border-slate-700 focus-within:border-primary/45 focus-within:ring-2 focus-within:ring-primary/10 transition-all overflow-hidden">
+                    {notesViewMode === 'preview' && (activeTopic.notes || '').trim() ? (
+                      <div
+                        onDoubleClick={() => {
+                          setNotesViewMode('edit');
+                          requestAnimationFrame(() => notesTextareaRef.current?.focus());
+                        }}
+                        title="双击笔记任意处即可切换为编辑源码"
+                        className="flex-1 overflow-y-auto drawer-thin-scrollbar p-4 text-[13px] leading-7 text-slate-800 dark:text-slate-100 cursor-text"
+                      >
+                        <MathMarkdown content={activeTopic.notes} />
                       </div>
+                    ) : (
+                      <>
+                        <textarea
+                          ref={notesTextareaRef}
+                          value={activeTopic.notes || ''}
+                          onChange={(e) => handleTopicNotesChange(e.target.value)}
+                          placeholder="边看教材边记录你的推导步骤、理解批注或疑问（支持 $...$ / $$...$$ 公式与 Markdown，切回「预览」即刻排版）..."
+                          className="flex-1 w-full resize-none bg-transparent p-3.5 text-[13px] leading-7 text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none drawer-thin-scrollbar font-mono"
+                        />
+
+                        {/* Empty-State Quick Structured Templates */}
+                        {!(activeTopic.notes || '').trim() && (
+                          <div className="px-3.5 pb-3 pt-1.5 flex flex-wrap items-center gap-1.5 border-t border-amber-900/10 dark:border-slate-700/60">
+                            <span className="text-[11px] text-slate-400 mr-0.5">模板：</span>
+                            {[
+                              {
+                                label: '+ 易错点记录',
+                                tpl: `### 易错点记录（${activeTopic.title}）\n- 错因：\n- 正解：\n`
+                              },
+                              {
+                                label: '+ 推导草稿',
+                                tpl: `### 推导草稿\n1. 前提条件：\n2. 核心转化：\n3. 结论：\n`
+                              },
+                              {
+                                label: '+ 待二刷疑问',
+                                tpl: `### 待二刷疑问\n- 卡点：\n- 待核查方法：\n`
+                              }
+                            ].map((item) => (
+                              <button
+                                key={item.label}
+                                type="button"
+                                onClick={() => handleTopicNotesChange(item.tpl)}
+                                className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-amber-900/12 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
 

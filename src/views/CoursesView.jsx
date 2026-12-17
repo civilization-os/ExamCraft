@@ -17,7 +17,7 @@ import {
   inferPaperSubject
 } from '../utils/paperSubject';
 import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
-import { getToken } from '../utils/auth';
+import { authFetch, getToken } from '../utils/auth';
 import { showAppToast } from '../utils/toast';
 
 const STORAGE_KEY = 'examcraft_subject_books_v1';
@@ -41,10 +41,9 @@ function loadStoredBooks() {
 }
 
 async function requestAiCourseOutline({ subject, title, referenceTextbook, targetGoal, focusNote, chapterCount = null, useWebSearch = true }) {
-  const res = await fetch('/api/model/generate-course-outline', {
+  const res = await authFetch('/api/model/generate-course-outline', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    body: {
       subject,
       title,
       referenceTextbook,
@@ -52,7 +51,7 @@ async function requestAiCourseOutline({ subject, title, referenceTextbook, targe
       focusNote,
       chapterCount,
       useWebSearch
-    })
+    }
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success || !payload.data) {
@@ -62,16 +61,15 @@ async function requestAiCourseOutline({ subject, title, referenceTextbook, targe
 }
 
 async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle }) {
-  const res = await fetch('/api/model/explain-course-topic', {
+  const res = await authFetch('/api/model/explain-course-topic', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    body: {
       subject,
       bookTitle,
       referenceTextbook,
       chapterTitle,
       topicTitle
-    })
+    }
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success || !payload.data) {
@@ -81,10 +79,9 @@ async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, ch
 }
 
 async function requestAiCourseTutor({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle, definition, whyNeeded, question, history }) {
-  const res = await fetch('/api/model/ask-course-tutor', {
+  const res = await authFetch('/api/model/ask-course-tutor', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    body: {
       subject,
       bookTitle,
       referenceTextbook,
@@ -94,7 +91,7 @@ async function requestAiCourseTutor({ subject, bookTitle, referenceTextbook, cha
       whyNeeded,
       question,
       history
-    })
+    }
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success || !payload.answer) {
@@ -117,10 +114,9 @@ async function requestAiGenerateCourseNotes({
   instruction,
   scope = 'topic'
 }) {
-  const res = await fetch('/api/model/generate-course-notes', {
+  const res = await authFetch('/api/model/generate-course-notes', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
+    body: {
       subject,
       bookTitle,
       referenceTextbook,
@@ -133,7 +129,7 @@ async function requestAiGenerateCourseNotes({
       existingNotes,
       instruction,
       scope
-    })
+    }
   });
   const payload = await res.json().catch(() => ({}));
   if (!res.ok || !payload.success || !payload.notes) {
@@ -142,10 +138,40 @@ async function requestAiGenerateCourseNotes({
   return payload;
 }
 
+async function requestAiGenerateCourseDrill({
+  subject,
+  bookTitle,
+  referenceTextbook,
+  chapterTitle,
+  chapterTags,
+  topics,
+  mode = 'topic',
+  questionCount = 4
+}) {
+  const res = await authFetch('/api/model/generate-course-drill', {
+    method: 'POST',
+    body: {
+      subject,
+      bookTitle,
+      referenceTextbook,
+      chapterTitle,
+      chapterTags,
+      topics,
+      mode,
+      questionCount
+    }
+  });
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload.success || !payload.paper) {
+    throw new Error(payload.error || `请求失败 (${res.status})`);
+  }
+  return payload;
+}
+
 /**
  * 课程模块 — 按科目分架陈列的 3D 书架 + 整页大纲学习视图 + AI 生成课程大纲
  */
-export default function CoursesView({ onBookActiveChange } = {}) {
+export default function CoursesView({ onBookActiveChange, onStartExam } = {}) {
   const [books, setBooks] = useState(loadStoredBooks);
   const [customSubjects, setCustomSubjects] = useState(getCustomSubjects);
   const [selectedSubject, setSelectedSubject] = useState('全部科目');
@@ -153,6 +179,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   const [activeBookId, setActiveBookId] = useState(null);
   const [modelConfig, setModelConfig] = useState(null);
   const [isAiBusy, setIsAiBusy] = useState(false);
+  const [isGeneratingDrill, setIsGeneratingDrill] = useState(false);
   const [explainingTopicIds, setExplainingTopicIds] = useState([]);
 
   // 新建科目书本弹窗状态
@@ -179,8 +206,14 @@ export default function CoursesView({ onBookActiveChange } = {}) {
   const [customSubjectGoal, setCustomSubjectGoal] = useState('');
   const [generateOutlineOnAddSubject, setGenerateOutlineOnAddSubject] = useState(true);
 
-  // 删除确认弹窗状态
+  // 删除确认弹窗与编辑书册弹窗状态
   const [pendingDeleteBook, setPendingDeleteBook] = useState(null);
+  const [editingBook, setEditingBook] = useState(null);
+  const [editBookSubject, setEditBookSubject] = useState('');
+  const [editBookTitle, setEditBookTitle] = useState('');
+  const [editBookSubtitle, setEditBookSubtitle] = useState('');
+  const [editBookTextbook, setEditBookTextbook] = useState('');
+  const [editBookTheme, setEditBookTheme] = useState('indigo');
 
   useEffect(() => {
     const token = getToken();
@@ -589,6 +622,9 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                       derivationSteps: Array.isArray(explained.derivationSteps) && explained.derivationSteps.length > 0
                         ? explained.derivationSteps
                         : tp.derivationSteps,
+                      examMethods: Array.isArray(explained.examMethods) && explained.examMethods.length > 0
+                        ? explained.examMethods
+                        : tp.examMethods,
                       workedExample: explained.workedExample || tp.workedExample,
                       quickCheck: explained.quickCheck || tp.quickCheck,
                       visualSpec: explained.visualSpec || tp.visualSpec || null
@@ -661,6 +697,80 @@ export default function CoursesView({ onBookActiveChange } = {}) {
     return payload.notes;
   };
 
+  const handleStartCourseDrill = async ({ book: targetBook, chapter, topics: targetTopics, mode = 'topic' }) => {
+    if (!targetBook || !Array.isArray(targetTopics) || targetTopics.length === 0 || isGeneratingDrill) return;
+    setIsGeneratingDrill(true);
+    try {
+      const payload = await requestAiGenerateCourseDrill({
+        subject: targetBook.subject,
+        bookTitle: targetBook.title,
+        referenceTextbook: targetBook.referenceTextbook || '',
+        chapterTitle: chapter?.title || '',
+        chapterTags: Array.isArray(chapter?.tags) ? chapter.tags : [],
+        topics: targetTopics.map((tp) => ({
+          title: tp.title,
+          mastery: tp.mastery || (tp.completed ? 'mastered' : 'none'),
+          definition: tp.definition || tp.brief || ''
+        })),
+        mode,
+        questionCount: mode === 'chapter-weak' ? 5 : 4
+      });
+      playCardFlipSound();
+      showAppToast({
+        type: 'success',
+        title: '专项小测已备好，正在进入考场',
+        message: `已围绕「${targetTopics[0]?.title || chapter?.title}」生成 ${payload.paper.questionCount} 题实战小卷。`
+      });
+      onStartExam?.(payload.paper);
+    } catch (err) {
+      showAppToast({
+        type: 'warning',
+        title: '专项练习卷生成失败',
+        message: err.message || '请检查模型配置后重试'
+      });
+    } finally {
+      setIsGeneratingDrill(false);
+    }
+  };
+
+  const openEditModal = (book) => {
+    if (!book) return;
+    setEditingBook(book);
+    setEditBookSubject(book.subject || '');
+    setEditBookTitle(book.title || '');
+    setEditBookSubtitle(book.subtitle || '');
+    setEditBookTextbook(book.referenceTextbook || '');
+    setEditBookTheme(book.theme || getThemeForSubject(book.subject));
+    playPaperSlideSound();
+  };
+
+  const handleSaveBookEdit = (e) => {
+    e.preventDefault();
+    if (!editingBook) return;
+    const nextSubject = editBookSubject.trim() || editingBook.subject || '自命题专业课';
+    const nextTitle = editBookTitle.trim() || editingBook.title;
+    if (nextSubject && !DEFAULT_SUBJECTS.includes(nextSubject) && !customSubjects.includes(nextSubject)) {
+      const updatedCustoms = addCustomSubject(nextSubject);
+      setCustomSubjects(updatedCustoms);
+    }
+    const updatedBook = normalizeCourseBook({
+      ...editingBook,
+      subject: nextSubject,
+      title: nextTitle,
+      subtitle: editBookSubtitle.trim() || editingBook.subtitle,
+      referenceTextbook: editBookTextbook.trim() || editingBook.referenceTextbook,
+      theme: editBookTheme || getThemeForSubject(nextSubject)
+    });
+    handleUpdateBook(updatedBook);
+    setEditingBook(null);
+    playCardFlipSound();
+    showAppToast({
+      type: 'success',
+      title: '书本信息已更新',
+      message: `《${updatedBook.title}》已归类至「${updatedBook.subject}」书架。`
+    });
+  };
+
   const handleConfirmDelete = () => {
     if (!pendingDeleteBook) return;
     setBooks((prev) => prev.filter((item) => item.id !== pendingDeleteBook.id));
@@ -687,6 +797,8 @@ export default function CoursesView({ onBookActiveChange } = {}) {
         onAiExplainTopic={handleAiExplainTopic}
         onAiAskTutor={handleAiAskTutor}
         onAiGenerateNotes={handleAiGenerateNotes}
+        onStartDrill={handleStartCourseDrill}
+        isGeneratingDrill={isGeneratingDrill}
         isAiGenerating={isAiBusy}
         explainingTopicId={explainingTopicIds[0] || null}
         explainingTopicIds={explainingTopicIds}
@@ -857,6 +969,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                         key={book.id}
                         book={book}
                         onOpen={handleOpenBookPage}
+                        onEdit={openEditModal}
                         onDelete={(target) => setPendingDeleteBook(target)}
                       />
                     ))}
@@ -1366,6 +1479,147 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                 </button>
               </div>
             </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Edit Book Metadata / Move Subject Shelf Modal */}
+      <AnimatePresence>
+        {editingBook && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setEditingBook(null)}
+          >
+            <motion.form
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              onSubmit={handleSaveBookEdit}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-5 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="font-headline-sm text-base font-bold text-slate-900 dark:text-white">
+                  调整书本归属与信息
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setEditingBook(null)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  aria-label="关闭"
+                >
+                  <span className="material-symbols-outlined">close</span>
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  所属书架科目 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editBookSubject}
+                  onChange={(e) => setEditBookSubject(e.target.value)}
+                  placeholder="例如：数学、408、大学物理..."
+                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/35"
+                />
+                <div className="flex flex-wrap gap-1 pt-0.5">
+                  {allSubjects.map((sub) => (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => {
+                        setEditBookSubject(sub);
+                        setEditBookTheme(getThemeForSubject(sub));
+                      }}
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
+                        editBookSubject === sub
+                          ? 'bg-primary text-white border-primary'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-transparent hover:border-primary/30'
+                      }`}
+                    >
+                      {sub}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  书本名称 *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editBookTitle}
+                  onChange={(e) => setEditBookTitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  副标题 / 学习说明
+                </label>
+                <input
+                  type="text"
+                  value={editBookSubtitle}
+                  onChange={(e) => setEditBookSubtitle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  参考标准教材
+                </label>
+                <input
+                  type="text"
+                  value={editBookTextbook}
+                  onChange={(e) => setEditBookTextbook(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                  精装封面色
+                </label>
+                <div className="flex items-center gap-2">
+                  {Object.entries(BOOK_COVER_THEMES).map(([key, cfg]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setEditBookTheme(key)}
+                      title={cfg.name}
+                      className={`w-7 h-7 rounded-full bg-gradient-to-br ${cfg.coverClass} transition-transform cursor-pointer ${
+                        editBookTheme === key ? 'ring-2 ring-offset-2 ring-primary scale-110' : 'opacity-80 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingBook(null)}
+                  className="px-3.5 py-2 rounded-xl text-sm text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  取消
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-primary text-white text-sm font-medium hover:bg-primary-hover cursor-pointer"
+                >
+                  保存并挪架
+                </button>
+              </div>
+            </motion.form>
           </motion.div>
         )}
       </AnimatePresence>

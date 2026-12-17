@@ -606,3 +606,22 @@ math-field.exam-math-field::part(menu-toggle) {
     transform: none !important;
   }
 }
+
+/* Textbook Active Recall / Recite Veil Mode */
+.recite-veil-active strong,
+.recite-veil-active .katex-display {
+  filter: blur(5px);
+  user-select: none;
+  background-color: rgba(30, 58, 138, 0.08);
+  border-radius: 6px;
+  transition: filter 0.18s ease, background-color 0.18s ease;
+  cursor: pointer;
+}
+
+.recite-veil-active strong:hover,
+.recite-veil-active .katex-display:hover,
+.recite-veil-active strong:active,
+.recite-veil-active .katex-display:active {
+  filter: blur(0);
+  background-color: transparent;
+}

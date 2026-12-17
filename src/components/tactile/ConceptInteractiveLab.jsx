@@ -975,7 +975,9 @@ function DynamicTopicDiagram({ spec }) {
       <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
         <div className="p-4 grid grid-cols-1 md:grid-cols-2 items-stretch gap-3">
           <div className="h-full rounded-xl bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 p-3.5 space-y-2">
-            <div className="text-xs font-bold text-primary">{leftTitle || '方案 A'}</div>
+            <div className="text-xs font-bold text-primary">
+              <MathMarkdown content={leftTitle || '方案 A'} />
+            </div>
             <ul className="space-y-1.5 text-xs leading-6 text-slate-700 dark:text-slate-200 list-disc pl-4">
               {leftPoints.map((pt, i) => (
                 <li key={i}><MathMarkdown content={pt} /></li>
@@ -983,7 +985,9 @@ function DynamicTopicDiagram({ spec }) {
             </ul>
           </div>
           <div className="h-full rounded-xl bg-rose-50/70 dark:bg-rose-950/20 border border-rose-200/75 dark:border-rose-900/45 p-3.5 space-y-2">
-            <div className="text-xs font-bold text-rose-700 dark:text-rose-400">{rightTitle || '方案 B'}</div>
+            <div className="text-xs font-bold text-rose-700 dark:text-rose-400">
+              <MathMarkdown content={rightTitle || '方案 B'} />
+            </div>
             <ul className="space-y-1.5 text-xs leading-6 text-slate-700 dark:text-slate-200 list-disc pl-4">
               {rightPoints.map((pt, i) => (
                 <li key={i}><MathMarkdown content={pt} /></li>

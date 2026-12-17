@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.4"><img src="https://img.shields.io/badge/Release-v1.11.4-blue.svg?logo=github" alt="Release v1.11.4"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/Release-v1.12.0-blue.svg?logo=github" alt="Release v1.12.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,13 @@
 
 ## 🌟 核心功能特色
 
-### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4) 🆕
+### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0) 🆕
+- **打通「以学促练 → 进考场 → 错题手账」闭环**：新增 `POST /api/model/generate-course-drill`，在课程页一键针对单小节（4 题）或本章疑难小节（5 题）生成多题型梯度微练卷直接进入考场作答；随堂检验支持一键「收入错题手账」联动艾宾浩斯复习。
+- **高频题型套路 + 遮罩背诵自测**：讲义自动拆解常考题型识别信号与切入步骤（`examMethods`）；「正式定义」框支持「遮罩背诵」模糊公式和核心词、悬停/点击核对。
+- **所见即所得公式课堂笔记**：`MathMarkdown` 新增 `#/##/###` 标题与引用块渲染，右侧「课堂笔记」默认展示渲染排版后的公式笔记（告别原始 `$...$` / `###` 源码墙），支持一键切回编辑或双击修改。
+- **助教永久记忆 + 一键写笔记 + 下一节静默预加载 + 书册改类**：`tutorHistory` 随书本持久化并支持将每条答疑一键写入笔记；阅读当前节 1.8 秒后后台自动预加载下一节；先修概念支持直达本书前文；书架卡片增加编辑按钮可随时修改书本归属科目与封面。
+
+### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4)
 - **学院墨蓝与暖纸质感全站升级（`src/index.css` / `Header.jsx`）**：收敛刺眼紫蓝模板色，换用沉稳学院墨蓝（`#1E3A8A`）搭配暖米白纸页层次；精简顶栏导航嵌套胶囊并放宽引擎徽标宽度。
 - **物理书桌与教材书页工作台（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx`）**：正文区升级为带书页纸边阴影的开放书册页，目录树改用书脊凹槽阴影与象牙白书签高亮（取消整行紫块），统一「核心要点 / 易错辨析」眉批卡、「正式定义」框与网格制图板（同步修复导数交互图 `x₀+Δx` 标签遮挡）。
 - **书架木架光影升级（`CoursesView.jsx` / `SubjectBookShelfCard.jsx`）**：精简书架横幅元信息，补充布面微纹理和书架底座投影。
