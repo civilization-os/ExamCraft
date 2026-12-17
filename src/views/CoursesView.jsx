@@ -697,48 +697,43 @@ export default function CoursesView({ onBookActiveChange } = {}) {
 
   return (
     <div className="w-full max-w-[1560px] mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-20 lg:pb-8 space-y-5 sm:space-y-6">
-      {/* Top Study Bookshelf Header */}
-      <div className="rounded-2xl border border-amber-900/15 dark:border-slate-700/80 bg-gradient-to-br from-[#fdfbf7] via-[#f8f3e8] to-[#f1e9d8] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-4 sm:p-6 shadow-xs">
+      {/* Top Study Bookshelf Header (Warm, Uncluttered Library Banner) */}
+      <div className="rounded-2xl border border-amber-900/14 dark:border-slate-700/80 bg-gradient-to-br from-[#fffdf8] via-[#f8f3e7] to-[#efe7d6] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-5 sm:p-6 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-900/10 dark:bg-amber-400/10 text-amber-900 dark:text-amber-300 text-xs font-medium">
-                <span className="material-symbols-outlined text-[15px]">auto_stories</span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-amber-900/70 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1 font-semibold text-amber-900 dark:text-amber-300">
+                <span className="material-symbols-outlined text-[14px]">auto_stories</span>
                 <span>自习室 · 科目书架</span>
-              </div>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium ${
-                  modelConfig?.hasApiKey
-                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20'
-                    : 'bg-slate-200/70 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                }`}
-              >
-                <span className="material-symbols-outlined text-[13px]">auto_awesome</span>
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="inline-flex items-center gap-1">
+                <span className={`w-1.5 h-1.5 rounded-full ${modelConfig?.hasApiKey ? 'bg-emerald-600' : 'bg-slate-400'}`} aria-hidden="true" />
                 <span>
                   {modelConfig?.hasApiKey
-                    ? `AI 大纲引擎就绪 (${modelConfig.modelName || 'LLM'})`
+                    ? `AI 引擎就绪 (${modelConfig.modelName || 'LLM'})`
                     : '未配置 API Key（支持手动建大纲）'}
                 </span>
               </span>
               {modelConfig?.hasWebSearch && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
-                  <span className="material-symbols-outlined text-[13px]">travel_explore</span>
+                <>
+                  <span aria-hidden="true">·</span>
                   <span>
-                    联网标准大纲参考：{modelConfig.effectiveSearchProvider === 'deepseek' ? 'DeepSeek 搜索' : 'Tavily'}
+                    联网搜索：{modelConfig.effectiveSearchProvider === 'deepseek' ? 'DeepSeek' : 'Tavily'}
                   </span>
-                </span>
+                </>
               )}
             </div>
-            <h1 className="font-headline-sm text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="font-headline-sm text-2xl sm:text-[28px] font-bold text-slate-900 dark:text-white tracking-tight">
               科目课程书架
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              按科目分架陈列精装课程书册，点击任意书本直接进入整页大纲学习；新建科目时可由 AI 一键生成章节大纲。
+            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
+              按科目陈列精装课程书册，点击任意书本即可展开书页大纲学习；支持联网检索标准教材目录并按章精讲。
             </p>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5">
-            <div className="flex items-center justify-between sm:justify-start gap-3 sm:gap-4 px-3.5 sm:px-4 py-2 rounded-xl bg-white/80 dark:bg-slate-800/80 border border-amber-900/10 dark:border-slate-700 text-xs">
+            <div className="flex items-center justify-between sm:justify-start gap-4 px-4 py-2 rounded-xl bg-[#fffdf8]/90 dark:bg-slate-800/80 border border-amber-900/12 dark:border-slate-700 text-xs shadow-2xs">
               <div>
                 <div className="text-slate-400 dark:text-slate-500">上架书册</div>
                 <div className="font-mono text-sm sm:text-base font-bold text-slate-800 dark:text-white">{books.length} 本</div>
@@ -760,7 +755,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
             <button
               type="button"
               onClick={() => openCreateModal()}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium shadow-xs hover:bg-primary/90 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-primary text-white text-sm font-medium shadow-xs hover:bg-primary-hover transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[18px]">library_add</span>
               <span>新建科目书本</span>
@@ -854,8 +849,8 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                 </button>
               </div>
 
-              <div className="relative rounded-2xl bg-gradient-to-b from-[#f6f1e6]/70 to-[#ebe2cf]/85 dark:from-slate-900/70 dark:to-slate-900/95 border border-amber-900/10 dark:border-slate-800 px-3 sm:px-7 pt-5 sm:pt-7 pb-3">
-                <div className="grid grid-cols-2 justify-items-center sm:flex sm:flex-wrap sm:items-end gap-4 sm:gap-8 pb-4">
+              <div className="relative rounded-2xl bg-gradient-to-b from-[#f8f3e8]/85 via-[#f2ead8]/90 to-[#e8dec9]/95 dark:from-slate-900/75 dark:to-slate-900/95 border border-amber-900/12 dark:border-slate-800 px-3 sm:px-7 pt-6 sm:pt-8 pb-3.5 shadow-[inset_0_12px_28px_-18px_rgba(92,62,28,0.18)]">
+                <div className="grid grid-cols-2 justify-items-center sm:flex sm:flex-wrap sm:items-end gap-5 sm:gap-8 pb-4">
                   <AnimatePresence>
                     {shelfBooks.map((book) => (
                       <SubjectBookShelfCard
@@ -868,7 +863,7 @@ export default function CoursesView({ onBookActiveChange } = {}) {
                   </AnimatePresence>
                 </div>
 
-                <div className="wood-shelf-ledge h-4 rounded-md w-full shadow-md" aria-hidden="true" />
+                <div className="wood-shelf-ledge h-4 rounded-md w-full" aria-hidden="true" />
               </div>
             </section>
           ))}

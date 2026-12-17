@@ -5,61 +5,61 @@
 
 @layer base {
   :root {
-    --ec-primary: 53 37 205;
-    --ec-primary-hover: 43 30 181;
-    --ec-primary-container: 79 70 229;
-    --ec-primary-fixed: 226 223 255;
-    --ec-primary-fixed-dim: 195 192 255;
+    --ec-primary: 30 58 138;
+    --ec-primary-hover: 23 43 107;
+    --ec-primary-container: 37 70 163;
+    --ec-primary-fixed: 224 233 251;
+    --ec-primary-fixed-dim: 194 210 245;
     --ec-on-primary: 255 255 255;
-    --ec-on-primary-container: 218 215 255;
-    --ec-on-primary-fixed: 15 0 105;
-    --ec-on-primary-fixed-variant: 51 35 204;
-    --ec-inverse-primary: 195 192 255;
+    --ec-on-primary-container: 224 233 251;
+    --ec-on-primary-fixed: 15 29 77;
+    --ec-on-primary-fixed-variant: 30 58 138;
+    --ec-inverse-primary: 165 189 248;
 
-    --ec-secondary: 0 108 74;
-    --ec-secondary-container: 130 245 193;
-    --ec-secondary-fixed: 133 248 196;
-    --ec-secondary-fixed-dim: 104 219 169;
+    --ec-secondary: 15 118 82;
+    --ec-secondary-container: 209 250 229;
+    --ec-secondary-fixed: 209 250 229;
+    --ec-secondary-fixed-dim: 167 243 208;
     --ec-on-secondary: 255 255 255;
-    --ec-on-secondary-container: 0 113 78;
-    --ec-on-secondary-fixed: 0 33 20;
-    --ec-on-secondary-fixed-variant: 0 81 55;
+    --ec-on-secondary-container: 6 95 70;
+    --ec-on-secondary-fixed: 2 44 34;
+    --ec-on-secondary-fixed-variant: 6 78 59;
 
-    --ec-tertiary: 149 0 41;
-    --ec-tertiary-container: 194 0 56;
-    --ec-tertiary-fixed: 255 218 218;
-    --ec-tertiary-fixed-dim: 255 179 182;
+    --ec-tertiary: 168 42 42;
+    --ec-tertiary-container: 217 70 62;
+    --ec-tertiary-fixed: 254 226 226;
+    --ec-tertiary-fixed-dim: 254 202 202;
     --ec-on-tertiary: 255 255 255;
-    --ec-on-tertiary-container: 255 208 210;
-    --ec-on-tertiary-fixed: 64 0 12;
-    --ec-on-tertiary-fixed-variant: 146 0 40;
+    --ec-on-tertiary-container: 254 226 226;
+    --ec-on-tertiary-fixed: 69 10 10;
+    --ec-on-tertiary-fixed-variant: 153 27 27;
 
-    --ec-surface: 250 248 255;
-    --ec-surface-bright: 250 248 255;
-    --ec-surface-dim: 210 217 244;
-    --ec-surface-tint: 77 68 227;
-    --ec-surface-variant: 218 226 253;
-    --ec-surface-container-lowest: 255 255 255;
-    --ec-surface-container-low: 242 243 255;
-    --ec-surface-container: 234 237 255;
-    --ec-surface-container-high: 226 231 255;
-    --ec-surface-container-highest: 218 226 253;
+    --ec-surface: 249 246 240;
+    --ec-surface-bright: 255 253 248;
+    --ec-surface-dim: 231 224 211;
+    --ec-surface-tint: 37 70 163;
+    --ec-surface-variant: 239 234 224;
+    --ec-surface-container-lowest: 255 254 250;
+    --ec-surface-container-low: 245 241 233;
+    --ec-surface-container: 239 234 224;
+    --ec-surface-container-high: 232 225 213;
+    --ec-surface-container-highest: 224 216 202;
 
-    --ec-on-surface: 19 27 46;
-    --ec-on-surface-variant: 70 69 85;
-    --ec-inverse-surface: 40 48 68;
-    --ec-inverse-on-surface: 238 240 255;
+    --ec-on-surface: 24 26 32;
+    --ec-on-surface-variant: 82 86 98;
+    --ec-inverse-surface: 34 38 49;
+    --ec-inverse-on-surface: 248 245 239;
 
-    --ec-background: 250 248 255;
-    --ec-on-background: 19 27 46;
+    --ec-background: 246 242 234;
+    --ec-on-background: 24 26 32;
 
-    --ec-outline: 119 117 135;
-    --ec-outline-variant: 199 196 216;
+    --ec-outline: 120 116 108;
+    --ec-outline-variant: 212 205 193;
 
-    --ec-error: 186 26 26;
-    --ec-error-container: 255 218 214;
+    --ec-error: 185 28 28;
+    --ec-error-container: 254 226 226;
     --ec-on-error: 255 255 255;
-    --ec-on-error-container: 147 0 10;
+    --ec-on-error-container: 127 29 29;
   }
 
   .dark {
@@ -490,17 +490,106 @@ math-field.exam-math-field::part(menu-toggle) {
 }
 
 .wood-shelf-ledge {
-  background: linear-gradient(180deg, #b88456 0%, #8b5a34 55%, #663f22 100%);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 232, 195, 0.04) 0px,
+      rgba(255, 232, 195, 0.04) 18px,
+      rgba(48, 24, 8, 0.06) 18px,
+      rgba(48, 24, 8, 0.06) 36px
+    ),
+    linear-gradient(180deg, #b88454 0%, #8e5a31 48%, #6d411f 88%, #543117 100%);
+  border-top: 1px solid rgba(255, 236, 206, 0.42);
   box-shadow:
-    inset 0 1px 0 rgba(255, 236, 209, 0.35),
-    0 10px 20px -6px rgba(42, 24, 10, 0.35);
+    inset 0 2px 3px rgba(255, 239, 214, 0.25),
+    inset 0 -2px 4px rgba(34, 16, 5, 0.4),
+    0 12px 24px -8px rgba(38, 20, 8, 0.42);
 }
 
 .dark .wood-shelf-ledge {
-  background: linear-gradient(180deg, #533a27 0%, #3b281a 55%, #24170e 100%);
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 224, 180, 0.02) 0px,
+      rgba(255, 224, 180, 0.02) 22px,
+      rgba(0, 0, 0, 0.14) 22px,
+      rgba(0, 0, 0, 0.14) 44px
+    ),
+    linear-gradient(180deg, #4b3424 0%, #362418 52%, #22160d 100%);
+  border-top: 1px solid rgba(255, 219, 178, 0.16);
   box-shadow:
     inset 0 1px 0 rgba(255, 215, 170, 0.14),
-    0 12px 24px -6px rgba(0, 0, 0, 0.6);
+    0 12px 24px -6px rgba(0, 0, 0, 0.65);
+}
+
+/* Tactile Study Desk & Open Textbook Sheet Surfaces */
+.study-desk-surface {
+  background-color: #f1ece1;
+  background-image:
+    radial-gradient(rgba(110, 84, 52, 0.045) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 252, 245, 0.55) 0%, rgba(235, 227, 211, 0.4) 100%);
+  background-size: 20px 20px, 100% 100%;
+}
+
+.dark .study-desk-surface {
+  background-color: #0b0f1a;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.035) 1px, transparent 0),
+    linear-gradient(180deg, rgba(15, 23, 42, 0.45) 0%, rgba(8, 12, 22, 0.6) 100%);
+  background-size: 20px 20px, 100% 100%;
+}
+
+.book-gutter-rail {
+  background-color: #f6f1e6;
+  box-shadow: inset -14px 0 24px -20px rgba(72, 48, 22, 0.22);
+}
+
+.dark .book-gutter-rail {
+  background-color: #101625;
+  box-shadow: inset -14px 0 24px -20px rgba(0, 0, 0, 0.7);
+}
+
+.textbook-page-sheet {
+  position: relative;
+  background-color: #fffdf7;
+  background-image:
+    radial-gradient(rgba(120, 92, 56, 0.025) 1px, transparent 0),
+    linear-gradient(90deg, rgba(145, 118, 82, 0.045) 0%, transparent 26px);
+  background-size: 16px 16px, 100% 100%;
+  box-shadow:
+    0 1px 2px rgba(42, 30, 14, 0.05),
+    0 14px 38px -16px rgba(42, 30, 14, 0.14),
+    0 4px 0 -1px #f3ece0,
+    0 5px 0 -1px rgba(130, 104, 68, 0.14);
+}
+
+.dark .textbook-page-sheet {
+  background-color: #131a2a;
+  background-image:
+    radial-gradient(rgba(148, 163, 184, 0.03) 1px, transparent 0),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.24) 0%, transparent 26px);
+  background-size: 16px 16px, 100% 100%;
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 16px 40px -16px rgba(0, 0, 0, 0.65),
+    0 4px 0 -1px #192235,
+    0 5px 0 -1px rgba(148, 163, 184, 0.12);
+}
+
+.drafting-plate-surface {
+  background-color: #fcfbf7;
+  background-image:
+    linear-gradient(to right, rgba(30, 58, 138, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(30, 58, 138, 0.045) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.dark .drafting-plate-surface {
+  background-color: #0e1524;
+  background-image:
+    linear-gradient(to right, rgba(129, 140, 248, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(129, 140, 248, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
 }
 
 .wax-seal-badge {

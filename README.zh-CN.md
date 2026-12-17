@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.3"><img src="https://img.shields.io/badge/Release-v1.11.3-blue.svg?logo=github" alt="Release v1.11.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.4"><img src="https://img.shields.io/badge/Release-v1.11.4-blue.svg?logo=github" alt="Release v1.11.4"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0007 修复非编程学科误生成函数伪代码与 Prompt 标签泄露 (v1.11.3) 🆕
+### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4) 🆕
+- **学院墨蓝与暖纸质感全站升级（`src/index.css` / `Header.jsx`）**：收敛刺眼紫蓝模板色，换用沉稳学院墨蓝（`#1E3A8A`）搭配暖米白纸页层次；精简顶栏导航嵌套胶囊并放宽引擎徽标宽度。
+- **物理书桌与教材书页工作台（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx`）**：正文区升级为带书页纸边阴影的开放书册页，目录树改用书脊凹槽阴影与象牙白书签高亮（取消整行紫块），统一「核心要点 / 易错辨析」眉批卡、「正式定义」框与网格制图板（同步修复导数交互图 `x₀+Δx` 标签遮挡）。
+- **书架木架光影升级（`CoursesView.jsx` / `SubjectBookShelfCard.jsx`）**：精简书架横幅元信息，补充布面微纹理和书架底座投影。
+
+### 0.0007 修复非编程学科误生成函数伪代码与 Prompt 标签泄露 (v1.11.3)
 - **按学科隔离精讲 Prompt（`api-router.js`）**：把「`Op()` 代码接口 / 基本操作清单」严格限制在 408 与计算机课程内，数学及基础学科禁止编造 `Continuous()`、`Differential()` 等伪代码，并统一剔除 `首段：`、`正文：` 等元标签泄露。
 - **前端历史缓存兜底清洗**：`CourseBookPageView.jsx` 自动去除旧缓存开头的 `首段：` 前缀并避免误高亮 `sin/cos/ln/lim` 等数学记号。
 

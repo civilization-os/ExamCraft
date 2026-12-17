@@ -91,7 +91,7 @@ function LimitEpsilonFigure() {
   const thresholdX = thresholdN <= 24 ? xScale(thresholdN + 0.45) : w - padR;
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3 sm:p-4">
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
           <rect
@@ -147,7 +147,7 @@ function LimitEpsilonFigure() {
           })}
         </svg>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
         <div className="text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
           <MathMarkdown content={'图 · $x_n = 1 + \\frac{(-1)^n}{n}$ 的 $\\varepsilon-N$ 收敛示意图：误差带'} />
           <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">±{epsilon.toFixed(2)}</span>
@@ -202,7 +202,7 @@ function DerivativeTangentFigure() {
   const secRightY = y0 + secantSlope * (3.2 - x0);
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3 sm:p-4">
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
           <line x1={45} y1={h - 26} x2={w - 20} y2={h - 26} stroke="#94a3b8" strokeWidth="1" />
@@ -212,13 +212,29 @@ function DerivativeTangentFigure() {
           <line x1={toX(0)} y1={toY(secLeftY)} x2={toX(3.2)} y2={toY(secRightY)} stroke="#3b82f6" strokeWidth="2" />
           <line x1={toX(x0)} y1={toY(y0)} x2={toX(x1)} y2={toY(y0)} stroke="#10b981" strokeDasharray="3 2" strokeWidth="1.4" />
           <line x1={toX(x1)} y1={toY(y0)} x2={toX(x1)} y2={toY(y1)} stroke="#f59e0b" strokeDasharray="3 2" strokeWidth="1.4" />
-          <circle cx={toX(x0)} cy={toY(y0)} r="4.8" fill="#ef4444" />
-          <circle cx={toX(x1)} cy={toY(y1)} r="4.8" fill="#3b82f6" />
-          <text x={toX(x0) - 8} y={toY(y0) - 9} className="fill-rose-600 dark:fill-rose-400 text-[11px] font-mono">x₀</text>
-          <text x={toX(x1) + 6} y={toY(y1) - 6} className="fill-blue-600 dark:fill-blue-400 text-[11px] font-mono">x₀+Δx</text>
+          <circle cx={toX(x0)} cy={toY(y0)} r="4.8" fill="#ef4444" stroke="#fcfbf7" strokeWidth="1.5" />
+          <circle cx={toX(x1)} cy={toY(y1)} r="4.8" fill="#3b82f6" stroke="#fcfbf7" strokeWidth="1.5" />
+          <text
+            x={toX(x0)}
+            y={toY(y0) - 11}
+            textAnchor="middle"
+            style={{ paintOrder: 'stroke', stroke: '#fcfbf7', strokeWidth: 4, strokeLinejoin: 'round' }}
+            className="fill-rose-600 dark:fill-rose-400 text-[11px] font-mono font-semibold"
+          >
+            x₀
+          </text>
+          <text
+            x={toX(x1) - 16}
+            y={Math.max(16, toY(y1) - 13)}
+            textAnchor="middle"
+            style={{ paintOrder: 'stroke', stroke: '#fcfbf7', strokeWidth: 4, strokeLinejoin: 'round' }}
+            className="fill-blue-600 dark:fill-blue-400 text-[11px] font-mono font-semibold"
+          >
+            x₀+Δx
+          </text>
         </svg>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div className="text-slate-600 dark:text-slate-400 font-mono">
           图 · 割线逼近切线：割线斜率 {secantSlope.toFixed(3)} · 切线导数 {tangentSlope.toFixed(3)} · 线性误差 {Math.abs(dyReal - dyLinear).toFixed(3)}
         </div>
@@ -267,7 +283,7 @@ function IntegralRiemannFigure() {
   }).join(' ');
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3 sm:p-4">
         <svg viewBox={`0 0 ${w} ${h}`} className="w-full h-auto">
           {rects.map((r, idx) => {
@@ -293,7 +309,7 @@ function IntegralRiemannFigure() {
           <line x1={toX(0)} y1={14} x2={toX(0)} y2={h - 18} stroke="#94a3b8" strokeWidth="1" />
         </svg>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div className="text-slate-600 dark:text-slate-400 font-mono">
           图 · 黎曼和逼近面积：近似和 {approxSum.toFixed(4)} · 精确值 {exactArea.toFixed(4)} · 误差 {Math.abs(exactArea - approxSum).toFixed(4)}
         </div>
@@ -328,7 +344,7 @@ function MatrixTransformFigure() {
   const scale = 32;
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3">
         <svg viewBox="0 0 520 200" className="w-full h-auto">
           <defs>
@@ -343,7 +359,7 @@ function MatrixTransformFigure() {
           <text x={cx + current.out[0] * scale + 8} y={cy - current.out[1] * scale - 6} className="fill-rose-600 text-xs font-mono font-bold">Av=({current.out[0]},{current.out[1]})</text>
         </svg>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div className="text-slate-600 dark:text-slate-400">
           <MathMarkdown content={`图 · 矩阵 $A = \\begin{pmatrix} 2 & 1 \\\\ 1 & 2 \\end{pmatrix}$ 作用效果：${current.desc}`} />
         </div>
@@ -374,7 +390,7 @@ function DsStructureFigure() {
   const arrayDisplay = inserted ? [12, 99, 25, 38, 46] : [12, 25, 38, 46, null];
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-4 space-y-4">
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-[11px] font-mono">
@@ -437,7 +453,7 @@ function DsStructureFigure() {
           </div>
         </div>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
         <span className="text-slate-600 dark:text-slate-400">图 · 下标 1 处插入元素 99 的内存操作对比</span>
         <button
           type="button"
@@ -468,7 +484,7 @@ function DsStackQueueFigure({ defaultMode = 'stack' }) {
   };
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 text-xs">
           <div className="inline-flex p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
@@ -530,7 +546,7 @@ function DsStackQueueFigure({ defaultMode = 'stack' }) {
         </div>
       </div>
 
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-slate-600 dark:text-slate-400">
           {mode === 'stack'
             ? '图 · 栈仅允许在栈顶（top）进行 Push / Pop，时间复杂度 O(1)'
@@ -585,7 +601,7 @@ function DsTreeFigure() {
   const activeNode = currentOrder.seq[step - 1] || null;
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3 sm:p-4 space-y-2.5">
         <svg viewBox="0 0 520 190" className="w-full h-auto">
           {Object.entries(nodes).map(([id, n]) =>
@@ -651,7 +667,7 @@ function DsTreeFigure() {
         </div>
       </div>
 
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap gap-1">
           {Object.entries(orders).map(([key, info]) => (
             <button
@@ -721,7 +737,7 @@ function DsGraphFigure() {
   const activeV = current.seq[step - 1];
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3 sm:p-4 space-y-2.5">
         <svg viewBox="0 0 490 196" className="w-full h-auto">
           {edges.map(([u, v, w]) => {
@@ -795,7 +811,7 @@ function DsGraphFigure() {
         </div>
       </div>
 
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex flex-wrap gap-1.5">
           {Object.entries(traversals).map(([key, info]) => (
             <button
@@ -855,7 +871,7 @@ function OsMechanismFigure() {
   };
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
         <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
           <div className="text-slate-400 mb-1">信号量计数 S</div>
@@ -879,7 +895,7 @@ function OsMechanismFigure() {
           </div>
         </div>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
         <span className="text-slate-600 dark:text-slate-400">
           <MathMarkdown content={'图 · 信号量 $P/V$ 原语与阻塞队列状态流转'} />
         </span>
@@ -906,7 +922,7 @@ function VectorMotionFigure() {
   const py = cy + ry;
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-3">
         <svg viewBox="0 0 520 200" className="w-full h-auto">
           <defs>
@@ -924,7 +940,7 @@ function VectorMotionFigure() {
           <text x={px + ax + 5} y={py + ay + 10} className="fill-amber-600 text-xs font-mono font-bold">a</text>
         </svg>
       </div>
-      <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+      <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
         <div className="text-slate-600 dark:text-slate-400">
           <MathMarkdown content={'图 · 曲线运动中的位矢 $\\vec{r}$、切向速度 $\\vec{v}$ 与加速度 $\\vec{a}$'} />
         </div>
@@ -956,7 +972,7 @@ function DynamicTopicDiagram({ spec }) {
 
   if (kind === 'compare' && (leftTitle || rightTitle || leftPoints.length > 0 || rightPoints.length > 0)) {
     return (
-      <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+      <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
         <div className="p-4 grid grid-cols-1 md:grid-cols-2 items-stretch gap-3">
           <div className="h-full rounded-xl bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 dark:border-primary/25 p-3.5 space-y-2">
             <div className="text-xs font-bold text-primary">{leftTitle || '方案 A'}</div>
@@ -976,7 +992,7 @@ function DynamicTopicDiagram({ spec }) {
           </div>
         </div>
         {caption && (
-          <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+          <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
             <MathMarkdown content={`图 · ${caption}`} />
           </figcaption>
         )}
@@ -1003,7 +1019,7 @@ function DynamicTopicDiagram({ spec }) {
       : coords.slice(0, -1).map((_, idx) => [idx, idx + 1]);
 
     return (
-      <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+      <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
         <div className="p-3 sm:p-4">
           <svg viewBox="0 0 580 252" className="w-full h-auto">
             <defs>
@@ -1054,7 +1070,7 @@ function DynamicTopicDiagram({ spec }) {
           </svg>
         </div>
         {caption && (
-          <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+          <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
             <MathMarkdown content={`图 · ${caption}`} />
           </figcaption>
         )}
@@ -1065,7 +1081,7 @@ function DynamicTopicDiagram({ spec }) {
   if (items.length === 0) return null;
 
   return (
-    <figure className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 overflow-hidden">
+    <figure className="rounded-xl drafting-plate-surface border border-amber-900/12 dark:border-slate-700/80 shadow-2xs overflow-hidden">
       <div className="p-4 flex flex-wrap items-center gap-2">
         {items.map((item, idx) => (
           <React.Fragment key={idx}>
@@ -1086,7 +1102,7 @@ function DynamicTopicDiagram({ spec }) {
         ))}
       </div>
       {caption && (
-        <figcaption className="px-4 py-2.5 bg-slate-50/80 dark:bg-slate-950/50 border-t border-slate-200/70 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
+        <figcaption className="px-4 py-2.5 bg-[#f7f3ea]/95 dark:bg-slate-900/95 border-t border-amber-900/10 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
           <MathMarkdown content={`图 · ${caption}`} />
         </figcaption>
       )}
@@ -1145,34 +1161,41 @@ export function ConceptDerivationStepper({ topic }) {
   if (steps.length === 0) return null;
 
   return (
-    <div className="space-y-3">
+    <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[18px] sm:text-[19px] font-bold tracking-tight text-slate-900 dark:text-white">推导思路</h2>
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-mono tracking-wider text-amber-800/70 dark:text-slate-400 uppercase">
+            Derivation
+          </span>
+          <h2 className="text-[17px] sm:text-[18px] font-bold tracking-tight text-slate-900 dark:text-white">
+            推导脉络
+          </h2>
+        </div>
         <div className="flex items-center gap-2 text-xs">
-          <span className="font-mono text-slate-400">
-            {Math.min(revealedCount, steps.length)} / {steps.length}
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+            {Math.min(revealedCount, steps.length)} / {steps.length} 步
           </span>
           {revealedCount > 1 && (
             <button
               type="button"
               onClick={() => setRevealedCount(1)}
-              className="text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 px-2 py-1"
+              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 px-2 py-1 rounded-md hover:bg-amber-900/5 transition-colors cursor-pointer"
             >
-              重置
+              收起
             </button>
           )}
           <button
             type="button"
             disabled={revealedCount >= steps.length}
             onClick={() => setRevealedCount((prev) => Math.min(steps.length, prev + 1))}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-medium hover:bg-primary/90 disabled:opacity-35 transition-opacity"
+            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-medium hover:bg-primary-hover disabled:opacity-35 transition-colors cursor-pointer shadow-2xs"
           >
-            <span>{revealedCount >= steps.length ? '已全部展开' : '下一步'}</span>
+            <span>{revealedCount >= steps.length ? '已全部展开' : '推演下一步'}</span>
           </button>
         </div>
       </div>
 
-      <ol className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200/85 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800/80">
+      <ol className="rounded-xl bg-[#fcf9f2] dark:bg-slate-800/45 border border-amber-900/12 dark:border-slate-700/80 divide-y divide-amber-900/8 dark:divide-slate-800">
         <AnimatePresence initial={false}>
           {steps.slice(0, revealedCount).map((step, idx) => (
             <motion.li
@@ -1182,7 +1205,7 @@ export function ConceptDerivationStepper({ topic }) {
               transition={{ duration: 0.18 }}
               className="px-5 py-4 flex items-start gap-3.5"
             >
-              <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-xs font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
+              <span className="w-6 h-6 rounded-full bg-primary/[0.09] border border-primary/20 text-primary dark:text-indigo-300 text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
                 {idx + 1}
               </span>
               <div className="min-w-0 space-y-1 flex-1">
@@ -1197,7 +1220,7 @@ export function ConceptDerivationStepper({ topic }) {
           ))}
         </AnimatePresence>
       </ol>
-    </div>
+    </section>
   );
 }
 

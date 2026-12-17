@@ -124,58 +124,53 @@ export default function Header({
   };
 
   return (
-    <header ref={headerRef} className="fixed top-0 w-full z-50 bg-surface-container-lowest/90 backdrop-blur-md shadow-[0_1px_8px_rgba(0,0,0,0.04)] border-b border-surface-container/60 transition-all">
-      <div className="h-14 w-full px-3 sm:px-margin-desktop flex items-center justify-between gap-2">
+    <header ref={headerRef} className="fixed top-0 w-full z-50 bg-surface-container-lowest/92 backdrop-blur-md shadow-[0_1px_0_rgba(120,104,80,0.08)] border-b border-outline-variant/45 transition-all">
+      <div className="h-14 w-full px-3 sm:px-margin-desktop flex items-center justify-between gap-3">
         {/* Brand / Logo */}
-        <div className="flex items-center gap-2 xl:gap-3 min-w-0 flex-1">
+        <div className="flex items-center gap-3 xl:gap-5 min-w-0 flex-1">
           <button
             onClick={() => setCurrentPath('dashboard')}
             className="flex items-center gap-2 group text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md shrink-0 whitespace-nowrap"
           >
-            <div className="w-7 h-7 rounded bg-primary-container flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform shrink-0">
-              <span className="material-symbols-outlined text-on-primary text-[18px]" aria-hidden="true">neurology</span>
+            <div className="w-7 h-7 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform shrink-0">
+              <span className="material-symbols-outlined text-[17px]" aria-hidden="true">auto_stories</span>
             </div>
             <div className="flex items-center gap-1.5 whitespace-nowrap">
-              <span className="font-headline-sm text-headline-sm text-on-surface tracking-tight font-semibold whitespace-nowrap">
-                ExamCraft <span className="text-primary-container">AI</span>
+              <span className="font-headline-sm text-[15px] text-on-surface tracking-tight font-semibold whitespace-nowrap">
+                ExamCraft <span className="text-primary">AI</span>
               </span>
-              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-full font-mono text-[10px] font-bold bg-primary/10 text-primary border border-primary/20 select-none tracking-normal shrink-0" title={`当前发布版本: ${APP_VERSION}`}>
+              <span className="hidden sm:inline-flex px-1.5 py-0.2 rounded-md font-mono text-[10px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant/50 select-none tracking-normal shrink-0" title={`当前发布版本: ${APP_VERSION}`}>
                 {APP_VERSION}
               </span>
             </div>
           </button>
 
           {/* Desktop Nav: 4 Physical Study Spaces */}
-          <nav className="hidden lg:flex items-center gap-1 xl:gap-1.5 relative min-w-0">
+          <nav className="hidden lg:flex items-center gap-1 relative min-w-0">
             {ROOM_NAV_ITEMS.map((room) => {
               const isActive = activeRoom?.key === room.key;
               return (
                 <motion.button
                   key={room.key}
                   onClick={() => handleRoomClick(room)}
-                  whileHover={{ y: -1 }}
-                  whileTap={{ scale: 0.96 }}
-                  className={`relative px-3 xl:px-3.5 py-1.5 rounded-lg font-label-md text-[13.5px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  whileHover={{ y: -0.5 }}
+                  whileTap={{ scale: 0.97 }}
+                  className={`relative px-3 py-1.5 rounded-lg font-label-md text-[13.5px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-primary font-semibold'
                       : 'text-on-surface-variant hover:text-on-surface'
                   } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
-                  title={room.subtitle}
+                  title={room.subtitle ? `${room.label} · ${room.subtitle}` : room.label}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="activeNavIndicator"
-                      className="absolute inset-0 bg-surface-container rounded-lg shadow-2xs border border-primary/15"
-                      transition={{ type: 'spring', bounce: 0.16, duration: 0.38 }}
+                      className="absolute inset-0 bg-primary/[0.08] rounded-lg border border-primary/15"
+                      transition={{ type: 'spring', bounce: 0.16, duration: 0.35 }}
                     />
                   )}
-                  <span className="relative z-10 material-symbols-outlined text-[17px] opacity-80 shrink-0" aria-hidden="true">{room.icon}</span>
+                  <span className="relative z-10 material-symbols-outlined text-[16px] opacity-85 shrink-0" aria-hidden="true">{room.icon}</span>
                   <span className="relative z-10 whitespace-nowrap">{room.label}</span>
-                  {room.subItems.length > 0 && (
-                    <span className="relative z-10 hidden xl:inline-block text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-primary/10 text-primary/85">
-                      {room.subtitle}
-                    </span>
-                  )}
                 </motion.button>
               );
             })}
@@ -188,17 +183,17 @@ export default function Header({
           <button
             onClick={() => setCurrentPath(isAdmin ? 'admin' : 'settings')}
             title={isAdmin ? '点击进入管理员控制台配置模型与密钥' : '查看个人偏好与引擎状态'}
-            className={`hidden xl:flex items-center gap-space-xs py-1 px-2.5 2xl:px-3 rounded-lg font-label-mono text-code-sm border transition-all cursor-pointer whitespace-nowrap shrink-0 max-w-[148px] 2xl:max-w-[220px] ${
+            className={`hidden xl:flex items-center gap-1.5 py-1 px-2.5 rounded-full font-label-mono text-[11px] border transition-colors cursor-pointer whitespace-nowrap shrink-0 max-w-[240px] ${
               modelStatus?.model?.hasApiKey
-                ? 'bg-secondary/10 border-secondary/30 text-secondary hover:bg-secondary/20'
-                : 'bg-tertiary/10 border-tertiary/30 text-tertiary hover:bg-tertiary/20'
+                ? 'bg-surface-container-low border-outline-variant/50 text-on-surface-variant hover:bg-surface-container'
+                : 'bg-tertiary/8 border-tertiary/25 text-tertiary hover:bg-tertiary/15'
             }`}
           >
-            <span className={`w-2 h-2 rounded-full shrink-0 ${modelStatus?.model?.hasApiKey ? 'bg-secondary' : 'bg-tertiary'}`}></span>
+            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${modelStatus?.model?.hasApiKey ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-tertiary'}`}></span>
             <span className="truncate">
               {modelStatus?.model?.hasApiKey
-                ? `${isAdmin ? (modelStatus.model.providerMode === 'deepseek-official' ? 'DeepSeek 官方' : '模型就绪') : 'AI 引擎就绪'} · ${modelStatus.model.modelName}`
-                : (isAdmin ? '未输入 API Key (点击配置)' : 'AI 未启用 (本地模式)')}
+                ? `${isAdmin ? (modelStatus.model.providerMode === 'deepseek-official' ? 'DeepSeek' : '已连接') : 'AI 就绪'} · ${modelStatus.model.modelName}`
+                : (isAdmin ? '未配置 API Key' : 'AI 未启用')}
             </span>
           </button>
 

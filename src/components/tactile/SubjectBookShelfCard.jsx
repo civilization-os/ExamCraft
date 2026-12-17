@@ -49,8 +49,16 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
         <div
           className={`relative z-10 w-full h-full rounded-r-xl rounded-l-sm bg-gradient-to-br ${theme.coverClass} border border-white/15 shadow-[4px_10px_22px_rgba(15,23,42,0.34)] flex overflow-hidden`}
         >
+          {/* Subtle Bookcloth Texture Highlight */}
+          <div
+            className="absolute inset-0 pointer-events-none opacity-25 mix-blend-overlay"
+            style={{
+              backgroundImage: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0px, rgba(255,255,255,0.08) 1px, transparent 1px, transparent 3px)'
+            }}
+            aria-hidden="true"
+          />
           {/* Left Spine Ridge + Binding Groove */}
-          <div className={`w-3.5 sm:w-4 shrink-0 ${theme.spineClass} border-r border-white/15 flex flex-col justify-between py-4 items-center shadow-inner`}>
+          <div className={`w-3.5 sm:w-4 shrink-0 ${theme.spineClass} border-r border-white/15 flex flex-col justify-between py-4 items-center shadow-inner relative z-10`}>
             <span className="w-full h-[2px] bg-amber-300/45" />
             <span className="w-full h-[2px] bg-amber-300/45" />
           </div>
@@ -100,6 +108,12 @@ export default function SubjectBookShelfCard({ book, onOpen, onDelete }) {
           aria-hidden="true"
         />
       </motion.div>
+
+      {/* Contact Shadow Resting on Wooden Shelf */}
+      <div
+        className="w-[126px] sm:w-[158px] h-2.5 mt-1 rounded-full bg-amber-950/25 dark:bg-black/50 blur-[3px] group-hover:scale-x-90 group-hover:opacity-60 transition-all pointer-events-none"
+        aria-hidden="true"
+      />
 
       {/* Optional Delete Button on Hover for custom books */}
       {onDelete && (

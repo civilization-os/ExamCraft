@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.3"><img src="https://img.shields.io/badge/Release-v1.11.3-blue.svg?logo=github" alt="Release v1.11.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.4"><img src="https://img.shields.io/badge/Release-v1.11.4-blue.svg?logo=github" alt="Release v1.11.4"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0007 修复非编程学科误生成函数伪代码与 Prompt 标签泄露 (v1.11.3) 🆕
+### 0.0008 自习室实体书页排版与全局学院墨蓝视觉升级 (v1.11.4) 🆕
+- **重塑学院墨蓝与暖纸质感色彩系统（`src/index.css` / `Header.jsx`）**：收敛先前高饱和紫蓝模板色，切换为沉稳的学院墨蓝（`#1E3A8A`）与温润纸页表面色阶；移除顶部导航按钮冗余内嵌胶囊，全站头部更克制清爽且不再截断模型徽标。
+- **实感精装书页工作台（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx`）**：将正文嵌入带有微纹理与层叠书页边缘的开放式教材页面（`textbook-page-sheet`），左侧目录槽引入书脊阴影与象牙色书签选中条；升级「核心要点 / 易错辨析」眉批卡、「正式定义 · DEFINITION」学术框与制图网格交互图板（并修复导数示意图 `x₀+Δx` 标签遮挡）。
+- **科目书架光影打磨（`CoursesView.jsx` / `SubjectBookShelfCard.jsx`）**：精简书架顶栏标签堆叠，为立式精装书本增加布纹高光与木架接触阴影。
+
+### 0.0007 修复非编程学科误生成函数伪代码与 Prompt 标签泄露 (v1.11.3)
 - **按学科隔离小节精讲 Prompt（`api-router.js`）**：解决先前通用 `definition` 提示词要求 `基本操作清单` 与 `Op()` 行内代码导致高数《导数与微分》等非编程科目编造 `Continuous()` / `Differential()` 伪代码及照抄 `首段：` 前缀的问题；现在仅对 408 / 计算机类知识点允许真实接口签名，数学等学科明确禁止伪代码调用并过滤 `首段： / 正文： / 标准定义：` 等元前缀。
 - **前端清洗与函数识别保护（`CourseBookPageView.jsx`）**：`cleanText` 自动剔除历史缓存中的 `首段：` 等前缀，且 `formatStructuredDefinition` 排除 `sin / cos / ln / lim / max` 等常见数学函数以免误标为代码块。
 
