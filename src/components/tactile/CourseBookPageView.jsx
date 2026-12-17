@@ -7,7 +7,9 @@ import MathMarkdown from '../MathMarkdown';
 import { ConceptVisualFigure, ConceptDerivationStepper } from './ConceptInteractiveLab';
 
 function cleanText(text) {
-  return String(text || '').trim().replace(/^【[^】]{1,24}】[:：]?\s*/, '');
+  return String(text || '')
+    .trim()
+    .replace(/^(?:【[^】]{1,24}】|首段|正文|标准定义)[:：]?\s*/, '');
 }
 
 /**
@@ -110,9 +112,9 @@ function formatStructuredDefinition(rawText) {
   });
   formatted = normalizedLines.join('\n');
 
-  // 为 408 / 计算机代码签名（如 InitList(&L)、ListInsert(&L,i,e)）加上行内代码高亮
+  // 仅对编程/408 风格多字母函数签名（排除 sin/cos/ln/lim/max 等常见数学函数）加行内代码高亮
   formatted = formatted.replace(
-    /(?<!`)\b([A-Za-z][A-Za-z0-9_]{1,28}\([^()\n]{0,30}\))(?!`)/g,
+    /(?<!`)\b((?!sin\b|cos\b|tan\b|cot\b|sec\b|csc\b|arcsin\b|arccos\b|arctan\b|sinh\b|cosh\b|tanh\b|ln\b|log\b|exp\b|lim\b|max\b|min\b|sup\b|inf\b|det\b|rank\b)[A-Za-z][A-Za-z0-9_]{2,28}\([^()\n]{0,30}\))(?!`)/g,
     '`$1`'
   );
 

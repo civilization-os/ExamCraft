@@ -5143,7 +5143,12 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
 
   try {
     const model = createTrackedChatModel('course.topic-explain');
-    const prompt = `请用大学理科/基础科学的严谨且富有启发性的教学方式，把下面这一小节真正讲透（不能只写两句提纲！要让学习者真正学懂、会用、能自测）：
+    const domainText = `${subject || ''} ${bookTitle || ''} ${chapterTitle || ''} ${cleanTopic}`;
+    const isCsExplain = /408|数据结构|操作系统|组成原理|计组|计网|计算机|算法|c语言|python|java|代码|链表|顺序表|栈|队列|二叉树|图论|排序|查找/i.test(domainText);
+    const definitionRule = isCsExplain
+      ? "用1~2句写出准确定义或机制说明，再用 \\n\\n 分段。若涉及多条性质、存储特征或真实数据结构接口，必须按 \\n- **名称**：说明 分条列出，真实接口名用 \`接口名()\` 包裹，严禁照抄提示词标签（如不要写首段：）。"
+      : "直接写出严谨精确的教材定义与关键公式（重要公式用 $...$ 单独成行），再用 \\n\\n 分段；若包含多项性质或判定条件，必须按 \\n- **性质名**：公式与成立条件 分条列出并加粗核心概念词。严禁写'首段：'前缀，严禁在数学/非编程学科中编造函数调用（如 Continuous()、Differential() 等）或'基本操作清单'。";
+    const prompt = `请围绕当前学科权威标准教材，严谨、透彻地讲清下面这一小节（让学习者真正学懂、会用、能自测）：，把下面这一小节真正讲透（不能只写两句提纲！要让学习者真正学懂、会用、能自测）：
 - 学科：${subject || '基础科学'}
 - 课程书目：${bookTitle || '课程讲义'}
 - 参考标准教材：${referenceTextbook || '该学科公认经典权威教材'}
@@ -5158,7 +5163,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
 {
   "focusPoint": "用 1 句话点透这一节最核心的思想（25~50字，不要前缀标签）",
   "commonPitfall": "初学者最常搞反、漏条件或混淆的 1 个易错点（25~50字，不要前缀标签）",
-  "definition": "必须结构化分段输出（禁止整段文字墙）：首段给1~2句精确定义与关键表达式（重要公式用 $$...$$ 单独成行），若包含多项性质、判定条件或基本操作清单，必须用 \\n\\n- **名称**：说明 分条列出，代码接口名用 \`Op()\` 行内代码包裹并加粗核心概念词",
+  "definition": "${definitionRule}",
   "plainIntuition": "抛开晦涩符号，用生活类比或几何直观讲清本质（50~100字）",
   "whyNeeded": "未引入它之前遇到什么瓶颈或矛盾，引入后解决了什么本质问题（50~100字）",
   "prerequisites": [
@@ -5195,7 +5200,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
     const response = await model.invoke([
       {
         role: 'system',
-        content: '你是一位擅长编写精品大学理工科交互教材的教授。行文克制、严谨、透彻，善用直观类比、分步推演与典型例题，绝不使用浮夸营销口吻或多余标签前缀。只返回纯 JSON 对象。'
+        content: '你是一位按学科经典权威教材编写高质量交互讲义的大学教授。严守学科规范：数学课用严格数学语言与公式推导，绝不编造编程函数伪代码；计算机课按严谨算法与数据结构接口表述。绝不照抄提示词中的格式说明词（如“首段：”）。只返回纯 JSON 对象。'
       },
       { role: 'user', content: prompt }
     ]);
@@ -5205,7 +5210,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
       throw new Error('AI 未能返回有效解析内容，请重试');
     }
 
-    const stripPrefix = (str) => String(str || '').trim().replace(/^【[^】]{1,24}】[:：]?\s*/, '');
+    const stripPrefix = (str) => String(str || '').trim().replace(/^(?:【[^】]{1,24}】|首段|正文|标准定义)[:：]?\s*/, '');
     const prerequisites = normalizePrerequisitesList(parsed.prerequisites);
     const derivationSteps = Array.isArray(parsed.derivationSteps)
       ? parsed.derivationSteps

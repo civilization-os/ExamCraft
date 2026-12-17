@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.2"><img src="https://img.shields.io/badge/Release-v1.11.2-blue.svg?logo=github" alt="Release v1.11.2"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.11.3"><img src="https://img.shields.io/badge/Release-v1.11.3-blue.svg?logo=github" alt="Release v1.11.3"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0006 新建书本名称优先 + 智能归类与自由输入科目 (v1.11.2) 🆕
+### 0.0007 修复非编程学科误生成函数伪代码与 Prompt 标签泄露 (v1.11.3) 🆕
+- **按学科隔离精讲 Prompt（`api-router.js`）**：把「`Op()` 代码接口 / 基本操作清单」严格限制在 408 与计算机课程内，数学及基础学科禁止编造 `Continuous()`、`Differential()` 等伪代码，并统一剔除 `首段：`、`正文：` 等元标签泄露。
+- **前端历史缓存兜底清洗**：`CourseBookPageView.jsx` 自动去除旧缓存开头的 `首段：` 前缀并避免误高亮 `sin/cos/ln/lim` 等数学记号。
+
+### 0.0006 新建书本名称优先 + 智能归类与自由输入科目 (v1.11.2)
 - **首行输入考试名即可**：将「考试 / 课程名称」提至首行并自动聚焦；「归属科目」改掉死板下拉框，支持直接打字输入新科目或点选下方快捷胶囊。
 - **防误归类自动识别**：输入 `考研数二`、`408`、`大学物理` 等会自动归入对应学科并切换封面色，新考试名直接输入即可自动入栏。
 
