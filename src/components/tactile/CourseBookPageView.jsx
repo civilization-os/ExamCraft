@@ -193,14 +193,32 @@ export default function CourseBookPageView({
   onAiAskTutor,
   onAiGenerateNotes,
   onStartDrill,
+  onTakeExistingQuiz,
+  onCopyQuizToLibrary,
+  onViewQuizReport,
   isGeneratingDrill = false,
   isAiGenerating = false,
   explainingTopicId = null,
   explainingTopicIds = [],
   modelConfig = null
 }) {
-  const [chapterIndex, setChapterIndex] = useState(0);
-  const [topicIndex, setTopicIndex] = useState(0);
+  const readSavedBookPosition = (bookId) => {
+    if (!bookId) return { cIdx: 0, tIdx: 0 };
+    try {
+      const raw = sessionStorage.getItem(`examcraft_course_pos_${bookId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          cIdx: Math.max(0, Number(parsed?.cIdx) || 0),
+          tIdx: Math.max(0, Number(parsed?.tIdx) || 0)
+        };
+      }
+    } catch {}
+    return { cIdx: 0, tIdx: 0 };
+  };
+
+  const [chapterIndex, setChapterIndex] = useState(() => readSavedBookPosition(book?.id).cIdx);
+  const [topicIndex, setTopicIndex] = useState(() => readSavedBookPosition(book?.id).tIdx);
   const [flipDirection, setFlipDirection] = useState(1);
   const [isOutlineOpen, setIsOutlineOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -278,12 +296,23 @@ export default function CourseBookPageView({
   }, [book?.chapters]);
 
   useEffect(() => {
-    setChapterIndex(0);
-    setTopicIndex(0);
+    const pos = readSavedBookPosition(book?.id);
+    setChapterIndex(pos.cIdx);
+    setTopicIndex(pos.tIdx);
     setFlipDirection(1);
     setIsAddingChapter(false);
     setIsAddingTopic(false);
   }, [book?.id]);
+
+  useEffect(() => {
+    if (!book?.id) return;
+    try {
+      sessionStorage.setItem(
+        `examcraft_course_pos_${book.id}`,
+        JSON.stringify({ cIdx: chapterIndex, tIdx: topicIndex })
+      );
+    } catch {}
+  }, [book?.id, chapterIndex, topicIndex]);
 
   const safeChapterIndex = Math.min(chapterIndex, Math.max(0, chapters.length - 1));
   const activeChapter = chapters[safeChapterIndex] || chapters[0];
@@ -649,6 +678,109 @@ export default function CourseBookPageView({
     onUpdateBook({ ...book, chapters: nextChapters });
   };
 
+  const topicQuizzes = Array.isArray(activeTopic?.quizzes) ? activeTopic.quizzes : [];
+  const chapterQuizzes = Array.isArray(activeChapter?.quizzes) ? activeChapter.quizzes : [];
+  const bookExams = Array.isArray(book?.exams) ? book.exams : [];
+  const totalBookQuizzesCount = useMemo(() => {
+    let count = Array.isArray(book?.exams) ? book.exams.length : 0;
+    chapters.forEach((ch) => {
+      if (Array.isArray(ch.quizzes)) count += ch.quizzes.length;
+      (ch.topics || []).forEach((tp) => {
+        if (Array.isArray(tp.quizzes)) count += tp.quizzes.length;
+      });
+    });
+    return count;
+  }, [book?.exams, chapters]);
+
+  const handleDeleteBookQuiz = (quizId) => {
+    if (!quizId || !onUpdateBook || !book) return;
+    const nextExams = bookExams.filter((q) => q.id !== quizId);
+    const nextChapters = chapters.map((ch) => ({
+      ...ch,
+      quizzes: (Array.isArray(ch.quizzes) ? ch.quizzes : []).filter((q) => q.id !== quizId),
+      topics: (Array.isArray(ch.topics) ? ch.topics : []).map((tp) => ({
+        ...tp,
+        quizzes: (Array.isArray(tp.quizzes) ? tp.quizzes : []).filter((q) => q.id !== quizId)
+      }))
+    }));
+    playPaperSlideSound();
+    onUpdateBook({ ...book, exams: nextExams, chapters: nextChapters });
+  };
+
+  const renderBookQuizCard = (qz, badgeLabel, badgeClass, startLabel = '作答', retakeLabel = '重做') => (
+    <div key={qz.id} className="rounded-lg bg-white dark:bg-slate-800/80 border border-amber-900/12 dark:border-slate-700 p-2.5 space-y-1.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-900 dark:text-white leading-snug">{qz.title}</div>
+          <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
+            {qz.questionCount} 题 · {qz.totalScore} 分 · {qz.duration} 分钟
+            {qz.lastScore != null ? ` · 上次 ${qz.lastScore} 分` : ' · 未作答'}
+          </div>
+        </div>
+        <span className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${badgeClass}`}>
+          {badgeLabel}
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-amber-900/8 dark:border-slate-700/70">
+        <button type="button" onClick={() => onTakeExistingQuiz?.(qz)} className="px-2 py-0.5 rounded bg-primary text-white text-[11px] font-medium hover:bg-primary-hover cursor-pointer">
+          {qz.attemptCount > 0 ? retakeLabel : startLabel}
+        </button>
+        {qz.latestSubmissionId && (
+          <button type="button" onClick={() => onViewQuizReport?.(qz.latestSubmissionId)} className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-700 text-[11px] text-slate-700 dark:text-slate-200 hover:text-primary cursor-pointer">
+            报告
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onCopyQuizToLibrary?.(qz)}
+          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] cursor-pointer ${
+            qz.copiedToLibraryPaperId
+              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+              : 'bg-amber-950/[0.05] text-slate-600 dark:bg-slate-700 dark:text-slate-200 hover:text-primary'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[12px]">{qz.copiedToLibraryPaperId ? 'check' : 'content_copy'}</span>
+          <span>{qz.copiedToLibraryPaperId ? '已COPY至试卷库' : 'COPY到试卷库'}</span>
+        </button>
+        <button type="button" onClick={() => handleDeleteBookQuiz(qz.id)} className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer" title="移除">
+          <span className="material-symbols-outlined text-[14px]">delete_outline</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const triggerChapterQuiz = (targetChapterIdx = safeChapterIndex) => {
+    const ch = chapters[targetChapterIdx] || activeChapter;
+    const chTopics = Array.isArray(ch?.topics) ? ch.topics : [];
+    const weakTopics = chTopics.filter((tp) => {
+      const m = getTopicMastery(tp);
+      return m === 'hard' || m === 'fuzzy';
+    });
+    onStartDrill?.({
+      book,
+      chapter: ch,
+      topics: weakTopics.length > 0 ? weakTopics : chTopics,
+      mode: 'chapter'
+    });
+  };
+
+  const triggerBookExam = (examScope = 'midterm') => {
+    const splitIdx = Math.max(1, Math.ceil(chapters.length / 2));
+    const selectedChapters = examScope === 'midterm' ? chapters.slice(0, splitIdx) : chapters;
+    const pickedTopics = [];
+    selectedChapters.forEach((ch) => {
+      (ch.topics || []).slice(0, 2).forEach((tp) => {
+        pickedTopics.push({ ...tp, chapterTitle: ch.title });
+      });
+    });
+    onStartDrill?.({
+      book,
+      chapter: null,
+      topics: pickedTopics.slice(0, 16),
+      mode: examScope
+    });
+  };
+
   const handleClearTutorThread = () => {
     if (!activeTopic?.id) return;
     setTutorThreadByTopic((prev) => ({ ...prev, [activeTopic.id]: [] }));
@@ -946,6 +1078,26 @@ export default function CourseBookPageView({
               <span className="sm:hidden">笔记</span>
               {hasNotes && rightPanel !== 'notes' && (
                 <span className="w-1.5 h-1.5 rounded-full bg-primary" aria-hidden="true" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => toggleRightPanel('quizzes')}
+              className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                rightPanel === 'quizzes'
+                  ? 'bg-white dark:bg-slate-800 text-primary shadow-2xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+              title="管理挂载在本书中的节测、章测、期中与期末试卷（不混入标准试卷库）"
+            >
+              <span className="material-symbols-outlined text-[15px]">assignment</span>
+              <span className="hidden sm:inline">随书测验</span>
+              <span className="sm:hidden">测验</span>
+              {totalBookQuizzesCount > 0 && (
+                <span className="px-1 py-0.2 rounded-full bg-primary/12 text-primary font-mono text-[10px] font-bold">
+                  {totalBookQuizzesCount}
+                </span>
               )}
             </button>
           </div>
@@ -1777,58 +1929,117 @@ export default function CourseBookPageView({
                     </div>
                   )}
 
-                  {/* Practice Bridge: Direct Exam Drill Launchpad */}
+                  {/* Practice Bridge: Book-Mounted Quizzes (节测 / 章测, isolated from standard paper library) */}
                   {onStartDrill && (
-                    <div className="mt-4 rounded-xl bg-[#f6f1e4] dark:bg-slate-800/70 border border-amber-900/12 dark:border-slate-700 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <span className="material-symbols-outlined text-[15px] text-primary">target</span>
-                          <span>学完即练 · 进考场实战巩固</span>
+                    <div className="mt-4 rounded-xl bg-[#f6f1e4] dark:bg-slate-800/70 border border-amber-900/12 dark:border-slate-700 px-4 py-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <span className="material-symbols-outlined text-[15px] text-primary">target</span>
+                            <span>随书节测与章测 · 独立存放在本课本中</span>
+                          </div>
+                          <p className="text-[11.5px] text-slate-600 dark:text-slate-400">
+                            节测/章测直接挂载在当前小节或章节下，不混入「标准试卷库」；需要归档大卷时可手动复制到试卷库。
+                          </p>
                         </div>
-                        <p className="text-[11.5px] text-slate-600 dark:text-slate-400">
-                          只做 1 道检验题不够稳？一键生成多题型梯度小卷，直接进考场定时作答并判分入错题本。
-                        </p>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                            onClick={() =>
+                              onStartDrill({
+                                book,
+                                chapter: activeChapter,
+                                topic: activeTopic,
+                                topics: [activeTopic],
+                                mode: 'topic'
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-hover disabled:opacity-45 transition-colors cursor-pointer shadow-2xs"
+                          >
+                            <span className={`material-symbols-outlined text-[15px] ${isGeneratingDrill ? 'animate-spin' : ''}`}>
+                              {isGeneratingDrill ? 'progress_activity' : 'quiz'}
+                            </span>
+                            <span>{isGeneratingDrill ? '命题中...' : '生成本节节测 (4题)'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                            onClick={() => triggerChapterQuiz(safeChapterIndex)}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/90 dark:bg-slate-900 border border-amber-900/15 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary disabled:opacity-45 transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">bolt</span>
+                            <span>生成本章章测 (6题)</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRightPanel('quizzes')}
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg text-xs font-medium text-primary hover:bg-primary/[0.08] transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">assignment</span>
+                            <span>全部随书测验 ({totalBookQuizzesCount})</span>
+                          </button>
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
-                          onClick={() =>
-                            onStartDrill({
-                              book,
-                              chapter: activeChapter,
-                              topics: [activeTopic],
-                              mode: 'topic'
-                            })
-                          }
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-hover disabled:opacity-45 transition-colors cursor-pointer shadow-2xs"
-                        >
-                          <span className={`material-symbols-outlined text-[15px] ${isGeneratingDrill ? 'animate-spin' : ''}`}>
-                            {isGeneratingDrill ? 'progress_activity' : 'quiz'}
-                          </span>
-                          <span>{isGeneratingDrill ? '命题中...' : '围绕本节练 4 题'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
-                          onClick={() => {
-                            const weakTopics = activeTopics.filter((tp) => {
-                              const m = getTopicMastery(tp);
-                              return m === 'hard' || m === 'fuzzy';
-                            });
-                            onStartDrill({
-                              book,
-                              chapter: activeChapter,
-                              topics: weakTopics.length > 0 ? weakTopics : activeTopics,
-                              mode: 'chapter-weak'
-                            });
-                          }}
-                          className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-white/90 dark:bg-slate-900 border border-amber-900/15 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary disabled:opacity-45 transition-colors cursor-pointer"
-                        >
-                          <span className="material-symbols-outlined text-[15px]">bolt</span>
-                          <span>本章疑难刷 5 题</span>
-                        </button>
-                      </div>
+
+                      {topicQuizzes.length > 0 && (
+                        <div className="pt-2 border-t border-amber-900/10 dark:border-slate-700/70 space-y-1.5">
+                          <div className="text-[11px] font-semibold text-amber-900/70 dark:text-slate-400">
+                            本节已挂节测 ({topicQuizzes.length})
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {topicQuizzes.map((qz) => (
+                              <div
+                                key={qz.id}
+                                className="rounded-lg bg-white/90 dark:bg-slate-900/85 border border-amber-900/12 dark:border-slate-700 px-3 py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">
+                                    {qz.title}
+                                  </div>
+                                  <div className="text-[10.5px] font-mono text-slate-500 dark:text-slate-400">
+                                    {qz.questionCount} 题 · {qz.totalScore} 分
+                                    {qz.lastScore != null && ` · 上次 ${qz.lastScore} 分`}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => onTakeExistingQuiz?.(qz)}
+                                    className="px-2 py-1 rounded bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary hover:text-white transition-colors cursor-pointer"
+                                  >
+                                    {qz.attemptCount > 0 ? '重做' : '作答'}
+                                  </button>
+                                  {qz.latestSubmissionId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onViewQuizReport?.(qz.latestSubmissionId)}
+                                      className="p-1 rounded text-slate-500 hover:text-primary hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                                      title="查看上次报告"
+                                    >
+                                      <span className="material-symbols-outlined text-[14px]">analytics</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => onCopyQuizToLibrary?.(qz)}
+                                    className={`p-1 rounded cursor-pointer ${
+                                      qz.copiedToLibraryPaperId
+                                        ? 'text-emerald-600'
+                                        : 'text-slate-500 hover:text-primary hover:bg-slate-100 dark:hover:bg-slate-800'
+                                    }`}
+                                    title={qz.copiedToLibraryPaperId ? '已复制到标准试卷库' : '复制到标准试卷库'}
+                                  >
+                                    <span className="material-symbols-outlined text-[14px]">
+                                      {qz.copiedToLibraryPaperId ? 'check_circle' : 'content_copy'}
+                                    </span>
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </section>
@@ -1920,14 +2131,26 @@ export default function CourseBookPageView({
                     <button
                       type="button"
                       onClick={() => setRightPanel('notes')}
-                      className={`px-3 py-1 rounded-md font-medium transition-colors flex items-center gap-1.5 ${
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors flex items-center gap-1 cursor-pointer ${
                         rightPanel === 'notes'
                           ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                       }`}
                     >
                       <span className="material-symbols-outlined text-[14px]">edit_note</span>
-                      <span>课堂笔记</span>
+                      <span>笔记</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightPanel('quizzes')}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors flex items-center gap-1 cursor-pointer ${
+                        rightPanel === 'quizzes'
+                          ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">assignment</span>
+                      <span>测验</span>
                     </button>
                   </div>
 
@@ -2403,6 +2626,119 @@ export default function CourseBookPageView({
                       <span>导出 Markdown</span>
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* Tab 3: Book-Mounted Quizzes & Exams (节测 / 章测 / 期中 / 期末 — Isolated from Standard Paper Library) */}
+              {rightPanel === 'quizzes' && (
+                <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 px-4 py-3 gap-3 bg-[#fdfbf6] dark:bg-slate-900 overflow-y-auto drawer-thin-scrollbar">
+                  <div className="rounded-lg bg-amber-50/75 dark:bg-amber-950/25 border border-amber-900/12 dark:border-amber-900/40 px-3 py-2 text-[11px] leading-5 text-amber-900/85 dark:text-amber-200">
+                    本面板中的<strong>节测、章测、期中与期末卷</strong>全部挂载在《{book.title}》内部，不混入「标准试卷库」；可将任意卷子点击「复制到试卷库」。
+                  </div>
+
+                  {/* Scope 1: Topic Quiz (节测) */}
+                  <section className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        本节节测 · {activeTopic.title}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                        onClick={() =>
+                          onStartDrill?.({
+                            book,
+                            chapter: activeChapter,
+                            topic: activeTopic,
+                            topics: [activeTopic],
+                            mode: 'topic'
+                          })
+                        }
+                        className="px-2.5 py-1 rounded-md bg-primary text-white text-[11px] font-medium hover:bg-primary-hover disabled:opacity-40 cursor-pointer shrink-0"
+                      >
+                        {isGeneratingDrill ? '命题中...' : '+ 新建节测 (4题)'}
+                      </button>
+                    </div>
+                    {topicQuizzes.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-1">本节暂未挂入随堂节测。</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {topicQuizzes.map((qz) =>
+                          renderBookQuizCard(qz, '节测', 'bg-blue-500/10 text-blue-700 dark:text-blue-300')
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Scope 2: Chapter Quiz (章测) */}
+                  <section className="space-y-2 pt-2 border-t border-amber-900/10 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                        本章章测 · {activeChapter.title}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                        onClick={() => triggerChapterQuiz(safeChapterIndex)}
+                        className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-800 border border-primary/35 text-primary text-[11px] font-medium hover:bg-primary hover:text-white disabled:opacity-40 cursor-pointer shrink-0 transition-colors"
+                      >
+                        {isGeneratingDrill ? '命题中...' : '+ 新建章测 (6题)'}
+                      </button>
+                    </div>
+                    {chapterQuizzes.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-1">本章暂未挂入章测（生成时将优先聚焦标记疑难/略懂的小节）。</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {chapterQuizzes.map((qz) =>
+                          renderBookQuizCard(qz, '章测', 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300')
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Scope 3: Book Midterm & Final Exams (期中 / 期末) */}
+                  <section className="space-y-2 pt-2 border-t border-amber-900/10 dark:border-slate-800">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                        全书期中 / 期末考
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                          onClick={() => triggerBookExam('midterm')}
+                          className="px-2 py-1 rounded-md bg-white dark:bg-slate-800 border border-amber-900/15 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary disabled:opacity-40 cursor-pointer"
+                        >
+                          + 期中 (8题)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isGeneratingDrill || !modelConfig?.hasApiKey}
+                          onClick={() => triggerBookExam('final')}
+                          className="px-2 py-1 rounded-md bg-white dark:bg-slate-800 border border-amber-900/15 dark:border-slate-700 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary disabled:opacity-40 cursor-pointer"
+                        >
+                          + 期末 (10题)
+                        </button>
+                      </div>
+                    </div>
+                    {bookExams.length === 0 ? (
+                      <p className="text-[11px] text-slate-400 py-1">暂未生成本书期中或期末考试卷。</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {bookExams.map((qz) =>
+                          renderBookQuizCard(
+                            qz,
+                            qz.quizScope === 'final' ? '期末' : '期中',
+                            qz.quizScope === 'final'
+                              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                              : 'bg-amber-500/10 text-amber-700 dark:text-amber-300',
+                            '开考',
+                            '重考'
+                          )
+                        )}
+                      </div>
+                    )}
+                  </section>
                 </div>
               )}
             </motion.aside>

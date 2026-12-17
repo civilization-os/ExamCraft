@@ -8,14 +8,18 @@ const STORAGE_KEY_PAPERS = 'examcraft_papers';
 const STORAGE_KEY_ACTIVE_PAPER = 'examcraft_active_paper';
 const STORAGE_KEY_BACKUP_PAPERS = 'examcraft_local_backup_papers';
 
+const isUncopiedCourseQuiz = (p) =>
+  Boolean(p && !p.copiedFromCourseQuiz && (p.isCourseQuiz || p.sourceType === 'ai-drill' || String(p.id || '').startsWith('paper-drill-')));
+
 function readLocalPapers() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_PAPERS);
     if (!raw) return DEFAULT_MOCK_PAPERS;
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
-      const hasMathMock = parsed.some((p) => p.id === DEFAULT_TEST_MATH_PAPER.id);
-      const fullList = hasMathMock ? parsed : [DEFAULT_TEST_MATH_PAPER, ...parsed];
+      const filtered = parsed.filter((p) => !isUncopiedCourseQuiz(p));
+      const hasMathMock = filtered.some((p) => p.id === DEFAULT_TEST_MATH_PAPER.id);
+      const fullList = hasMathMock ? filtered : [DEFAULT_TEST_MATH_PAPER, ...filtered];
       return fullList.map((p) => {
         const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
         return {
@@ -54,15 +58,17 @@ export const usePaperStore = create((set, get) => ({
   isLoading: false,
 
   setPapers: (papers) => {
-    const cleanList = (Array.isArray(papers) ? papers : []).map((p) => {
-      const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
-      return {
-        ...p,
-        subject: p.subject || inferPaperSubject(p),
-        questions: clean,
-        questionCount: clean.length
-      };
-    });
+    const cleanList = (Array.isArray(papers) ? papers : [])
+      .filter((p) => !isUncopiedCourseQuiz(p))
+      .map((p) => {
+        const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
+        return {
+          ...p,
+          subject: p.subject || inferPaperSubject(p),
+          questions: clean,
+          questionCount: clean.length
+        };
+      });
     set({ papers: cleanList });
     try {
       localStorage.setItem(STORAGE_KEY_PAPERS, JSON.stringify(cleanList));
@@ -91,7 +97,7 @@ export const usePaperStore = create((set, get) => ({
   },
 
   savePaper: async (paper, isCloudUser = false) => {
-    if (!paper || !paper.id) return;
+    if (!paper || !paper.id || isUncopiedCourseQuiz(paper)) return;
     const cleanQuestions = Array.isArray(paper.questions)
       ? deduplicateQuestions(paper.questions, paper.title)
       : [];

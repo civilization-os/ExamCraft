@@ -5,7 +5,8 @@ import {
   LEGACY_DEMO_BOOK_IDS,
   buildChaptersFromLines,
   getThemeForSubject,
-  normalizeCourseBook
+  normalizeCourseBook,
+  normalizeCourseQuiz
 } from '../data/subjectBooks';
 import SubjectBookShelfCard from '../components/tactile/SubjectBookShelfCard';
 import CourseBookPageView from '../components/tactile/CourseBookPageView';
@@ -171,16 +172,42 @@ async function requestAiGenerateCourseDrill({
 /**
  * 课程模块 — 按科目分架陈列的 3D 书架 + 整页大纲学习视图 + AI 生成课程大纲
  */
-export default function CoursesView({ onBookActiveChange, onStartExam } = {}) {
+export default function CoursesView({
+  onBookActiveChange,
+  onStartExam,
+  onCopyQuizToLibrary,
+  onViewSubmissionById
+} = {}) {
   const [books, setBooks] = useState(loadStoredBooks);
   const [customSubjects, setCustomSubjects] = useState(getCustomSubjects);
   const [selectedSubject, setSelectedSubject] = useState('全部科目');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeBookId, setActiveBookId] = useState(null);
+  const [activeBookId, setActiveBookId] = useState(() => {
+    try {
+      return sessionStorage.getItem('examcraft_active_course_book_id') || null;
+    } catch {
+      return null;
+    }
+  });
   const [modelConfig, setModelConfig] = useState(null);
   const [isAiBusy, setIsAiBusy] = useState(false);
   const [isGeneratingDrill, setIsGeneratingDrill] = useState(false);
   const [explainingTopicIds, setExplainingTopicIds] = useState([]);
+
+  useEffect(() => {
+    try {
+      if (activeBookId) sessionStorage.setItem('examcraft_active_course_book_id', activeBookId);
+      else sessionStorage.removeItem('examcraft_active_course_book_id');
+    } catch {}
+  }, [activeBookId]);
+
+  useEffect(() => {
+    const onExternalUpdate = () => {
+      setBooks(loadStoredBooks());
+    };
+    window.addEventListener('examcraft-subject-books-updated', onExternalUpdate);
+    return () => window.removeEventListener('examcraft-subject-books-updated', onExternalUpdate);
+  }, []);
 
   // 新建科目书本弹窗状态
   const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -697,35 +724,126 @@ export default function CoursesView({ onBookActiveChange, onStartExam } = {}) {
     return payload.notes;
   };
 
-  const handleStartCourseDrill = async ({ book: targetBook, chapter, topics: targetTopics, mode = 'topic' }) => {
-    if (!targetBook || !Array.isArray(targetTopics) || targetTopics.length === 0 || isGeneratingDrill) return;
+  const handleStartCourseDrill = async ({
+    book: targetBook,
+    chapter = null,
+    topic = null,
+    topics: targetTopics = [],
+    mode = 'topic'
+  }) => {
+    const effectiveTopics = Array.isArray(targetTopics) && targetTopics.length > 0
+      ? targetTopics
+      : (topic ? [topic] : []);
+    if (!targetBook || effectiveTopics.length === 0 || isGeneratingDrill) return;
+
+    const normalizedScope = mode === 'final'
+      ? 'final'
+      : mode === 'midterm'
+        ? 'midterm'
+        : (mode === 'chapter' || mode === 'chapter-weak')
+          ? 'chapter'
+          : 'topic';
+    const defaultCount = normalizedScope === 'final'
+      ? 10
+      : normalizedScope === 'midterm'
+        ? 8
+        : normalizedScope === 'chapter'
+          ? 6
+          : 4;
+    const scopeLabel = normalizedScope === 'final'
+      ? '期末总测'
+      : normalizedScope === 'midterm'
+        ? '期中测试'
+        : normalizedScope === 'chapter'
+          ? '章测'
+          : '节测';
+
     setIsGeneratingDrill(true);
     try {
       const payload = await requestAiGenerateCourseDrill({
         subject: targetBook.subject,
         bookTitle: targetBook.title,
         referenceTextbook: targetBook.referenceTextbook || '',
-        chapterTitle: chapter?.title || '',
+        chapterTitle: chapter?.title || (normalizedScope === 'midterm' ? '期中前半程综合' : normalizedScope === 'final' ? '全书综合总测' : ''),
         chapterTags: Array.isArray(chapter?.tags) ? chapter.tags : [],
-        topics: targetTopics.map((tp) => ({
+        topics: effectiveTopics.map((tp) => ({
           title: tp.title,
+          chapterTitle: tp.chapterTitle || chapter?.title || '',
           mastery: tp.mastery || (tp.completed ? 'mastered' : 'none'),
           definition: tp.definition || tp.brief || ''
         })),
-        mode,
-        questionCount: mode === 'chapter-weak' ? 5 : 4
+        mode: normalizedScope,
+        questionCount: defaultCount
       });
+
+      const quizMeta = {
+        bookId: targetBook.id,
+        bookTitle: targetBook.title,
+        subject: targetBook.subject,
+        chapterId: chapter?.id || null,
+        chapterTitle: chapter?.title || '',
+        topicId: topic?.id || null,
+        topicTitle: topic?.title || '',
+        quizScope: normalizedScope
+      };
+
+      const mountedQuiz = normalizeCourseQuiz(
+        {
+          ...payload.paper,
+          isCourseQuiz: true,
+          quizScope: normalizedScope,
+          quizMeta,
+          createdAt: Date.now()
+        },
+        quizMeta
+      );
+
+      // 挂载到课本对应层级并同步写入 localStorage（防止紧接着跳转进考场卸载 CoursesView 导致尚未落盘）
+      const baseBooks = books.length > 0 ? books : loadStoredBooks();
+      const nextBooks = baseBooks.map((bk) => {
+        if (bk.id !== targetBook.id) return bk;
+        if (normalizedScope === 'midterm' || normalizedScope === 'final') {
+          return normalizeCourseBook({
+            ...bk,
+            exams: [mountedQuiz, ...(Array.isArray(bk.exams) ? bk.exams : [])]
+          });
+        }
+        const nextChapters = (bk.chapters || []).map((ch) => {
+          if (chapter?.id ? ch.id !== chapter.id : ch.title !== chapter?.title) return ch;
+          if (normalizedScope === 'chapter') {
+            return {
+              ...ch,
+              quizzes: [mountedQuiz, ...(Array.isArray(ch.quizzes) ? ch.quizzes : [])]
+            };
+          }
+          return {
+            ...ch,
+            topics: (ch.topics || []).map((tp) =>
+              (topic?.id ? tp.id === topic.id : tp.title === topic?.title)
+                ? { ...tp, quizzes: [mountedQuiz, ...(Array.isArray(tp.quizzes) ? tp.quizzes : [])] }
+                : tp
+            )
+          };
+        });
+        return normalizeCourseBook({ ...bk, chapters: nextChapters });
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(nextBooks));
+        window.dispatchEvent(new CustomEvent('examcraft-subject-books-updated', { detail: nextBooks }));
+      } catch {}
+      setBooks(nextBooks);
+
       playCardFlipSound();
       showAppToast({
         type: 'success',
-        title: '专项小测已备好，正在进入考场',
-        message: `已围绕「${targetTopics[0]?.title || chapter?.title}」生成 ${payload.paper.questionCount} 题实战小卷。`
+        title: `随书${scopeLabel}已挂载并备好`,
+        message: `《${mountedQuiz.title}》（${mountedQuiz.questionCount} 题）已挂入课本中，随时可重做或拷贝到试卷库。`
       });
-      onStartExam?.(payload.paper);
+      onStartExam?.(mountedQuiz);
     } catch (err) {
       showAppToast({
         type: 'warning',
-        title: '专项练习卷生成失败',
+        title: `随书${scopeLabel}生成失败`,
         message: err.message || '请检查模型配置后重试'
       });
     } finally {
@@ -798,6 +916,9 @@ export default function CoursesView({ onBookActiveChange, onStartExam } = {}) {
         onAiAskTutor={handleAiAskTutor}
         onAiGenerateNotes={handleAiGenerateNotes}
         onStartDrill={handleStartCourseDrill}
+        onTakeExistingQuiz={(qz) => onStartExam?.(qz)}
+        onCopyQuizToLibrary={onCopyQuizToLibrary}
+        onViewQuizReport={onViewSubmissionById}
         isGeneratingDrill={isGeneratingDrill}
         isAiGenerating={isAiBusy}
         explainingTopicId={explainingTopicIds[0] || null}

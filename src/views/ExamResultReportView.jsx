@@ -9,6 +9,8 @@ export default function ExamResultReportView({
   submission,
   onUpdateSubmission,
   onBackToLibrary,
+  onCopyToLibrary = null,
+  alreadyCopiedToLibrary = false,
   onRetakeExam,
   onOpenNotebook,
   onOpenVocabulary
@@ -46,6 +48,7 @@ export default function ExamResultReportView({
 
   // Question filter: 'all' | 'wrong' | 'correct' | 'unanswered'
   const [filterMode, setFilterMode] = useState('all');
+  const [copiedJustNow, setCopiedJustNow] = useState(alreadyCopiedToLibrary);
 
   // Modal for exporting to notebook / question bank
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -509,12 +512,32 @@ export default function ExamResultReportView({
             <span className="material-symbols-outlined text-[17px]">restart_alt</span>
             <span>再做一次本卷</span>
           </button>
+          {onCopyToLibrary && (
+            <button
+              type="button"
+              onClick={() => {
+                onCopyToLibrary();
+                setCopiedJustNow(true);
+              }}
+              className={`hidden sm:inline-flex items-center space-x-1 px-3 py-1.5 rounded-lg border text-label-md transition-colors cursor-pointer ${
+                copiedJustNow || alreadyCopiedToLibrary
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300'
+                  : 'bg-surface-container hover:bg-surface-container-high text-on-surface border-outline-variant/40'
+              }`}
+              title="默认随书测验仅保存在课本内；点击可另存一份到标准试卷库"
+            >
+              <span className="material-symbols-outlined text-[16px]">
+                {copiedJustNow || alreadyCopiedToLibrary ? 'check_circle' : 'content_copy'}
+              </span>
+              <span>{copiedJustNow || alreadyCopiedToLibrary ? '已复制到试卷库' : '复制到试卷库'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onBackToLibrary}
             className="inline-flex items-center space-x-1 px-2 sm:px-3 py-1.5 bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-[11px] sm:font-label-md sm:text-label-md rounded-lg border border-outline-variant/30 transition-colors cursor-pointer"
           >
-            <span className="hidden min-[420px]:inline">返回试卷库</span>
+            <span className="hidden min-[420px]:inline">{submission?.isCourseQuiz ? '返回课本' : '返回试卷库'}</span>
           </button>
         </div>
       </header>

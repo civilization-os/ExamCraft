@@ -5466,7 +5466,7 @@ apiRouter.post('/model/ask-course-tutor', async (req, res) => {
 });
 
 // POST /api/model/generate-course-drill
-// 基于当前小节或章节（尤其是已标记疑难/略懂的知识节点）直接生成靶向小卷，无缝送入 ExamRoomView 练习
+// 基于当前小节、章节或整本（节测 / 章测 / 期中 / 期末）生成随书测验卷，默认挂在课本内不混入标准试卷库
 apiRouter.post('/model/generate-course-drill', async (req, res) => {
   const {
     subject = '',
@@ -5476,28 +5476,44 @@ apiRouter.post('/model/generate-course-drill', async (req, res) => {
     chapterTags = [],
     topics = [],
     mode = 'topic',
-    questionCount = 4
+    questionCount = null
   } = req.body || {};
 
   const safeTopics = Array.isArray(topics)
-    ? topics.filter((t) => t && (t.title || typeof t === 'string')).slice(0, 8)
+    ? topics.filter((t) => t && (t.title || typeof t === 'string')).slice(0, 18)
     : [];
 
   if (safeTopics.length === 0) {
     return res.status(400).json({
       success: false,
-      error: '请至少指定一个学习小节以生成靶向练习题'
+      error: '请至少指定一个学习节点以生成随书测验'
     });
   }
 
   if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
     return res.status(400).json({
       success: false,
-      error: '请先在「系统设置」中配置有效的 API Key 后再生成专项练习卷'
+      error: '请先在「系统设置」中配置有效的 API Key 后再生成随书测验'
     });
   }
 
-  const targetCount = Math.min(8, Math.max(3, Number(questionCount) || (mode === 'chapter-weak' ? 5 : 4)));
+  const normalizedScope = mode === 'final'
+    ? 'final'
+    : mode === 'midterm'
+      ? 'midterm'
+      : (mode === 'chapter' || mode === 'chapter-weak')
+        ? 'chapter'
+        : 'topic';
+
+  const defaultCounts = { topic: 4, chapter: 6, midterm: 8, final: 10 };
+  const targetCount = Math.min(14, Math.max(3, Number(questionCount) || defaultCounts[normalizedScope]));
+  const scopeMetaMap = {
+    topic: { badge: '节测', tag: '#随书节测', duration: Math.max(15, targetCount * 5), difficulty: 3 },
+    chapter: { badge: '章测', tag: '#随书章测', duration: Math.max(25, targetCount * 5), difficulty: 4 },
+    midterm: { badge: '期中', tag: '#随书期中', duration: 60, difficulty: 4 },
+    final: { badge: '期末', tag: '#随书期末', duration: 90, difficulty: 5 }
+  };
+  const scopeMeta = scopeMetaMap[normalizedScope];
 
   try {
     const model = createTrackedChatModel('course.topic-explain');
@@ -5508,25 +5524,35 @@ apiRouter.post('/model/generate-course-drill', async (req, res) => {
       .map((t, i) => {
         if (typeof t === 'string') return `${i + 1}. ${t}`;
         const masteryTag = t.mastery === 'hard' ? '【疑难重点】' : t.mastery === 'fuzzy' ? '【略懂巩固】' : '';
-        const defSnippet = t.definition ? `（要点：${String(t.definition).slice(0, 120)}）` : '';
-        return `${i + 1}. ${masteryTag}${t.title}${defSnippet}`;
+        const chPrefix = t.chapterTitle ? `[${t.chapterTitle}] ` : '';
+        const defSnippet = t.definition ? `（要点：${String(t.definition).slice(0, 100)}）` : '';
+        return `${i + 1}. ${chPrefix}${masteryTag}${t.title}${defSnippet}`;
       })
       .join('\n');
 
-    const prompt = `请为正在学习《${bookTitle || subject || '课程'}》（参考教材：${referenceTextbook || '权威标准教材'}）的学习者，命制一套精准靶向强化小测验（共 ${targetCount} 题）。
-练习范围：
-- 所属章节：${chapterTitle || '当前章节'}${Array.isArray(chapterTags) && chapterTags.length > 0 ? `（标签：${chapterTags.join('、')}）` : ''}
-- 考查小节：
+    const scopeGuidance = normalizedScope === 'final'
+      ? '这是一份「期末综合总测」，请跨章节串联全书核心主干、综合证明与压轴计算。'
+      : normalizedScope === 'midterm'
+        ? '这是一份「期中阶段测试」，请串联前半程核心章节，突出概念辨析与中档综合计算。'
+        : normalizedScope === 'chapter'
+          ? '这是一份「章节达标测验」，覆盖本章关键小节，并对标记【疑难重点】【略懂巩固】的知识加大权重。'
+          : '这是一份「随堂节测小练」，紧扣本小节核心定义、边界反例与常见题型。';
+
+    const prompt = `请为正在学习《${bookTitle || subject || '课程'}》（参考教材：${referenceTextbook || '权威标准教材'}）的学习者，命制一份【${scopeMeta.badge}】测验卷（共 ${targetCount} 题）。
+测验定位：${scopeGuidance}
+测验范围：
+- 所属章节：${chapterTitle || '全书综合'}${Array.isArray(chapterTags) && chapterTags.length > 0 ? `（标签：${chapterTags.join('、')}）` : ''}
+- 考查范围节点：
 ${topicBriefs}
 
 出题与格式要求：
 1. ${isCsDomain ? '学科为计算机/408，题目紧扣数据结构/系统原理/复杂度分析或手写核心片段，严禁跑偏到其他科目。' : '学科为数学/非编程科学，题型聚焦概念辨析、计算求值、边界反例或证明推演，严禁捏造函数名/代码伪代码。'}
-2. 题型搭配合理：包含 2~3 道「单选题」（提供完整 4 个选项 options，standardAnswer 写对应选项大写字母如 A 或 B），以及 1~2 道「填空题」或「计算题 / 解答题」（options 置为空数组 []）。
-3. 梯度递进：前两题检验核心定义与易错条件辨析，后两题结合典型解题方法考查综合计算或应用，总分按单题 score 加总，建议每题 5~10 分。
+2. 题型搭配合理：包含 2~5 道「单选题」（提供完整 4 个选项 options，standardAnswer 写对应选项大写字母如 A 或 B），并搭配「填空题」和「计算题 / 解答题」（options 置为空数组 []）。
+3. 梯度递进：前段检验核心定义与易错条件辨析，后段结合典型解题方法考查综合计算或应用，总分按单题 score 加总，建议客观题 5 分、主观解答题 10 分。
 4. 所有公式用 $...$ 或 $$...$$ 包裹，JSON 字符串内反斜杠双写（如 \\\\frac）；中文文本内严禁使用英文双引号 "，改用「」。
 5. 直接输出合法 JSON（不要 Markdown 代码块）：
 {
-  "title": "专项微练卷标题（如：《数二 · 导数与微分概念 靶向精练》）",
+  "title": "【${scopeMeta.badge}】测验卷标题（如：【${scopeMeta.badge}】《数二 · 一元函数微分学》阶段测试）",
   "questions": [
     {
       "type": "单选题",
@@ -5543,7 +5569,7 @@ ${topicBriefs}
     const messages = [
       {
         role: 'system',
-        content: '你是命题严谨的考研与大学课程教研命题专家。请根据学生当前所学小节与薄弱点，命制高质量梯度小练，只返回纯 JSON 对象。'
+        content: '你是命题严谨的考研与大学课程教研命题专家。请根据学生当前所学范围（节测/章测/期中/期末），命制高质量梯度测验卷，只返回纯 JSON 对象。'
       },
       { role: 'user', content: prompt }
     ];
@@ -5561,11 +5587,11 @@ ${topicBriefs}
 
     const rawQuestions = Array.isArray(parsed?.questions) ? parsed.questions : [];
     if (rawQuestions.length === 0) {
-      throw new Error('AI 未能生成有效的专项练习题，请重试');
+      throw new Error('AI 未能生成有效的随书测验题，请重试');
     }
 
     const baseTs = Date.now();
-    const questions = rawQuestions.slice(0, 10).map((q, idx) => {
+    const questions = rawQuestions.slice(0, 16).map((q, idx) => {
       const qType = String(q.type || (Array.isArray(q.options) && q.options.length > 0 ? '单选题' : '解答题')).trim();
       const opts = Array.isArray(q.options)
         ? q.options.map((o) => String(o || '').trim()).filter(Boolean)
@@ -5585,23 +5611,29 @@ ${topicBriefs}
     });
 
     const totalScore = questions.reduce((sum, q) => sum + q.score, 0);
-    const drillTitle = String(parsed?.title || '').trim() || `《${bookTitle || subject} · ${chapterTitle} 靶向练习》`;
+    const defaultTitle = `【${scopeMeta.badge}】《${bookTitle || subject} · ${chapterTitle || '阶段综合'}》`;
+    const rawTitle = String(parsed?.title || '').trim();
+    const drillTitle = rawTitle
+      ? (rawTitle.startsWith(`【${scopeMeta.badge}】`) ? rawTitle : `【${scopeMeta.badge}】${rawTitle}`)
+      : defaultTitle;
 
     res.json({
       success: true,
       paper: {
-        id: `paper-drill-${baseTs}`,
+        id: `paper-drill-${normalizedScope}-${baseTs}`,
         title: drillTitle,
         subject: subject || '未分类',
-        source: `自习室靶向练测 · ${bookTitle || subject}`,
+        source: `随书${scopeMeta.badge} · 《${bookTitle || subject}》`,
         sourceType: 'ai-drill',
+        isCourseQuiz: true,
+        quizScope: normalizedScope,
         date: '刚刚',
         questionCount: questions.length,
         totalScore,
-        duration: Math.max(10, questions.length * 6),
-        difficulty: mode === 'chapter-weak' ? 4 : 3,
+        duration: scopeMeta.duration,
+        difficulty: scopeMeta.difficulty,
         tags: [
-          '#以学促练',
+          scopeMeta.tag,
           ...(Array.isArray(chapterTags) ? chapterTags.slice(0, 2).map((t) => `#${t}`) : [])
         ],
         status: '未作答',
@@ -5614,7 +5646,7 @@ ${topicBriefs}
     console.warn('[generate-course-drill error]:', err);
     res.status(500).json({
       success: false,
-      error: `靶向练习卷生成失败: ${err.message}`
+      error: `随书测验生成失败: ${err.message}`
     });
   }
 });

@@ -36,6 +36,14 @@ import { inferPaperSubject } from './utils/paperSubject';
 import { mergeAnswersSmartly } from './stores/useExamSessionStore';
 import { startBlobSync, stopBlobSync } from './utils/blobSync';
 import { DEFAULT_TEST_MATH_PAPER, DEFAULT_MOCK_PAPERS } from './data/mockPapers';
+import {
+  markBookQuizCopiedInStorage,
+  saveBookQuizResultInStorage,
+  updateBookQuizPaperInStorage
+} from './data/subjectBooks';
+
+const isUncopiedCourseQuiz = (p) =>
+  Boolean(p && !p.copiedFromCourseQuiz && (p.isCourseQuiz || p.sourceType === 'ai-drill' || String(p.id || '').startsWith('paper-drill-')));
 
 const APP_PATHS = new Set(['dashboard', 'courses', 'exam-generator', 'paper-library', 'question-bank', 'vocabulary', 'settings', 'admin', 'exam-room', 'exam-result', 'login']);
 
@@ -175,7 +183,7 @@ function purgeLegacyMockData() {
     if (rawPapers) {
       const parsed = JSON.parse(rawPapers);
       if (Array.isArray(parsed)) {
-        const cleaned = parsed.filter((p) => !legacyPaperIds.has(p.id));
+        const cleaned = parsed.filter((p) => !legacyPaperIds.has(p.id) && !isUncopiedCourseQuiz(p));
         localStorage.setItem('examcraft_papers', JSON.stringify(cleaned));
       }
     }
@@ -229,8 +237,9 @@ export default function App() {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const hasMathMock = parsed.some((p) => p.id === DEFAULT_TEST_MATH_PAPER.id);
-          const fullList = hasMathMock ? parsed : [DEFAULT_TEST_MATH_PAPER, ...parsed];
+          const filtered = parsed.filter((p) => !isUncopiedCourseQuiz(p));
+          const hasMathMock = filtered.some((p) => p.id === DEFAULT_TEST_MATH_PAPER.id);
+          const fullList = hasMathMock ? filtered : [DEFAULT_TEST_MATH_PAPER, ...filtered];
           return fullList.map((p) => {
             const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
             return {
@@ -277,15 +286,20 @@ export default function App() {
           const cloudData = await apiSyncUserData();
           if (!isMounted) return;
           if (cloudData && Array.isArray(cloudData.papers)) {
-            const cleanPapers = cloudData.papers.map((p) => {
-              const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
-              return {
-                ...p,
-                subject: p.subject || inferPaperSubject(p),
-                questions: clean,
-                questionCount: clean.length
-              };
-            });
+            cloudData.papers
+              .filter((p) => isUncopiedCourseQuiz(p))
+              .forEach((p) => apiDeletePaper(p.id).catch(() => {}));
+            const cleanPapers = cloudData.papers
+              .filter((p) => !isUncopiedCourseQuiz(p))
+              .map((p) => {
+                const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
+                return {
+                  ...p,
+                  subject: p.subject || inferPaperSubject(p),
+                  questions: clean,
+                  questionCount: clean.length
+                };
+              });
             setPapers(cleanPapers);
             localStorage.setItem('examcraft_papers', JSON.stringify(cleanPapers));
             if (Array.isArray(cloudData.submissions)) {
@@ -405,15 +419,20 @@ export default function App() {
 
     try {
       const cloudData = await apiSyncUserData();
-      const cleanPapers = (Array.isArray(cloudData.papers) ? cloudData.papers : []).map((p) => {
-        const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
-        return {
-          ...p,
-          subject: p.subject || inferPaperSubject(p),
-          questions: clean,
-          questionCount: clean.length
-        };
-      });
+      (Array.isArray(cloudData.papers) ? cloudData.papers : [])
+        .filter((p) => isUncopiedCourseQuiz(p))
+        .forEach((p) => apiDeletePaper(p.id).catch(() => {}));
+      const cleanPapers = (Array.isArray(cloudData.papers) ? cloudData.papers : [])
+        .filter((p) => !isUncopiedCourseQuiz(p))
+        .map((p) => {
+          const clean = Array.isArray(p.questions) ? deduplicateQuestions(p.questions, p.title) : [];
+          return {
+            ...p,
+            subject: p.subject || inferPaperSubject(p),
+            questions: clean,
+            questionCount: clean.length
+          };
+        });
       setPapers(cleanPapers);
       localStorage.setItem('examcraft_papers', JSON.stringify(cleanPapers));
       if (Array.isArray(cloudData.submissions)) {
@@ -523,6 +542,13 @@ export default function App() {
 
   const handleSavePaper = (paper, navigateToLibrary = false) => {
     if (!paper) return;
+    if (isUncopiedCourseQuiz(paper)) {
+      updateBookQuizPaperInStorage(paper);
+      if (activePaper?.id === paper.id) {
+        setActivePaper((prev) => (prev ? { ...prev, ...paper } : paper));
+      }
+      return;
+    }
     const cleanQuestions = Array.isArray(paper.questions)
       ? deduplicateQuestions(paper.questions, paper.title)
       : [];
@@ -609,24 +635,100 @@ export default function App() {
     const cleanQuestions = Array.isArray(paper.questions)
       ? deduplicateQuestions(paper.questions, paper.title)
       : [];
+    const isBookQuiz = Boolean(paper.isCourseQuiz || paper.sourceType === 'ai-drill');
     const updatedPaper = {
       ...paper,
+      isCourseQuiz: isBookQuiz,
       questions: cleanQuestions,
       questionCount: cleanQuestions.length,
       status: paper.status === '已封卷' ? '已封卷' : '考试中'
     };
     setActivePaper(updatedPaper);
-    handleSavePaper(updatedPaper, false);
+    if (isBookQuiz) {
+      updateBookQuizPaperInStorage(updatedPaper);
+    } else {
+      handleSavePaper(updatedPaper, false);
+    }
     setQuestions(cleanQuestions);
     setCurrentPath('exam-room');
   };
 
   const handleSubmitExam = (submission) => {
-    setActiveSubmission(submission);
-    if (currentUser && submission) {
-      apiSaveSubmission(submission).catch((err) => console.warn('Cloud submission sync failed:', err));
+    const isBookQuiz = Boolean(activePaper?.isCourseQuiz || activePaper?.sourceType === 'ai-drill');
+    const enrichedSubmission = submission
+      ? {
+          ...submission,
+          isCourseQuiz: isBookQuiz,
+          quizScope: activePaper?.quizScope || submission.quizScope || '',
+          quizMeta: activePaper?.quizMeta || submission.quizMeta || null
+        }
+      : submission;
+    setActiveSubmission(enrichedSubmission);
+    if (isBookQuiz && activePaper && enrichedSubmission) {
+      saveBookQuizResultInStorage({ paper: activePaper, submission: enrichedSubmission });
+    }
+    if (currentUser && enrichedSubmission) {
+      apiSaveSubmission(enrichedSubmission).catch((err) => console.warn('Cloud submission sync failed:', err));
     }
     setCurrentPath('exam-result');
+  };
+
+  const handleCopyCourseQuizToLibrary = (quizPaper) => {
+    const targetQuiz = quizPaper || activePaper;
+    if (!targetQuiz) return null;
+    if (targetQuiz.copiedToLibraryPaperId && papers.some((p) => p.id === targetQuiz.copiedToLibraryPaperId)) {
+      showAppToast({
+        type: 'info',
+        title: '试卷库已存在副本',
+        message: `《${targetQuiz.title}》已拷贝在标准试卷库中。`
+      });
+      return targetQuiz.copiedToLibraryPaperId;
+    }
+    const copyId = `paper-copy-${Date.now()}`;
+    const cleanQuestions = Array.isArray(targetQuiz.questions)
+      ? deduplicateQuestions(targetQuiz.questions, targetQuiz.title)
+      : [];
+    const libraryCopy = {
+      ...targetQuiz,
+      id: copyId,
+      isCourseQuiz: false,
+      copiedFromCourseQuiz: true,
+      source: targetQuiz.quizMeta?.bookTitle
+        ? `课本迁移 · 《${targetQuiz.quizMeta.bookTitle}》`
+        : (targetQuiz.source || '自习室随书测验'),
+      sourceType: 'course-copy',
+      date: '刚刚',
+      status: '未作答',
+      questions: cleanQuestions,
+      questionCount: cleanQuestions.length
+    };
+    delete libraryCopy.latestSubmissionId;
+    delete libraryCopy.copiedToLibraryPaperId;
+    handleSavePaper(libraryCopy, false);
+    markBookQuizCopiedInStorage({ quizId: targetQuiz.id, libraryPaperId: copyId });
+    if (activePaper?.id === targetQuiz.id) {
+      setActivePaper((prev) => (prev ? { ...prev, copiedToLibraryPaperId: copyId } : prev));
+    }
+    showAppToast({
+      type: 'success',
+      title: '已复制到标准试卷库',
+      message: `《${libraryCopy.title}》已独立保存至「档案室 · 试卷库」。`
+    });
+    return copyId;
+  };
+
+  const handleViewSubmissionById = (submissionId) => {
+    if (!submissionId) return;
+    try {
+      const raw = localStorage.getItem('examcraft_submissions');
+      const list = raw ? JSON.parse(raw) : [];
+      const found = Array.isArray(list) ? list.find((s) => s.id === submissionId) : null;
+      if (found) {
+        handleViewSubmission(found);
+        return;
+      }
+    } catch {}
+    showAppToast({ type: 'info', title: '未找到历史作答报告', message: '你可以重新作答一次以生成最新诊断报告。' });
   };
 
   const handleViewSubmission = (submission) => {
@@ -832,6 +934,8 @@ export default function App() {
           <CoursesView
             onBookActiveChange={setIsReadingCourseBook}
             onStartExam={handleStartExam}
+            onCopyQuizToLibrary={handleCopyCourseQuizToLibrary}
+            onViewSubmissionById={handleViewSubmissionById}
           />
         )}
 
@@ -887,7 +991,7 @@ export default function App() {
           <ExamRoomView
             activePaper={activePaper}
             questions={questions}
-            onExit={() => setCurrentPath('paper-library')}
+            onExit={() => setCurrentPath(activePaper?.isCourseQuiz ? 'courses' : 'paper-library')}
             onOpenMistakes={() => setCurrentPath('question-bank')}
             onSubmitExam={handleSubmitExam}
             onUpdatePaper={handleSavePaper}
@@ -898,7 +1002,9 @@ export default function App() {
           <ExamResultReportView
             submission={activeSubmission}
             onUpdateSubmission={handleUpdateSubmission}
-            onBackToLibrary={() => setCurrentPath('paper-library')}
+            onBackToLibrary={() => setCurrentPath(activeSubmission?.isCourseQuiz || activePaper?.isCourseQuiz ? 'courses' : 'paper-library')}
+            onCopyToLibrary={(activeSubmission?.isCourseQuiz || activePaper?.isCourseQuiz) ? () => handleCopyCourseQuizToLibrary(activePaper) : null}
+            alreadyCopiedToLibrary={Boolean(activePaper?.copiedToLibraryPaperId)}
             onRetakeExam={() => {
               if (activePaper) handleStartExam(activePaper);
               else setCurrentPath('paper-library');

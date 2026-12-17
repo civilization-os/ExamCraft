@@ -96,20 +96,154 @@ export const LEGACY_DEMO_BOOK_IDS = [
   'book-politics-core'
 ];
 
+const COURSE_BOOKS_STORAGE_KEY = 'examcraft_subject_books_v1';
+
+export function normalizeCourseQuiz(quiz, fallbackMeta = {}) {
+  if (!quiz || typeof quiz !== 'object') return null;
+  const scope = ['topic', 'chapter', 'midterm', 'final'].includes(quiz.quizScope)
+    ? quiz.quizScope
+    : (fallbackMeta.quizScope || 'topic');
+  const questions = Array.isArray(quiz.questions) ? quiz.questions : [];
+  return {
+    ...quiz,
+    id: quiz.id || `book-quiz-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    isCourseQuiz: true,
+    quizScope: scope,
+    quizMeta: {
+      ...(fallbackMeta || {}),
+      ...(quiz.quizMeta || {})
+    },
+    questions,
+    questionCount: questions.length || Number(quiz.questionCount) || 0,
+    totalScore: Number(quiz.totalScore) || questions.reduce((s, q) => s + (Number(q?.score) || 5), 0),
+    duration: Number(quiz.duration) || (scope === 'final' ? 90 : scope === 'midterm' ? 60 : scope === 'chapter' ? 35 : 20),
+    attemptCount: Number(quiz.attemptCount) || 0,
+    lastScore: quiz.lastScore != null ? Number(quiz.lastScore) : null,
+    lastAccuracy: quiz.lastAccuracy != null ? Number(quiz.lastAccuracy) : null,
+    latestSubmissionId: quiz.latestSubmissionId || '',
+    copiedToLibraryPaperId: quiz.copiedToLibraryPaperId || '',
+    createdAt: Number(quiz.createdAt) || Date.now()
+  };
+}
+
+function readStoredBooksRaw() {
+  try {
+    const raw = localStorage.getItem(COURSE_BOOKS_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredBooksRaw(booksList) {
+  try {
+    localStorage.setItem(COURSE_BOOKS_STORAGE_KEY, JSON.stringify(booksList));
+    window.dispatchEvent(new CustomEvent('examcraft-subject-books-updated', { detail: booksList }));
+  } catch {}
+}
+
+function mapQuizzesInBook(book, mapper) {
+  return {
+    ...book,
+    exams: (Array.isArray(book.exams) ? book.exams : []).map(mapper).filter(Boolean),
+    chapters: (Array.isArray(book.chapters) ? book.chapters : []).map((ch) => ({
+      ...ch,
+      quizzes: (Array.isArray(ch.quizzes) ? ch.quizzes : []).map(mapper).filter(Boolean),
+      topics: (Array.isArray(ch.topics) ? ch.topics : []).map((tp) => ({
+        ...tp,
+        quizzes: (Array.isArray(tp.quizzes) ? tp.quizzes : []).map(mapper).filter(Boolean)
+      }))
+    }))
+  };
+}
+
+export function updateBookQuizPaperInStorage(updatedQuiz) {
+  if (!updatedQuiz?.id) return;
+  const list = readStoredBooksRaw();
+  let changed = false;
+  const next = list.map((book) => {
+    const mapped = mapQuizzesInBook(book, (q) => {
+      if (q.id === updatedQuiz.id) {
+        changed = true;
+        return normalizeCourseQuiz({ ...q, ...updatedQuiz }, q.quizMeta);
+      }
+      return q;
+    });
+    return mapped;
+  });
+  if (changed) writeStoredBooksRaw(next);
+}
+
+export function saveBookQuizResultInStorage({ paper, submission }) {
+  if (!paper?.id || !submission) return;
+  const list = readStoredBooksRaw();
+  let changed = false;
+  const next = list.map((book) =>
+    mapQuizzesInBook(book, (q) => {
+      if (q.id !== paper.id) return q;
+      changed = true;
+      return normalizeCourseQuiz(
+        {
+          ...q,
+          lastScore: Number(submission.score) || 0,
+          lastAccuracy: Number(submission.accuracy) || 0,
+          attemptCount: (Number(q.attemptCount) || 0) + 1,
+          latestSubmissionId: submission.id || q.latestSubmissionId || '',
+          status: '已完成',
+          lastSubmittedAt: Date.now()
+        },
+        q.quizMeta
+      );
+    })
+  );
+  if (changed) writeStoredBooksRaw(next);
+}
+
+export function markBookQuizCopiedInStorage({ quizId, libraryPaperId }) {
+  if (!quizId || !libraryPaperId) return;
+  const list = readStoredBooksRaw();
+  let changed = false;
+  const next = list.map((book) =>
+    mapQuizzesInBook(book, (q) => {
+      if (q.id !== quizId) return q;
+      changed = true;
+      return { ...q, copiedToLibraryPaperId: libraryPaperId };
+    })
+  );
+  if (changed) writeStoredBooksRaw(next);
+}
+
 // 书架不再内置任何示例书本：所有书目都由用户新建或经 AI 生成。
 export function normalizeCourseBook(book) {
   if (!book || typeof book !== 'object') return book;
 
   const chapters = Array.isArray(book.chapters) ? book.chapters : [];
+  const bookExams = (Array.isArray(book.exams) ? book.exams : [])
+    .map((qz) => normalizeCourseQuiz(qz, { bookId: book.id, bookTitle: book.title, subject: book.subject }))
+    .filter(Boolean);
   return {
     ...book,
     referenceTextbook: book.referenceTextbook || getSuggestedTextbookForSubject(book.subject),
     theme: book.theme || getThemeForSubject(book.subject),
+    exams: bookExams,
     chapters: chapters.map((ch, idx) => {
       const existingTopics = Array.isArray(ch.topics) ? ch.topics : [];
       const chapterTags = Array.isArray(ch.tags)
         ? Array.from(new Set(ch.tags.map((t) => String(t || '').trim()).filter(Boolean)))
         : [];
+      const chapterQuizzes = (Array.isArray(ch.quizzes) ? ch.quizzes : [])
+        .map((qz) =>
+          normalizeCourseQuiz(qz, {
+            bookId: book.id,
+            bookTitle: book.title,
+            subject: book.subject,
+            chapterId: ch.id || `ch-${idx}`,
+            chapterTitle: ch.title || `第 ${idx + 1} 章`,
+            quizScope: 'chapter'
+          })
+        )
+        .filter(Boolean);
       const normalizedTopics = existingTopics.length > 0
         ? existingTopics.map((topic, tIdx) => {
             const brief = String(topic.brief || '').trim();
@@ -146,6 +280,20 @@ export function normalizeCourseBook(book) {
               keyPoints: topic.keyPoints || definition || brief,
               notes: typeof topic.notes === 'string' ? topic.notes : '',
               tutorHistory: Array.isArray(topic.tutorHistory) ? topic.tutorHistory : [],
+              quizzes: (Array.isArray(topic.quizzes) ? topic.quizzes : [])
+                .map((qz) =>
+                  normalizeCourseQuiz(qz, {
+                    bookId: book.id,
+                    bookTitle: book.title,
+                    subject: book.subject,
+                    chapterId: ch.id || `ch-${idx}`,
+                    chapterTitle: ch.title || `第 ${idx + 1} 章`,
+                    topicId: topic.id || `${ch.id || `ch-${idx}`}-t-${tIdx}`,
+                    topicTitle: topic.title || `${idx + 1}.${tIdx + 1} 核心概念`,
+                    quizScope: 'topic'
+                  })
+                )
+                .filter(Boolean),
               mastery,
               completed: mastery === 'mastered'
             };
@@ -169,6 +317,7 @@ export function normalizeCourseBook(book) {
         id: ch.id || `ch-${idx}`,
         title: ch.title || `第 ${idx + 1} 章`,
         tags: chapterTags,
+        quizzes: chapterQuizzes,
         summary: ch.summary || '按标准教材章节演进顺序理解概念定义、引入动机与前置依赖。',
         estimatedMinutes: Number(ch.estimatedMinutes) || 45,
         topics: normalizedTopics

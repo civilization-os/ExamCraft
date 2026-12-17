@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/Release-v1.12.0-blue.svg?logo=github" alt="Release v1.12.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.1"><img src="https://img.shields.io/badge/Release-v1.12.1-blue.svg?logo=github" alt="Release v1.12.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0) 🆕
+### 0.0010 标准试卷库与随书测验彻底分离：节测 / 章测 / 期中 / 期末直挂课本 (v1.12.1) 🆕
+- **大考与小测独立存储，绝不污染标准试卷库（`App.jsx` / `usePaperStore.js` / `subjectBooks.js`）**：自习室课本生成的所有随书测验默认携带 `isCourseQuiz: true` 标记，直接挂载并随课本云同步至对应层级——**节测（`topic.quizzes`）**、**章测（`chapter.quizzes`）**、**期中 / 期末（`book.exams`）**；既不会混入「档案室 · 标准试卷库」，也会在同步时自动清理历史残留的未拷贝练测卷。
+- **随书测验独立面板与一键 `COPY 到试卷库`**：在书本顶栏及伴学侧栏新增「随书测验」管理页，可分别一键生成与重考本节节测（4 题）、本章章测（6 题，优先覆盖疑难/略懂小节）、前半册期中（8 题）及全书期末（10 题），记录历次得分、直达上次诊断报告；无论在课本内还是成绩报告顶栏，都支持由用户主动点击 **「复制到标准试卷库」** 另存副本。
+- **退出考场 / 看完报告直返原课本**：随书测验交卷或中途退出考场后自动返回原课程书页（而非跳去标准试卷库）。
+
+### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0)
 - **打通「学 → 测 → 错题」闭环（`api-router.js` / `CoursesView.jsx` / `CourseBookPageView.jsx`）**：新增 `POST /api/model/generate-course-drill` 接口，小节「随堂检验」下方提供「围绕本节练 4 题」与「本章疑难刷 5 题」，直接命制多题型梯度小卷送入真实考场作答判分；随堂检验答错/复盘支持一键「收入错题手账」并纳入艾宾浩斯记忆曲线。
 - **补齐「高频题型与切入套路」与「正式定义遮罩背诵」**：`explain-course-topic` 新增 `examMethods` 结构化题型套路（含识别信号与核心解法）；「正式定义」面板右上角增加「遮罩背诵」，支持模糊核心关键词与公式并用悬停/点击核对记忆。
 - **所见即所得公式笔记（`MathMarkdown.jsx` / `CourseBookPageView.jsx`）**：扩展 Markdown `#/##/###` 标题、引用块与分割线渲染，右侧「课堂笔记」有内容时默认以 KaTeX + 排版阅读模式呈现，双击或点击「编辑」可切换源码修改与快捷公式工具栏。

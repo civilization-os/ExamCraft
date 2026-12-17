@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.0"><img src="https://img.shields.io/badge/Release-v1.12.0-blue.svg?logo=github" alt="Release v1.12.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.1"><img src="https://img.shields.io/badge/Release-v1.12.1-blue.svg?logo=github" alt="Release v1.12.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0) 🆕
+### 0.0010 标准试卷库与随书测验彻底分离：节测 / 章测 / 期中 / 期末直挂课本 (v1.12.1) 🆕
+- **大卷与随书小测彻底解耦**：自习室生成的节测（挂在 `topic.quizzes`）、章测（挂在 `chapter.quizzes`）、期中/期末考（挂在 `book.exams`）全部独立保存在对应课本内，不再混入「标准试卷库」并自动清理历史未拷贝的练测残留。
+- **四级随书测验中心与显式 `COPY 到试卷库`**：在课本新增「随书测验」抽屉与节测卡片，可随时开考/重考、查看历次成绩和上次诊断报告；只有当用户主动点击 **「COPY 到试卷库 / 复制到试卷库」** 时，才复制一份独立副本到标准试卷库。
+- **无缝返回原课本**：在随书测验考场退出或交卷看完报告后，直接回到正在学习的原课本，不打断学习上下文。
+
+### 0.0009 自习室完整学习闭环升级：「高频题型 + 遮罩背诵 + 助教持久化 + 一键进考场 / 收错题」(v1.12.0)
 - **打通「以学促练 → 进考场 → 错题手账」闭环**：新增 `POST /api/model/generate-course-drill`，在课程页一键针对单小节（4 题）或本章疑难小节（5 题）生成多题型梯度微练卷直接进入考场作答；随堂检验支持一键「收入错题手账」联动艾宾浩斯复习。
 - **高频题型套路 + 遮罩背诵自测**：讲义自动拆解常考题型识别信号与切入步骤（`examMethods`）；「正式定义」框支持「遮罩背诵」模糊公式和核心词、悬停/点击核对。
 - **所见即所得公式课堂笔记**：`MathMarkdown` 新增 `#/##/###` 标题与引用块渲染，右侧「课堂笔记」默认展示渲染排版后的公式笔记（告别原始 `$...$` / `###` 源码墙），支持一键切回编辑或双击修改。
