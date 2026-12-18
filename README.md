@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.2"><img src="https://img.shields.io/badge/Release-v1.13.2-blue.svg?logo=github" alt="Release v1.13.2"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.3"><img src="https://img.shields.io/badge/Release-v1.13.3-blue.svg?logo=github" alt="Release v1.13.3"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0012 修复考场模式 B「AI 规范代笔」转录结果被清空、公式编辑串扰及空踩分栏占位问题 (v1.13.2) 🆕
+### 0.0013 填空题作答区体验重构：修复 MathLive 工具栏残留、收敛双模式输入并补齐状态反馈 (v1.13.3) 🆕
+- **修复公式编辑器内置工具栏图标残留与样式失效（`ExamRoomView.jsx` / `index.css`）**：React 18 会把自定义元素 `<math-field>` 的 `className` 写成 `className` 属性而非 `class`，导致隐藏 MathLive 键盘/菜单按钮与尺寸样式的规则全部未命中；改为全局 `math-field::part(...)` 隐藏内置工具栏，并将主观题公式输入器样式迁至外层容器修复。
+- **填空题输入流程收敛为「公式编辑为主 + 文字描述折叠辅助」**：取消对等双 Tab，默认即所见即所得公式区，新增占位提示、常用符号快捷条（√、分式、≤、≥、≠、∈、∪、∩、∞、π）与「屏幕公式键盘」开关；「用文字描述」改为按需展开的辅助面板（示例 chips、自动聚焦、描述草稿与最终答案分离、`Ctrl/Cmd+Enter` 快捷转写）。
+- **状态反馈与移动端适配补齐**：新增「已记录 / 未作答」徽章、清空按钮与转写覆盖提示；去掉 MathLive 写死的 `minWidth: 360px`，390px 窄屏不再横向溢出。
+
+### 0.0012 修复考场模式 B「AI 规范代笔」转录结果被清空、公式编辑串扰及空踩分栏占位问题 (v1.13.2)
 - **修复 AI 转录后右侧预览立刻被重置清空的核心 Bug（`ExamRoomView.jsx`）**：`handleTriggerAIScribe` 同步更新答案时同时写入 `aiTranscription` 与 `stepScores`，彻底解决 `useEffect([currentQIndex, currentQ])` 触发回写时把刚生成好的 `scribedLatex` 覆盖为空字符串的问题。
 - **右侧新增「实时草稿预览 + 独立公式输入器」双标签**：左侧输入手写草稿即可在右侧实时渲染公式；切换到「公式输入器」使用 MathLive 屏幕公式键盘后可选择插入行内 `$...$` 或独立块级 `$$...$$` 到左侧光标处，不再强行覆写整段含中文推导的草稿；`MathDerivationDock` 推导语工具坞同步支持光标位置精准插入。
 - **清理无效 UI 占位**：仅在存在踩分项时展示「AI 阅卷踩分点预估自核」，移除空标题大片留白与重复失效按钮，改为实用的「复制 LaTeX 源码」与「再次规范整理」。

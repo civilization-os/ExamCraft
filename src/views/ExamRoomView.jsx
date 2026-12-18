@@ -49,6 +49,21 @@ function formatOptionMath(rawText) {
   return text;
 }
 
+const FILL_SYMBOL_SHORTCUTS = [
+  { label: '√', latex: '\\sqrt{\\placeholder{}}', title: '平方根' },
+  { label: 'a/b', latex: '\\frac{\\placeholder{}}{\\placeholder{}}', title: '分式' },
+  { label: '≤', latex: '\\le', title: '小于等于' },
+  { label: '≥', latex: '\\ge', title: '大于等于' },
+  { label: '≠', latex: '\\ne', title: '不等于' },
+  { label: '∈', latex: '\\in', title: '属于' },
+  { label: '∪', latex: '\\cup', title: '并集' },
+  { label: '∩', latex: '\\cap', title: '交集' },
+  { label: '∞', latex: '\\infty', title: '无穷' },
+  { label: 'π', latex: '\\pi', title: '圆周率' }
+];
+
+const FILL_DESC_EXAMPLES = ['x 大于 5 且小于 7', '根号二分之一', 'p 大于 1 或 p 小于 2'];
+
 export default function ExamRoomView({
   activePaper,
   questions,
@@ -785,7 +800,8 @@ export default function ExamRoomView({
   const mathFieldRef = useRef(null);
   const essayTextareaRef = useRef(null);
   const essayFormulaFieldRef = useRef(null);
-  const [fillInputMode, setFillInputMode] = useState('visual');
+  const [fillDescExpanded, setFillDescExpanded] = useState(false);
+  const [fillDescriptionDraft, setFillDescriptionDraft] = useState('');
   const [essayPreviewMode, setEssayPreviewMode] = useState('preview');
   const [essayFormulaDraft, setEssayFormulaDraft] = useState('');
   const [mathLiveReady, setMathLiveReady] = useState(false);
@@ -1507,7 +1523,8 @@ export default function ExamRoomView({
 
   useEffect(() => {
     let cancelled = false;
-    const needsMathLive = fillInputMode === 'visual' || essayPreviewMode === 'formula-pad';
+    const isBlankQuestion = Boolean(currentQ?.type?.includes('填空') && !currentQ?.options?.length);
+    const needsMathLive = isBlankQuestion || essayPreviewMode === 'formula-pad';
     if (!needsMathLive || !currentQ || currentQ.options?.length) return undefined;
     Promise.all([import('mathlive'), import('mathlive/fonts.css')]).then(() => {
       if (!cancelled) setMathLiveReady(true);
@@ -1515,21 +1532,26 @@ export default function ExamRoomView({
       if (!cancelled) setMathLiveReady(false);
     });
     return () => { cancelled = true; };
-  }, [currentQIndex, currentQ?.type, Boolean(currentQ?.options?.length), fillInputMode, essayPreviewMode]);
+  }, [currentQIndex, currentQ?.type, Boolean(currentQ?.options?.length), essayPreviewMode]);
 
   useEffect(() => {
-    setFillInputMode(currentQ?.type?.includes('填空') ? 'visual' : 'description');
+    setFillDescExpanded(false);
+    setFillDescriptionDraft('');
     setEssayPreviewMode('preview');
   }, [currentQIndex]);
 
   useEffect(() => {
+    if (fillDescExpanded) fillAnswerInputRef.current?.focus();
+  }, [fillDescExpanded]);
+
+  useEffect(() => {
     const field = mathFieldRef.current;
-    if (!currentQ?.type?.includes('填空') || fillInputMode !== 'visual' || !mathLiveReady || !field) return undefined;
+    if (!currentQ?.type?.includes('填空') || !mathLiveReady || !field) return undefined;
     if (field.value !== candidateDraft) field.value = candidateDraft;
     const syncAnswer = () => handleUpdateAnswer(field.value);
     field.addEventListener('input', syncAnswer);
     return () => field.removeEventListener('input', syncAnswer);
-  }, [candidateDraft, currentQIndex, currentQ?.type, fillInputMode, mathLiveReady]);
+  }, [candidateDraft, currentQIndex, currentQ?.type, mathLiveReady]);
 
   useEffect(() => {
     const field = essayFormulaFieldRef.current;
@@ -1845,11 +1867,37 @@ export default function ExamRoomView({
     handleUpdateAnswer(cur ? `${cur}\n${normalized}` : normalized);
   };
 
+  const handleClearFillAnswer = () => {
+    const field = mathFieldRef.current;
+    if (field) field.value = '';
+    setFillDescriptionDraft('');
+    handleUpdateAnswer('', currentQIndex, { aiTranscription: '' });
+  };
+
+  const handleToggleFillKeyboard = () => {
+    const field = mathFieldRef.current;
+    if (!field) return;
+    field.focus();
+    field.executeCommand('toggleVirtualKeyboard');
+  };
+
+  const insertFillMathSnippet = (snippetLatex) => {
+    const field = mathFieldRef.current;
+    if (!field || !snippetLatex) return;
+    field.focus();
+    field.insert(snippetLatex, {
+      selectionMode: snippetLatex.includes('\\placeholder{}') ? 'placeholder' : 'after',
+      focus: true
+    });
+  };
+
   // Call real model_core AI scribe
-  const handleTriggerAIScribe = async () => {
+  // rawOverride: 填空题「文字描述」面板传入的独立描述草稿；主观题沿用 candidateDraft。
+  const handleTriggerAIScribe = async (rawOverride) => {
     if (scribeRequestInFlightRef.current) return;
-    if (!candidateDraft.trim()) {
-      showExamToast('请先在左侧输入考生的速记或草稿内容。', 'warn');
+    const rawDraft = typeof rawOverride === 'string' ? rawOverride : candidateDraft;
+    if (!rawDraft.trim()) {
+      showExamToast(currentQ?.type?.includes('填空') ? '请先用文字描述你的答案。' : '请先在左侧输入考生的速记或草稿内容。', 'warn');
       return;
     }
     scribeRequestInFlightRef.current = true;
@@ -1859,7 +1907,7 @@ export default function ExamRoomView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          rawDraft: candidateDraft,
+          rawDraft,
           mathProblem: `${stripAnswerMaterial(currentQ.prompt)} ${currentQ.mathExpression || ''}`,
           questionType: currentQ.type
         })
@@ -1880,7 +1928,7 @@ export default function ExamRoomView({
           aiTranscription: transcription,
           stepScores: nextStepScores
         });
-        if (currentQ.type?.includes('填空')) setFillInputMode('visual');
+        if (currentQ.type?.includes('填空')) setFillDescExpanded(false);
         else setEssayPreviewMode('preview');
         showExamToast('✨ 转写结果已同步到本题答案，请检查公式后继续作答', 'success');
       } else {
@@ -3118,58 +3166,141 @@ export default function ExamRoomView({
         )}
         {/* If Blank Fill */}
         {currentQ.type?.includes('填空') && !currentQ.options?.length && (
-          <section className="bg-surface-container-lowest rounded-xl p-space-xl shadow-sm border border-outline-variant/40 space-y-space-md">
-            <div>
-              <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">填写答案，或用文字描述后转成公式：</h3>
-              <p className="text-body-sm text-on-surface-variant mt-1">可输入公式或文字描述；转换优先使用数学符号，例如“x 大于 5 且小于 7”→5&lt;x&lt;7，“p 大于 1 或 p 小于 2”→p&gt;1 ∨ p&lt;2。只做转写，不推导答案。</p>
-            </div>
-            <div className="space-y-3">
-              <div className="inline-flex rounded-lg bg-surface-container-low p-1 border border-outline-variant/30" role="tablist" aria-label="答案输入方式">
-                <button type="button" role="tab" aria-selected={fillInputMode === 'visual'} onClick={() => setFillInputMode('visual')}
-                  className={`px-3 py-1.5 rounded-md text-label-md transition ${fillInputMode === 'visual' ? 'bg-surface-container-lowest text-primary shadow-sm font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}>
-                  公式编辑
-                </button>
-                <button type="button" role="tab" aria-selected={fillInputMode === 'description'} onClick={() => setFillInputMode('description')}
-                  className={`px-3 py-1.5 rounded-md text-label-md transition ${fillInputMode === 'description' ? 'bg-surface-container-lowest text-primary shadow-sm font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}>
-                  文字描述
-                </button>
+          <section className="bg-surface-container-lowest rounded-xl p-space-xl shadow-sm border border-outline-variant/40 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">填写答案</h3>
+                {candidateDraft.trim() ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-secondary text-[11px] font-semibold">
+                    <span className="material-symbols-outlined text-[13px]">check_circle</span>
+                    已记录
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold">未作答</span>
+                )}
               </div>
-              {fillInputMode === 'visual' ? (
-                <div className="rounded-lg border border-outline-variant/50 bg-surface-container-low px-4 py-3 focus-within:ring-2 focus-within:ring-primary focus-within:bg-surface-container-lowest">
-                  {mathLiveReady ? (
-                    <>
-                      <math-field
-                        ref={mathFieldRef}
-                        virtual-keyboard-mode="onfocus"
-                        smart-fence
-                        aria-label="可视化公式答案编辑器"
-                        className="exam-math-field block w-full min-h-12 bg-transparent text-xl text-on-surface outline-none"
-                        style={{ display: 'block', width: '100%', minWidth: '360px', boxSizing: 'border-box', minHeight: '48px', padding: '4px 0', '--caret-color': 'var(--color-primary, #3825d8)' }}
-                      />
-                      <div className="mt-1 text-label-sm text-on-surface-variant">点击后可用屏幕公式键盘，也可直接使用键盘输入；公式会自动排版。</div>
-                    </>
-                  ) : <div className="py-3 text-body-sm text-on-surface-variant">正在加载公式编辑器…</div>}
-                </div>
+              <div className="flex items-center gap-1.5">
+                {candidateDraft.trim() && (
+                  <button
+                    type="button"
+                    onClick={handleClearFillAnswer}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">delete</span>
+                    清空
+                  </button>
+                )}
+                {mathLiveReady && (
+                  <button
+                    type="button"
+                    onClick={handleToggleFillKeyboard}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-outline-variant/40 text-label-sm text-on-surface hover:bg-surface-container hover:border-primary/40 transition cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px]">keyboard</span>
+                    屏幕公式键盘
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-outline-variant/50 bg-surface-container-low px-4 py-3 text-[22px] focus-within:ring-2 focus-within:ring-primary focus-within:bg-surface-container-lowest transition">
+              {mathLiveReady ? (
+                <>
+                  <math-field
+                    ref={mathFieldRef}
+                    virtual-keyboard-mode="onfocus"
+                    smart-fence
+                    placeholder={'\\text{输入答案，例如 }\\frac{1}{2}'}
+                    aria-label="可视化公式答案编辑器"
+                    style={{ display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: '56px', padding: '4px 0', '--caret-color': 'var(--color-primary, #3825d8)' }}
+                  />
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-outline-variant/30 pt-2">
+                    <span className="mr-1 text-label-sm text-on-surface-variant">常用符号</span>
+                    {FILL_SYMBOL_SHORTCUTS.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        title={item.title}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => insertFillMathSnippet(item.latex)}
+                        className="inline-flex h-7 min-w-[2rem] items-center justify-center px-2 rounded-md border border-outline-variant/40 bg-surface-container-lowest text-label-sm text-on-surface hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                    <span className="ml-auto text-label-sm text-on-surface-variant hidden sm:inline">支持键盘直接输入，公式自动排版</span>
+                  </div>
+                </>
               ) : (
-                <textarea
-                  ref={fillAnswerInputRef}
-                  value={candidateDraft}
-                  onChange={(e) => handleUpdateAnswer(e.target.value)}
-                  placeholder="用文字描述答案，例如：x 大于 5 且小于 7、根号二分之一"
-                  rows={3}
-                  className="w-full px-4 py-3 bg-surface-container-low rounded-lg font-body-md text-body-md border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary focus:bg-surface-container-lowest resize-y"
-                />
+                <div className="py-4 text-body-sm text-on-surface-variant">正在加载公式编辑器…</div>
               )}
+            </div>
+
+            {!fillDescExpanded ? (
               <button
                 type="button"
-                onClick={handleTriggerAIScribe}
-                disabled={isScribing || !candidateDraft.trim()}
-                className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label-md rounded-lg shadow-xs hover:bg-primary-container transition cursor-pointer disabled:opacity-50"
+                aria-expanded={false}
+                onClick={() => setFillDescExpanded(true)}
+                className="inline-flex items-center gap-1.5 text-label-md text-primary hover:underline cursor-pointer"
               >
-                <span className={`material-symbols-outlined text-[17px] ${isScribing ? 'animate-spin' : ''}`}>{isScribing ? 'progress_activity' : 'auto_fix_high'}</span>
-                <span>{isScribing ? 'AI 正在转写…' : 'AI 转成公式并填入答案'}</span>
+                <span className="material-symbols-outlined text-[17px]">keyboard_alt</span>
+                不会输入公式？用文字描述，让 AI 转成公式
               </button>
-            </div>
+            ) : (
+              <div className="rounded-lg border border-dashed border-outline-variant/60 bg-surface-container-low/60 p-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-label-md text-label-md text-on-surface font-semibold">文字描述 → AI 转成公式（只做转写，不推导答案）</span>
+                  <button
+                    type="button"
+                    aria-expanded={true}
+                    onClick={() => setFillDescExpanded(false)}
+                    className="inline-flex items-center gap-0.5 shrink-0 text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">expand_less</span>
+                    收起
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-label-sm text-on-surface-variant">示例</span>
+                  {FILL_DESC_EXAMPLES.map((example) => (
+                    <button
+                      key={example}
+                      type="button"
+                      onClick={() => setFillDescriptionDraft(example)}
+                      className="px-2 py-0.5 rounded-full border border-outline-variant/50 bg-surface-container-lowest text-label-sm text-on-surface-variant hover:text-primary hover:border-primary/50 transition cursor-pointer"
+                    >
+                      {example}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  ref={fillAnswerInputRef}
+                  value={fillDescriptionDraft}
+                  onChange={(e) => setFillDescriptionDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && fillDescriptionDraft.trim() && !isScribing) {
+                      e.preventDefault();
+                      handleTriggerAIScribe(fillDescriptionDraft);
+                    }
+                  }}
+                  placeholder="用文字描述答案，例如：x 大于 5 且小于 7、根号二分之一"
+                  rows={2}
+                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg font-body-md text-body-md border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleTriggerAIScribe(fillDescriptionDraft)}
+                    disabled={isScribing || !fillDescriptionDraft.trim()}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label-md rounded-lg shadow-xs hover:bg-primary-container transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                  >
+                    <span className={`material-symbols-outlined text-[17px] ${isScribing ? 'animate-spin' : ''}`}>{isScribing ? 'progress_activity' : 'auto_fix_high'}</span>
+                    <span>{isScribing ? 'AI 正在转写…' : 'AI 转成公式并填入答案'}</span>
+                  </button>
+                  <span className="text-label-sm text-on-surface-variant">转写结果会填入上方答案框，可继续核对修改</span>
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -3278,7 +3409,7 @@ export default function ExamRoomView({
                     <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                       <button
                         type="button"
-                        onClick={handleTriggerAIScribe}
+                        onClick={() => handleTriggerAIScribe()}
                         disabled={isScribing}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-primary text-on-primary font-label-md rounded-lg shadow-xs hover:bg-primary-container transition cursor-pointer disabled:opacity-50 whitespace-nowrap"
                       >
@@ -3287,7 +3418,6 @@ export default function ExamRoomView({
                         </span>
                         <span>{isScribing ? 'AI 规范排版转录中...' : '⚡ AI 规范转录 (帮写不帮算)'}</span>
                       </button>
-
                       <button
                         type="button"
                         onClick={() => {
@@ -3337,14 +3467,15 @@ export default function ExamRoomView({
                       <div className="flex-1 p-space-md bg-surface-container-low rounded-lg space-y-space-sm border border-outline-variant/30 overflow-x-auto leading-relaxed min-h-[260px]">
                         {essayPreviewMode === 'formula-pad' ? (mathLiveReady ? (
                           <div className="space-y-3">
-                            <math-field
-                              ref={essayFormulaFieldRef}
-                              virtual-keyboard-mode="onfocus"
-                              smart-fence
-                              aria-label="可视化公式输入器"
-                              className="exam-math-field block w-full min-h-32 bg-surface-container-lowest rounded-lg border border-outline-variant/40 px-3 text-lg text-on-surface outline-none"
-                              style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: '128px', padding: '8px 12px', '--caret-color': 'var(--color-primary, #3825d8)' }}
-                            />
+                            <div className="min-h-32 rounded-lg border border-outline-variant/40 bg-surface-container-lowest text-lg text-on-surface focus-within:ring-2 focus-within:ring-primary overflow-x-auto">
+                              <math-field
+                                ref={essayFormulaFieldRef}
+                                virtual-keyboard-mode="onfocus"
+                                smart-fence
+                                aria-label="可视化公式输入器"
+                                style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: '128px', padding: '8px 12px', '--caret-color': 'var(--color-primary, #3825d8)' }}
+                              />
+                            </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-label-sm text-on-surface-variant">
                                 在此用键盘或屏幕公式面板拼写公式，点击右侧按钮安全插入到左侧光标处（不会覆盖中文步骤）。
@@ -3435,7 +3566,7 @@ export default function ExamRoomView({
                       </button>
                       <button
                         type="button"
-                        onClick={handleTriggerAIScribe}
+                        onClick={() => handleTriggerAIScribe()}
                         disabled={isScribing || !candidateDraft.trim()}
                         className="inline-flex items-center gap-1 px-space-md py-1 bg-surface text-primary border border-primary-fixed-dim hover:bg-surface-container font-label-md text-label-md rounded transition cursor-pointer disabled:opacity-45"
                       >

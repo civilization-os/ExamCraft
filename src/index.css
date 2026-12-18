@@ -236,8 +236,8 @@
 }
 
 /* Keep the exam formula editor focused on entering the answer itself. */
-math-field.exam-math-field::part(virtual-keyboard-toggle),
-math-field.exam-math-field::part(menu-toggle) {
+math-field::part(virtual-keyboard-toggle),
+math-field::part(menu-toggle) {
   display: none !important;
 }
 

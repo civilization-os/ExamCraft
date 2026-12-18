@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.2"><img src="https://img.shields.io/badge/Release-v1.13.2-blue.svg?logo=github" alt="Release v1.13.2"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.3"><img src="https://img.shields.io/badge/Release-v1.13.3-blue.svg?logo=github" alt="Release v1.13.3"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0012 修复考场模式 B「AI 规范代笔」转录结果被清空、公式编辑串扰及空踩分栏占位问题 (v1.13.2) 🆕
+### 0.0013 填空题作答区体验重构：修复 MathLive 工具栏残留、收敛双模式输入并补齐状态反馈 (v1.13.3) 🆕
+- **修复公式编辑器内置工具栏图标残留与样式失效（`ExamRoomView.jsx` / `index.css`）**：React 18 会把自定义元素 `<math-field>` 的 `className` 写成 `className` 属性而非 `class`，导致隐藏 MathLive 键盘/菜单按钮与尺寸样式的规则全部未命中；改为全局 `math-field::part(...)` 隐藏内置工具栏，并将主观题公式输入器样式迁至外层容器修复。
+- **填空题输入流程收敛为「公式编辑为主 + 文字描述折叠辅助」**：取消对等双 Tab，默认即所见即所得公式区，新增占位提示、常用符号快捷条（√、分式、≤、≥、≠、∈、∪、∩、∞、π）与「屏幕公式键盘」开关；「用文字描述」改为按需展开的辅助面板（示例 chips、自动聚焦、描述草稿与最终答案分离、`Ctrl/Cmd+Enter` 快捷转写）。
+- **状态反馈与移动端适配补齐**：新增「已记录 / 未作答」徽章、清空按钮与转写覆盖提示；去掉 MathLive 写死的 `minWidth: 360px`，390px 窄屏不再横向溢出。
+
+### 0.0012 修复考场模式 B「AI 规范代笔」转录结果被清空、公式编辑串扰及空踩分栏占位问题 (v1.13.2)
 - **解决点击「AI 规范转录」后右侧预览瞬间被覆盖为空白的核心 Bug**：`handleTriggerAIScribe` 同步答案时连带持久化 `aiTranscription` 与 `stepScores`，防止 `currentQ` 刷新触发 `useEffect` 重置 `scribedLatex`。
 - **公式输入器与中文推导彻底解耦**：右侧「排版预览」支持草稿与 AI 转录结果即时渲染；「公式输入器」提供独立 MathLive 拼写区并精准插入 `$...$` / `$$...$$` 到左侧光标处，绝不破坏多行中文步骤，推导工具坞同步改为光标位置插入。
 - **清理空踩分栏与冗余按钮**：无踩分点时隐藏空标题，消除大片留白，并提供「复制 LaTeX 源码」与「再次规范整理」。
