@@ -841,6 +841,10 @@ export default function ExamRoomView({
       return saved >= 0.35 && saved <= 0.72 ? saved : 0.56;
     } catch { return 0.56; }
   });
+  const splitWorkspaceRef = useRef(null);
+  const [scratchpadDraftRevision, setScratchpadDraftRevision] = useState(0);
+  const [examResetCounter, setExamResetCounter] = useState(0);
+
   useEffect(() => {
     setOcrSessionMap({});
     setIsOcrPreviewExpanded(false);
@@ -856,8 +860,6 @@ export default function ExamRoomView({
     error: ''
   };
   const activeOcrPage = activeOcrSession.pages[activeOcrSession.activePageIdx] || activeOcrSession.pages[0] || null;
-  const [scratchpadDraftRevision, setScratchpadDraftRevision] = useState(0);
-  const [examResetCounter, setExamResetCounter] = useState(0);
   const questionMarksStorageKey = `examcraft_question_marks_${activePaper?.id || 'paper'}`;
   const getQuestionMarkKey = (question, index) => `qmark_${index}_${question?.id || question?.num || 'question'}`;
   const normalizeSavedQuestionMarks = (savedKeys) => {
@@ -1173,7 +1175,6 @@ export default function ExamRoomView({
   const examWalletBalance = modelUsageStatus?.balance?.balances?.find((item) => item.currency === 'CNY')
     || modelUsageStatus?.balance?.balances?.[0];
 
-  const splitWorkspaceRef = useRef(null);
   const handleUpdateAnswer = (val, targetIndex = currentQIndex, extraFields = null) => {
     if (isSealed || sealedRef.current) return;
     if (targetIndex === currentQIndex) {
@@ -3668,7 +3669,7 @@ export default function ExamRoomView({
                           </div>
                           {activeOcrSession.recognizedSummary && (
                             <span className="text-label-sm text-on-surface-variant">
-                              {activeOcrSession.recognizedSummary}
+                              {activeOcrSession.recognizedSummary.replace(/\$([^$]+)\$/g, '$1')}
                             </span>
                           )}
                         </div>

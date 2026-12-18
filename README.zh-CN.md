@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.0"><img src="https://img.shields.io/badge/Release-v1.13.0-blue.svg?logo=github" alt="Release v1.13.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.1"><img src="https://img.shields.io/badge/Release-v1.13.1-blue.svg?logo=github" alt="Release v1.13.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,7 @@
 
 ## 🌟 核心功能特色
 
-### 0.0011 考场模式 A 实装：本地手写答卷上传、PDF 逐页栅格化与多模态识图誊录 (v1.13.0) 🆕
+### 0.0011 考场模式 A 实装：本地手写答卷上传、PDF 逐页栅格化与多模态识图誊录 (v1.13.1) 🆕
 - **右侧「点击上传手写答题卷 / 选择本地图像」完整落地（`ExamRoomView.jsx` / `examHandwritingOcr.js`）**：支持本地选图、文件拖拽及 `Ctrl+V` 粘贴截图，支持多图与 `PDF`（前端自动栅格化前 4 页并抽取文本层，单文件最大 `20MB`），配备实景缩略图、原图放大、90° 旋转矫正与「去阴影增强」扫描滤镜。
 - **手写答卷多模态 OCR 后端接口（`POST /api/model/ocr-exam-answer`）**：兼容 OpenAI / DeepSeek Flash、Gemini Official 与 Anthropic 视觉模型，忠实提取手写公式、积分/矩阵与分步推导为规范 Markdown/LaTeX，坚守「**帮写不帮算**」纪律，绝不代解或修正考生错误。
 - **智能安全回填与模式 B 联动**：当前题为空时识图后自动填入并同步预览，已有草稿时不强行覆盖，提供「覆盖填入」「追加到末尾」与「转入模式 B 微调编辑」。
