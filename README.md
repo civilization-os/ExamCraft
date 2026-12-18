@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.1"><img src="https://img.shields.io/badge/Release-v1.13.1-blue.svg?logo=github" alt="Release v1.13.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.2"><img src="https://img.shields.io/badge/Release-v1.13.2-blue.svg?logo=github" alt="Release v1.13.2"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0011 考场模式 A 实装：本地手写答卷上传、PDF 逐页栅格化与多模态识图誊录 (v1.13.1) 🆕
+### 0.0012 修复考场模式 B「AI 规范代笔」转录结果被清空、公式编辑串扰及空踩分栏占位问题 (v1.13.2) 🆕
+- **修复 AI 转录后右侧预览立刻被重置清空的核心 Bug（`ExamRoomView.jsx`）**：`handleTriggerAIScribe` 同步更新答案时同时写入 `aiTranscription` 与 `stepScores`，彻底解决 `useEffect([currentQIndex, currentQ])` 触发回写时把刚生成好的 `scribedLatex` 覆盖为空字符串的问题。
+- **右侧新增「实时草稿预览 + 独立公式输入器」双标签**：左侧输入手写草稿即可在右侧实时渲染公式；切换到「公式输入器」使用 MathLive 屏幕公式键盘后可选择插入行内 `$...$` 或独立块级 `$$...$$` 到左侧光标处，不再强行覆写整段含中文推导的草稿；`MathDerivationDock` 推导语工具坞同步支持光标位置精准插入。
+- **清理无效 UI 占位**：仅在存在踩分项时展示「AI 阅卷踩分点预估自核」，移除空标题大片留白与重复失效按钮，改为实用的「复制 LaTeX 源码」与「再次规范整理」。
+
+### 0.0011 考场模式 A 实装：本地手写答卷上传、PDF 逐页栅格化与多模态识图誊录 (v1.13.1)
 - **真实可用的本地手写答卷传图 / 拖拽 / 粘贴识图（`ExamRoomView.jsx` / `src/utils/examHandwritingOcr.js`）**：考场模式 A 右侧交互区正式落地，支持点击「选择本地图像」、拖拽文件、以及直接 `Ctrl+V` 粘贴剪贴板截图，兼容 `JPG / PNG / WEBP` 图片与 `PDF`（通过 `pdfjs-dist` 自动栅格化前 4 页并抽取可用文本层），支持单次多页（最多 4 页）上传与实时缩略图切换、放大查看、90° 顺时针旋转与「去阴影增强」滤镜（自动漂白纸面黄底阴影、强化手写笔迹对比度）。
 - **多模态手写公式视觉誊录接口（`POST /api/model/ocr-exam-answer` / `api-router.js`）**：新增视觉 OCR 后端路由，统一兼容 OpenAI 兼容协议 / DeepSeek Flash 多模态、Gemini Official 与 Anthropic 图像格式；严格遵循「**帮写不帮算**」考场学术诚信准则，100% 忠实识别手写变量、符号、分式、积分、矩阵与分步推导，涂改线忽略、模糊字迹标记 `[字迹待确认]` 并附字迹提醒（`warnings`），绝不代算或篡改考生原稿。
 - **识图结果与作答状态无缝联动**：识别出清晰 LaTeX 后，若当前题未作答则自动填入本题作答区并同步渲染预览；若已有作答则提供 **「覆盖填入本题作答」**、**「追加到现有答案末尾」** 及 **「转入模式 B 微调编辑」**。
