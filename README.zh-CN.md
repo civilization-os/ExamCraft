@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.3"><img src="https://img.shields.io/badge/Release-v1.13.3-blue.svg?logo=github" alt="Release v1.13.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.4"><img src="https://img.shields.io/badge/Release-v1.13.4-blue.svg?logo=github" alt="Release v1.13.4"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0013 填空题作答区体验重构：修复 MathLive 工具栏残留、收敛双模式输入并补齐状态反馈 (v1.13.3) 🆕
+### 0.0014 填空题作答区视觉精修：答题纸风格输入面板与一体化符号工具栏 (v1.13.4) 🆕
+- **融掉 MathLive 默认外观（`index.css` / `ExamRoomView.jsx`）**：覆盖 MathLive 自带的系统白色背景、细边框与焦点 outline，文字颜色与光标颜色统一跟随学院墨蓝主题 token，深浅色模式均协调。
+- **重做作答区视觉层次**：标题栏增加图标与圆点状态徽章，输入区改为柔和内嵌的答题纸面板（聚焦时主色描边 + 柔光环）；移除 MathLive 中文占位符，改用 HTML 轻量占位提示（「输入答案 · 例如 x > 2」）。
+- **符号条与辅助入口精致化**：常用符号改为无边框轻量按键并把分式做成 a/b 分式小图形，「屏幕公式键盘」与输入提示并入底部工具条右侧；「用文字描述」改为虚线轻量入口卡，展开面板统一主色浅底风格。
+
+### 0.0013 填空题作答区体验重构：修复 MathLive 工具栏残留、收敛双模式输入并补齐状态反馈 (v1.13.3)
 - **修复公式编辑器内置工具栏图标残留与样式失效（`ExamRoomView.jsx` / `index.css`）**：React 18 会把自定义元素 `<math-field>` 的 `className` 写成 `className` 属性而非 `class`，导致隐藏 MathLive 键盘/菜单按钮与尺寸样式的规则全部未命中；改为全局 `math-field::part(...)` 隐藏内置工具栏，并将主观题公式输入器样式迁至外层容器修复。
 - **填空题输入流程收敛为「公式编辑为主 + 文字描述折叠辅助」**：取消对等双 Tab，默认即所见即所得公式区，新增占位提示、常用符号快捷条（√、分式、≤、≥、≠、∈、∪、∩、∞、π）与「屏幕公式键盘」开关；「用文字描述」改为按需展开的辅助面板（示例 chips、自动聚焦、描述草稿与最终答案分离、`Ctrl/Cmd+Enter` 快捷转写）。
 - **状态反馈与移动端适配补齐**：新增「已记录 / 未作答」徽章、清空按钮与转写覆盖提示；去掉 MathLive 写死的 `minWidth: 360px`，390px 窄屏不再横向溢出。

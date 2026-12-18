@@ -3166,9 +3166,12 @@ export default function ExamRoomView({
         )}
         {/* If Blank Fill */}
         {currentQ.type?.includes('填空') && !currentQ.options?.length && (
-          <section className="bg-surface-container-lowest rounded-xl p-space-xl shadow-sm border border-outline-variant/40 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+          <section className="bg-surface-container-lowest rounded-2xl border border-outline-variant/50 shadow-sm p-5 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-primary/[0.08] text-primary">
+                  <span className="material-symbols-outlined text-[17px]">edit_note</span>
+                </span>
                 <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">填写答案</h3>
                 {candidateDraft.trim() ? (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-secondary text-[11px] font-semibold">
@@ -3176,63 +3179,84 @@ export default function ExamRoomView({
                     已记录
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-semibold">未作答</span>
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-[11px] font-medium">
+                    <span className="h-1.5 w-1.5 rounded-full bg-outline-variant" />
+                    未作答
+                  </span>
                 )}
               </div>
-              <div className="flex items-center gap-1.5">
-                {candidateDraft.trim() && (
-                  <button
-                    type="button"
-                    onClick={handleClearFillAnswer}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">delete</span>
-                    清空
-                  </button>
-                )}
-                {mathLiveReady && (
-                  <button
-                    type="button"
-                    onClick={handleToggleFillKeyboard}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-outline-variant/40 text-label-sm text-on-surface hover:bg-surface-container hover:border-primary/40 transition cursor-pointer"
-                  >
-                    <span className="material-symbols-outlined text-[15px]">keyboard</span>
-                    屏幕公式键盘
-                  </button>
-                )}
-              </div>
+              {candidateDraft.trim() && (
+                <button
+                  type="button"
+                  onClick={handleClearFillAnswer}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">backspace</span>
+                  清空
+                </button>
+              )}
             </div>
 
-            <div className="rounded-lg border border-outline-variant/50 bg-surface-container-low px-4 py-3 text-[22px] focus-within:ring-2 focus-within:ring-primary focus-within:bg-surface-container-lowest transition">
-              {mathLiveReady ? (
-                <>
-                  <math-field
-                    ref={mathFieldRef}
-                    virtual-keyboard-mode="onfocus"
-                    smart-fence
-                    placeholder={'\\text{输入答案，例如 }\\frac{1}{2}'}
-                    aria-label="可视化公式答案编辑器"
-                    style={{ display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: '56px', padding: '4px 0', '--caret-color': 'var(--color-primary, #3825d8)' }}
-                  />
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-outline-variant/30 pt-2">
-                    <span className="mr-1 text-label-sm text-on-surface-variant">常用符号</span>
-                    {FILL_SYMBOL_SHORTCUTS.map((item) => (
-                      <button
-                        key={item.label}
-                        type="button"
-                        title={item.title}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => insertFillMathSnippet(item.latex)}
-                        className="inline-flex h-7 min-w-[2rem] items-center justify-center px-2 rounded-md border border-outline-variant/40 bg-surface-container-lowest text-label-sm text-on-surface hover:border-primary/50 hover:text-primary transition cursor-pointer"
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                    <span className="ml-auto text-label-sm text-on-surface-variant hidden sm:inline">支持键盘直接输入，公式自动排版</span>
+            <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low/70 overflow-hidden transition focus-within:border-primary/45 focus-within:bg-surface-container-lowest focus-within:ring-4 focus-within:ring-primary/[0.06]">
+              <div className="relative px-4 pt-3 pb-1 text-[22px]">
+                {mathLiveReady ? (
+                  <>
+                    {!candidateDraft.trim() && (
+                      <div aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-[15px] text-on-surface-variant/50 select-none">
+                        输入答案
+                        <span className="text-on-surface-variant/30">·</span>
+                        <span>例如</span>
+                        <span className="font-serif italic">x</span>
+                        <span>&gt;</span>
+                        <span className="font-serif">2</span>
+                      </div>
+                    )}
+                    <math-field
+                      ref={mathFieldRef}
+                      virtual-keyboard-mode="onfocus"
+                      smart-fence
+                      aria-label="可视化公式答案编辑器"
+                      style={{ position: 'relative', display: 'block', width: '100%', minWidth: 0, boxSizing: 'border-box', minHeight: '48px', padding: '4px 0', '--caret-color': 'rgb(var(--ec-primary))' }}
+                    />
+                  </>
+                ) : (
+                  <div className="py-2 text-body-sm text-on-surface-variant">正在加载公式编辑器…</div>
+                )}
+              </div>
+              {mathLiveReady && (
+                <div className="flex flex-wrap items-center gap-1 border-t border-outline-variant/40 bg-surface-container/40 px-2.5 py-1.5">
+                  <span className="hidden sm:inline pl-1 pr-1 text-[11px] font-medium text-on-surface-variant/80">常用符号</span>
+                  {FILL_SYMBOL_SHORTCUTS.map((item) => (
+                    <button
+                      key={item.label}
+                      type="button"
+                      title={item.title}
+                      aria-label={item.title}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => insertFillMathSnippet(item.latex)}
+                      className="inline-flex h-7 min-w-[1.9rem] items-center justify-center rounded-md px-1.5 font-serif text-[15px] leading-none text-on-surface/75 hover:bg-primary/[0.08] hover:text-primary active:scale-95 transition cursor-pointer"
+                    >
+                      {item.label === 'a/b' ? (
+                        <span aria-hidden="true" className="inline-flex flex-col items-center justify-center font-serif italic text-[11px] leading-[1.05]">
+                          <span>a</span>
+                          <span className="my-[1px] h-px w-3 bg-current" />
+                          <span>b</span>
+                        </span>
+                      ) : item.label}
+                    </button>
+                  ))}
+                  <div className="ml-auto flex items-center gap-1">
+                    <span className="hidden md:inline px-1 text-[11px] text-on-surface-variant/55">键盘直接输入 · 自动排版</span>
+                    <button
+                      type="button"
+                      onClick={handleToggleFillKeyboard}
+                      className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-label-sm text-on-surface-variant hover:bg-primary/[0.06] hover:text-primary transition cursor-pointer"
+                    >
+                      <span className="material-symbols-outlined text-[16px]">keyboard</span>
+                      <span className="hidden sm:inline">屏幕公式键盘</span>
+                    </button>
                   </div>
-                </>
-              ) : (
-                <div className="py-4 text-body-sm text-on-surface-variant">正在加载公式编辑器…</div>
+                </div>
               )}
             </div>
 
@@ -3241,33 +3265,38 @@ export default function ExamRoomView({
                 type="button"
                 aria-expanded={false}
                 onClick={() => setFillDescExpanded(true)}
-                className="inline-flex items-center gap-1.5 text-label-md text-primary hover:underline cursor-pointer"
+                className="group inline-flex items-center gap-2 rounded-lg border border-dashed border-outline-variant/60 bg-surface-container-low/30 px-3 py-2 text-label-sm text-on-surface-variant hover:border-primary/45 hover:bg-primary/[0.03] hover:text-primary transition cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[17px]">keyboard_alt</span>
-                不会输入公式？用文字描述，让 AI 转成公式
+                <span className="material-symbols-outlined text-[17px] text-primary/80 group-hover:text-primary">keyboard_alt</span>
+                <span>不会输入公式？用文字描述，让 AI 转成公式</span>
+                <span className="material-symbols-outlined text-[16px] opacity-50 group-hover:translate-x-0.5 transition-transform">chevron_right</span>
               </button>
             ) : (
-              <div className="rounded-lg border border-dashed border-outline-variant/60 bg-surface-container-low/60 p-3 space-y-2.5">
+              <div className="rounded-xl border border-primary/20 bg-primary/[0.03] p-3.5 space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-label-md text-label-md text-on-surface font-semibold">文字描述 → AI 转成公式（只做转写，不推导答案）</span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="material-symbols-outlined text-[17px] text-primary">auto_fix_high</span>
+                    <span className="text-label-md text-on-surface font-semibold truncate">文字描述转公式</span>
+                    <span className="hidden sm:inline text-[11px] text-on-surface-variant">仅做转写，不推导答案</span>
+                  </div>
                   <button
                     type="button"
                     aria-expanded={true}
                     onClick={() => setFillDescExpanded(false)}
-                    className="inline-flex items-center gap-0.5 shrink-0 text-label-sm text-on-surface-variant hover:text-on-surface cursor-pointer"
+                    className="inline-flex items-center gap-0.5 shrink-0 rounded-md px-1.5 py-0.5 text-label-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[16px]">expand_less</span>
                     收起
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-label-sm text-on-surface-variant">示例</span>
+                  <span className="text-[11px] text-on-surface-variant/70">试试</span>
                   {FILL_DESC_EXAMPLES.map((example) => (
                     <button
                       key={example}
                       type="button"
                       onClick={() => setFillDescriptionDraft(example)}
-                      className="px-2 py-0.5 rounded-full border border-outline-variant/50 bg-surface-container-lowest text-label-sm text-on-surface-variant hover:text-primary hover:border-primary/50 transition cursor-pointer"
+                      className="px-2.5 py-1 rounded-full border border-outline-variant/50 bg-surface-container-lowest text-label-sm text-on-surface-variant hover:border-primary/50 hover:text-primary transition cursor-pointer"
                     >
                       {example}
                     </button>
@@ -3285,19 +3314,19 @@ export default function ExamRoomView({
                   }}
                   placeholder="用文字描述答案，例如：x 大于 5 且小于 7、根号二分之一"
                   rows={2}
-                  className="w-full px-3 py-2 bg-surface-container-lowest rounded-lg font-body-md text-body-md border border-outline-variant/40 focus:outline-none focus:ring-2 focus:ring-primary resize-y"
+                  className="w-full px-3 py-2.5 bg-surface-container-lowest rounded-lg font-body-md text-body-md border border-outline-variant/50 focus:outline-none focus:border-primary/60 focus:ring-4 focus:ring-primary/[0.08] resize-y transition"
                 />
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
                     onClick={() => handleTriggerAIScribe(fillDescriptionDraft)}
                     disabled={isScribing || !fillDescriptionDraft.trim()}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-primary text-on-primary font-label-md rounded-lg shadow-xs hover:bg-primary-container transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-primary text-on-primary font-label-md rounded-lg shadow-xs hover:bg-primary-container transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                   >
                     <span className={`material-symbols-outlined text-[17px] ${isScribing ? 'animate-spin' : ''}`}>{isScribing ? 'progress_activity' : 'auto_fix_high'}</span>
                     <span>{isScribing ? 'AI 正在转写…' : 'AI 转成公式并填入答案'}</span>
                   </button>
-                  <span className="text-label-sm text-on-surface-variant">转写结果会填入上方答案框，可继续核对修改</span>
+                  <span className="text-label-sm text-on-surface-variant/80">结果会填入上方答案框，可继续核对修改</span>
                 </div>
               </div>
             )}
@@ -3473,7 +3502,7 @@ export default function ExamRoomView({
                                 virtual-keyboard-mode="onfocus"
                                 smart-fence
                                 aria-label="可视化公式输入器"
-                                style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: '128px', padding: '8px 12px', '--caret-color': 'var(--color-primary, #3825d8)' }}
+                                style={{ display: 'block', width: '100%', boxSizing: 'border-box', minHeight: '128px', padding: '8px 12px', '--caret-color': 'rgb(var(--ec-primary))' }}
                               />
                             </div>
                             <div className="flex flex-wrap items-center justify-between gap-2">

@@ -235,7 +235,22 @@
   font-weight: 700;
 }
 
-/* Keep the exam formula editor focused on entering the answer itself. */
+/* Blend the MathLive editor into the exam answer surface. */
+math-field {
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  color: rgb(var(--ec-on-surface)) !important;
+  outline: none !important;
+  font-family: inherit;
+}
+
+math-field:focus,
+math-field:focus-within {
+  outline: none !important;
+}
+
+/* Hide MathLive built-in toolbar buttons; the exam UI provides its own controls. */
 math-field::part(virtual-keyboard-toggle),
 math-field::part(menu-toggle) {
   display: none !important;
