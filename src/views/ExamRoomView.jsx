@@ -29,6 +29,10 @@ import {
 import { useExamSessionStore, hydrateQuestionsWithAnswers } from '../stores/useExamSessionStore';
 import { getToken } from '../utils/auth';
 import { showAppToast } from '../utils/toast';
+import {
+  prepareHandwritingUploadFiles,
+  renderHandwritingCanvasUrl
+} from '../utils/examHandwritingOcr';
 
 const prefersSplitExamLayout = () => {
   try { return window.matchMedia('(min-width: 1024px)').matches && localStorage.getItem('examcraft_exam_default_layout') !== 'stacked'; }
@@ -788,6 +792,16 @@ export default function ExamRoomView({
   const [scribedLatex, setScribedLatex] = useState(currentQ?.aiTranscription || '');
   const [stepScores, setStepScores] = useState(currentQ?.stepScores || []);
 
+  // Mode A: Handwritten image / PDF OCR upload state (per question)
+  const ocrFileInputRef = useRef(null);
+  const ocrRequestInFlightRef = useRef(false);
+  const [ocrSessionMap, setOcrSessionMap] = useState({});
+  const [isOcrProcessing, setIsOcrProcessing] = useState(false);
+  const [ocrStageLabel, setOcrStageLabel] = useState('');
+  const [isOcrDragOver, setIsOcrDragOver] = useState(false);
+  const [enhanceScanEnabled, setEnhanceScanEnabled] = useState(true);
+  const [isOcrPreviewExpanded, setIsOcrPreviewExpanded] = useState(false);
+
   useEffect(() => {
     if (currentQ) {
       setCandidateDraft(currentQ.userAnswer || '');
@@ -827,7 +841,21 @@ export default function ExamRoomView({
       return saved >= 0.35 && saved <= 0.72 ? saved : 0.56;
     } catch { return 0.56; }
   });
-  const splitWorkspaceRef = useRef(null);
+  useEffect(() => {
+    setOcrSessionMap({});
+    setIsOcrPreviewExpanded(false);
+  }, [activePaper?.id, examResetCounter]);
+
+  const activeOcrSession = ocrSessionMap[currentQKey] || {
+    pages: [],
+    pdfExtractedText: '',
+    resultLatex: '',
+    recognizedSummary: '',
+    warnings: [],
+    activePageIdx: 0,
+    error: ''
+  };
+  const activeOcrPage = activeOcrSession.pages[activeOcrSession.activePageIdx] || activeOcrSession.pages[0] || null;
   const [scratchpadDraftRevision, setScratchpadDraftRevision] = useState(0);
   const [examResetCounter, setExamResetCounter] = useState(0);
   const questionMarksStorageKey = `examcraft_question_marks_${activePaper?.id || 'paper'}`;
@@ -1145,14 +1173,20 @@ export default function ExamRoomView({
   const examWalletBalance = modelUsageStatus?.balance?.balances?.find((item) => item.currency === 'CNY')
     || modelUsageStatus?.balance?.balances?.[0];
 
-  const handleUpdateAnswer = (val, targetIndex = currentQIndex) => {
+  const splitWorkspaceRef = useRef(null);
+  const handleUpdateAnswer = (val, targetIndex = currentQIndex, extraFields = null) => {
     if (isSealed || sealedRef.current) return;
-    if (targetIndex === currentQIndex) setCandidateDraft(val);
+    if (targetIndex === currentQIndex) {
+      setCandidateDraft(val);
+      if (extraFields && typeof extraFields.aiTranscription === 'string') {
+        setScribedLatex(extraFields.aiTranscription);
+      }
+    }
     const now = Date.now();
     setQuestionList((prev) => {
       const next = prev.map((q, idx) =>
         idx === targetIndex
-          ? { ...q, userAnswer: val, status: val.trim() ? 'answered' : 'unanswered', updatedAt: now }
+          ? { ...q, userAnswer: val, ...(extraFields || {}), status: val.trim() ? 'answered' : 'unanswered', updatedAt: now }
           : q
       );
       if (activePaper?.id) {
@@ -1555,6 +1589,212 @@ export default function ExamRoomView({
     }
     if (isTimerRunning && !isSealed) handleSealExam();
     onExit();
+  };
+
+  // Mode A: Handwritten image / PDF OCR upload + multimodal recognition
+  const updateOcrSession = (qKey, updater) => {
+    setOcrSessionMap((prev) => {
+      const current = prev[qKey] || {
+        pages: [],
+        pdfExtractedText: '',
+        resultLatex: '',
+        recognizedSummary: '',
+        warnings: [],
+        activePageIdx: 0,
+        error: ''
+      };
+      const patch = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, [qKey]: { ...current, ...patch } };
+    });
+  };
+
+  const recognizeOcrPages = async (targetKey, pages, pdfExtractedText, targetQuestion, targetIndex) => {
+    if (ocrRequestInFlightRef.current || isSealed || sealedRef.current) return;
+    if ((!pages || pages.length === 0) && !String(pdfExtractedText || '').trim()) {
+      showExamToast('请先上传清晰的手写答卷图片或 PDF 文件', 'warn');
+      return;
+    }
+    ocrRequestInFlightRef.current = true;
+    setIsOcrProcessing(true);
+    setOcrStageLabel('正在调用视觉模型忠实识图转写…');
+    updateOcrSession(targetKey, { error: '' });
+    try {
+      const res = await fetch('/api/model/ocr-exam-answer', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          images: (pages || []).map((p) => p.processedDataUrl),
+          pdfExtractedText,
+          mathProblem: `${stripAnswerMaterial(targetQuestion?.prompt || '')} ${targetQuestion?.mathExpression || ''}`.trim(),
+          questionType: targetQuestion?.type || '',
+          fileName: pages?.[0]?.name || ''
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.data) {
+        const message = data?.error || '手写答卷识图失败，请检查模型配置或图像清晰度后重试';
+        updateOcrSession(targetKey, { error: message });
+        showExamToast(message, 'warn');
+        return;
+      }
+
+      const resultLatex = String(data.data.latex || '').trim();
+      const recognizedSummary = String(data.data.recognizedSummary || '').trim();
+      const warnings = Array.isArray(data.data.warnings) ? data.data.warnings : [];
+
+      updateOcrSession(targetKey, {
+        resultLatex,
+        recognizedSummary,
+        warnings,
+        error: resultLatex ? '' : '未在图像中识别到明确的作答笔迹，请确认图像方向或清晰度后重试。'
+      });
+
+      if (!resultLatex) {
+        showExamToast('未识别到清晰的作答笔迹，可尝试旋转方向或关闭/开启去阴影增强后重识。', 'warn');
+        return;
+      }
+
+      const existingAnswer = String(targetQuestion?.userAnswer || '').trim();
+      if (!existingAnswer) {
+        handleUpdateAnswer(resultLatex, targetIndex, { aiTranscription: resultLatex });
+        showExamToast('✨ 已完成手写答卷识图，并自动填入本题作答区', 'success');
+      } else {
+        showExamToast('✨ 已识别手写答卷内容，可一键「覆盖填入」或「追加到末尾」', 'success');
+      }
+    } catch (err) {
+      const message = `手写答卷识图请求失败：${err.message}`;
+      updateOcrSession(targetKey, { error: message });
+      showExamToast(message, 'warn');
+    } finally {
+      ocrRequestInFlightRef.current = false;
+      setIsOcrProcessing(false);
+      setOcrStageLabel('');
+    }
+  };
+
+  const handleOcrFilesSelected = async (fileList, { append = false } = {}) => {
+    if (isSealed || sealedRef.current) {
+      showExamToast('试卷已封卷交卷，无法修改作答', 'warn');
+      return;
+    }
+    if (!fileList || fileList.length === 0) return;
+    const targetKey = currentQKey;
+    const targetQuestion = currentQ;
+    const targetIndex = currentQIndex;
+
+    setIsOcrProcessing(true);
+    setOcrStageLabel('正在读取文件并优化卷面对比度…');
+    updateOcrSession(targetKey, { error: '' });
+    try {
+      const prepared = await prepareHandwritingUploadFiles(fileList, { enhance: enhanceScanEnabled });
+      prepared.notices.forEach((notice) => showExamToast(notice, 'info'));
+
+      const existing = append ? (ocrSessionMap[targetKey]?.pages || []) : [];
+      const combinedPages = [...existing, ...prepared.pages].slice(0, 4);
+      const combinedPdfText = [append ? (ocrSessionMap[targetKey]?.pdfExtractedText || '') : '', prepared.pdfExtractedText]
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+
+      updateOcrSession(targetKey, {
+        pages: combinedPages,
+        pdfExtractedText: combinedPdfText,
+        activePageIdx: append ? existing.length : 0,
+        error: ''
+      });
+
+      setIsOcrProcessing(false);
+      await recognizeOcrPages(targetKey, combinedPages, combinedPdfText, targetQuestion, targetIndex);
+    } catch (err) {
+      setIsOcrProcessing(false);
+      setOcrStageLabel('');
+      updateOcrSession(targetKey, { error: err.message });
+      showExamToast(err.message, 'warn');
+    }
+  };
+
+  const handleOcrRotatePage = async (pageIdx) => {
+    const targetKey = currentQKey;
+    const page = activeOcrSession.pages[pageIdx];
+    if (!page || isOcrProcessing) return;
+    const nextRot = (Number(page.rotationDeg || 0) + 90) % 360;
+    try {
+      const nextUrl = await renderHandwritingCanvasUrl(page.rawDataUrl, {
+        rotationDeg: nextRot,
+        enhance: enhanceScanEnabled
+      });
+      const nextPages = activeOcrSession.pages.map((p, idx) =>
+        idx === pageIdx ? { ...p, rotationDeg: nextRot, processedDataUrl: nextUrl } : p
+      );
+      updateOcrSession(targetKey, { pages: nextPages });
+      showExamToast('已顺时针旋转 90°，可点击「重新识图」刷新提取结果', 'info');
+    } catch (err) {
+      showExamToast(`图像旋转失败：${err.message}`, 'warn');
+    }
+  };
+
+  const handleOcrToggleEnhance = async () => {
+    const nextEnhance = !enhanceScanEnabled;
+    setEnhanceScanEnabled(nextEnhance);
+    const pages = activeOcrSession.pages || [];
+    if (pages.length === 0) return;
+    try {
+      const updatedPages = await Promise.all(
+        pages.map(async (p) => ({
+          ...p,
+          processedDataUrl: await renderHandwritingCanvasUrl(p.rawDataUrl, {
+            rotationDeg: p.rotationDeg || 0,
+            enhance: nextEnhance
+          })
+        }))
+      );
+      updateOcrSession(currentQKey, { pages: updatedPages });
+    } catch (err) {
+      showExamToast(`切换扫描增强失败：${err.message}`, 'warn');
+    }
+  };
+
+  const handleOcrRemovePage = (pageIdx) => {
+    const nextPages = (activeOcrSession.pages || []).filter((_, idx) => idx !== pageIdx);
+    const nextActiveIdx = Math.max(0, Math.min(activeOcrSession.activePageIdx, nextPages.length - 1));
+    updateOcrSession(currentQKey, {
+      pages: nextPages,
+      activePageIdx: nextActiveIdx,
+      ...(nextPages.length === 0 ? { resultLatex: '', recognizedSummary: '', warnings: [], error: '', pdfExtractedText: '' } : {})
+    });
+  };
+
+  const handleOcrClearAll = () => {
+    updateOcrSession(currentQKey, {
+      pages: [],
+      pdfExtractedText: '',
+      resultLatex: '',
+      recognizedSummary: '',
+      warnings: [],
+      activePageIdx: 0,
+      error: ''
+    });
+    setIsOcrPreviewExpanded(false);
+  };
+
+  const handleOcrApplyToAnswer = (mode = 'replace') => {
+    const text = String(activeOcrSession.resultLatex || '').trim();
+    if (!text) return;
+    const nextVal = mode === 'append' && candidateDraft.trim()
+      ? `${candidateDraft.trim()}\n\n${text}`
+      : text;
+    handleUpdateAnswer(nextVal, currentQIndex, { aiTranscription: nextVal });
+    showExamToast(mode === 'append' ? '✨ 识图内容已追加到当前作答末尾' : '✨ 识图内容已覆盖填入本题作答', 'success');
+  };
+
+  const handleOcrSwitchToScribe = () => {
+    const text = String(activeOcrSession.resultLatex || '').trim();
+    if (text && !candidateDraft.trim()) {
+      handleUpdateAnswer(text, currentQIndex, { aiTranscription: text });
+    } else if (text) {
+      setScribedLatex(text);
+    }
+    setAnswerMode('ai-scribe');
   };
 
   // Call real model_core AI scribe
@@ -3091,19 +3331,58 @@ export default function ExamRoomView({
 
             {/* Panel: Mode A (OCR) */}
             {answerMode === 'ocr' && (
-              <div className="flex flex-col space-y-space-md bg-surface-container-lowest rounded-xl p-space-xl shadow-sm border border-outline-variant/40">
-                <div className="flex items-center justify-between pb-space-md border-b border-surface-container">
+              <div
+                onPaste={(e) => {
+                  const files = Array.from(e.clipboardData?.files || []).filter((f) => f.type?.startsWith('image/'));
+                  if (files.length > 0) {
+                    e.preventDefault();
+                    handleOcrFilesSelected(files, { append: activeOcrSession.pages.length > 0 });
+                  }
+                }}
+                className="flex flex-col space-y-space-md bg-surface-container-lowest rounded-xl p-space-lg sm:p-space-xl shadow-sm border border-outline-variant/40"
+              >
+                <input
+                  ref={ocrFileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf"
+                  multiple
+                  onChange={(e) => {
+                    const chosen = Array.from(e.target.files || []);
+                    e.target.value = '';
+                    if (chosen.length > 0) {
+                      handleOcrFilesSelected(chosen, { append: activeOcrSession.pages.length > 0 });
+                    }
+                  }}
+                  className="hidden"
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-space-md border-b border-surface-container">
                   <div>
                     <h3 className="font-headline-sm text-headline-sm text-on-surface font-semibold">
                       拍照/扫描草稿纸作答交卷
                     </h3>
                     <p className="font-body-sm text-body-sm text-on-surface-variant">
-                      支持使用手持设备直接扫码拍照并极速回传同步，或本地上传清晰草稿图片。
+                      本地上传清晰手写照片、PDF 扫描件或直接 Ctrl+V 粘贴截图，AI 将忠实提取公式与步骤（帮写不帮算）。
                     </p>
                   </div>
-                  <span className="px-2 py-1 bg-surface-container text-on-surface-variant font-label-mono text-label-mono rounded">
-                    支持 JPG, PNG, PDF (最大 20MB)
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleOcrToggleEnhance}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border font-label-sm text-label-sm transition cursor-pointer ${
+                        enhanceScanEnabled
+                          ? 'bg-primary-fixed/40 border-primary-fixed-dim text-primary font-semibold'
+                          : 'bg-surface-container border-outline-variant/40 text-on-surface-variant'
+                      }`}
+                      title="自动滤除拍照黄底阴影、增强手写笔迹对比度"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">auto_fix_normal</span>
+                      <span>去阴影增强 {enhanceScanEnabled ? '已开启' : '已关闭'}</span>
+                    </button>
+                    <span className="px-2 py-1 bg-surface-container text-on-surface-variant font-label-mono text-label-mono rounded">
+                      支持 JPG, PNG, PDF (最大 20MB)
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-space-lg">
@@ -3117,37 +3396,330 @@ export default function ExamRoomView({
                         微信/浏览器扫码拍照
                       </div>
                       <div className="font-body-sm text-body-sm text-on-surface-variant">
-                        同步设备：已授权考生手机端
+                        手机拍好后传到电脑，可在右侧直接拖拽或 Ctrl+V 粘贴识图
                       </div>
                     </div>
                   </div>
 
-                  {/* Drag & Upload Dropzone */}
-                  <label className="md:col-span-2 flex flex-col items-center justify-center p-space-xl bg-surface-container-low rounded-xl border-2 border-dashed border-primary-fixed-dim hover:border-primary transition cursor-pointer text-center space-y-space-sm group">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={() => showExamToast('手写草稿照片已上传并完成梯形倾斜校正与公式提取！', 'success')}
-                      className="hidden"
-                    />
-                    <div className="w-12 h-12 rounded-full bg-primary-fixed flex items-center justify-center text-primary group-hover:scale-110 transition">
-                      <span className="material-symbols-outlined text-[28px]">cloud_upload</span>
-                    </div>
-                    <div className="space-y-1">
-                      <div className="font-label-md text-label-md text-on-surface font-semibold">
-                        点击上传手写答题卷或将文件拖曳至此
+                  {/* Drag & Upload Dropzone / Live Preview Workspace */}
+                  <div className="md:col-span-2 flex flex-col space-y-space-md">
+                    {activeOcrSession.pages.length === 0 ? (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        aria-label="点击上传手写答题卷或将文件拖曳至此"
+                        onClick={() => !isOcrProcessing && !isSealed && ocrFileInputRef.current?.click()}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && !isOcrProcessing && !isSealed) {
+                            e.preventDefault();
+                            ocrFileInputRef.current?.click();
+                          }
+                        }}
+                        onDragEnter={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isSealed) setIsOcrDragOver(true);
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isSealed) setIsOcrDragOver(true);
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!e.currentTarget.contains(e.relatedTarget)) {
+                            setIsOcrDragOver(false);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsOcrDragOver(false);
+                          const droppedFiles = e.dataTransfer?.files;
+                          if (droppedFiles && droppedFiles.length > 0) {
+                            handleOcrFilesSelected(droppedFiles, { append: false });
+                          }
+                        }}
+                        className={`flex-1 min-h-[210px] flex flex-col items-center justify-center p-space-xl rounded-xl border-2 border-dashed transition text-center space-y-space-sm group ${
+                          isOcrDragOver
+                            ? 'bg-primary-fixed/30 border-primary scale-[1.01]'
+                            : 'bg-surface-container-low border-primary-fixed-dim hover:border-primary'
+                        } ${isSealed ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
+                      >
+                        <div className="w-12 h-12 rounded-full bg-primary-fixed flex items-center justify-center text-primary group-hover:scale-110 transition">
+                          <span className={`material-symbols-outlined text-[28px] ${isOcrProcessing ? 'animate-spin' : ''}`}>
+                            {isOcrProcessing ? 'progress_activity' : 'cloud_upload'}
+                          </span>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="font-label-md text-label-md text-on-surface font-semibold">
+                            {isOcrProcessing
+                              ? (ocrStageLabel || '正在处理手写答卷图像…')
+                              : isOcrDragOver
+                                ? '松开鼠标即可上传并开始识图'
+                                : '点击上传手写答题卷或将文件拖曳至此'}
+                          </div>
+                          <div className="font-body-sm text-body-sm text-on-surface-variant">
+                            支持多张图片或 PDF（最多 4 页），自动滤除背景阴影并忠实提取手写算式
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={isOcrProcessing || isSealed}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            ocrFileInputRef.current?.click();
+                          }}
+                          className="mt-2 px-space-lg py-1.5 bg-surface text-on-surface font-label-md text-label-md rounded border border-outline-variant shadow-sm hover:bg-surface-container transition cursor-pointer disabled:opacity-50"
+                        >
+                          选择本地图像
+                        </button>
                       </div>
-                      <div className="font-body-sm text-body-sm text-on-surface-variant">
-                        算法将实时矫正倾斜、滤除背景阴影并提取标准算式
+                    ) : (
+                      <div
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!isSealed) setIsOcrDragOver(true);
+                        }}
+                        onDragLeave={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          if (!e.currentTarget.contains(e.relatedTarget)) {
+                            setIsOcrDragOver(false);
+                          }
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setIsOcrDragOver(false);
+                          const droppedFiles = e.dataTransfer?.files;
+                          if (droppedFiles && droppedFiles.length > 0) {
+                            handleOcrFilesSelected(droppedFiles, { append: true });
+                          }
+                        }}
+                        className={`flex flex-col space-y-space-md p-space-md rounded-xl border transition ${
+                          isOcrDragOver ? 'bg-primary-fixed/20 border-primary' : 'bg-surface-container-low border-outline-variant/40'
+                        }`}
+                      >
+                        {/* Top Toolbar + Thumbnails */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                            {activeOcrSession.pages.map((page, idx) => (
+                              <div
+                                key={page.id}
+                                className={`relative group shrink-0 rounded-lg border overflow-hidden transition ${
+                                  idx === activeOcrSession.activePageIdx
+                                    ? 'border-primary ring-2 ring-primary/30'
+                                    : 'border-outline-variant/50 opacity-80 hover:opacity-100'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => updateOcrSession(currentQKey, { activePageIdx: idx })}
+                                  className="block w-16 h-16 bg-surface cursor-pointer"
+                                  title={page.name}
+                                >
+                                  <img
+                                    src={page.processedDataUrl}
+                                    alt={page.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOcrRemovePage(idx)}
+                                  disabled={isOcrProcessing}
+                                  className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-surface-container-highest text-on-surface border border-outline-variant flex items-center justify-center text-[11px] opacity-90 hover:bg-error hover:text-on-error transition cursor-pointer"
+                                  title="移除此页"
+                                >
+                                  ×
+                                </button>
+                              </div>
+                            ))}
+                            {activeOcrSession.pages.length < 4 && (
+                              <button
+                                type="button"
+                                onClick={() => ocrFileInputRef.current?.click()}
+                                disabled={isOcrProcessing || isSealed}
+                                className="w-16 h-16 shrink-0 rounded-lg border border-dashed border-outline-variant hover:border-primary flex flex-col items-center justify-center text-on-surface-variant hover:text-primary transition cursor-pointer bg-surface-container-lowest"
+                                title="继续追加答卷页"
+                              >
+                                <span className="material-symbols-outlined text-[20px]">add_photo_alternate</span>
+                                <span className="text-[10px]">加一页</span>
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleOcrRotatePage(activeOcrSession.activePageIdx)}
+                              disabled={isOcrProcessing || !activeOcrPage}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface border border-outline-variant/60 font-label-sm text-label-sm text-on-surface hover:bg-surface-container transition cursor-pointer disabled:opacity-50"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">rotate_right</span>
+                              <span>旋转 90°</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setIsOcrPreviewExpanded((v) => !v)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface border border-outline-variant/60 font-label-sm text-label-sm text-on-surface hover:bg-surface-container transition cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">
+                                {isOcrPreviewExpanded ? 'zoom_in_map' : 'zoom_out_map'}
+                              </span>
+                              <span>{isOcrPreviewExpanded ? '收起原图' : '放大原图'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleOcrClearAll}
+                              disabled={isOcrProcessing}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-surface border border-outline-variant/60 font-label-sm text-label-sm text-error hover:bg-error-container/20 transition cursor-pointer disabled:opacity-50"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">delete_outline</span>
+                              <span>清空重传</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => recognizeOcrPages(
+                                currentQKey,
+                                activeOcrSession.pages,
+                                activeOcrSession.pdfExtractedText,
+                                currentQ,
+                                currentQIndex
+                              )}
+                              disabled={isOcrProcessing || isSealed}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-semibold shadow-sm hover:bg-primary-container transition cursor-pointer disabled:opacity-50"
+                            >
+                              <span className={`material-symbols-outlined text-[15px] ${isOcrProcessing ? 'animate-spin' : ''}`}>
+                                {isOcrProcessing ? 'progress_activity' : 'document_scanner'}
+                              </span>
+                              <span>{isOcrProcessing ? '正在识图…' : '重新识图提取'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Active Image Preview */}
+                        {activeOcrPage && (
+                          <div className="rounded-lg border border-outline-variant/30 bg-surface-container-lowest overflow-hidden">
+                            <div className="flex items-center justify-between px-3 py-1.5 bg-surface-container/60 border-b border-outline-variant/20 text-label-sm text-on-surface-variant">
+                              <span className="truncate font-mono text-[11px]">{activeOcrPage.name}</span>
+                              <span>{activeOcrSession.activePageIdx + 1} / {activeOcrSession.pages.length}</span>
+                            </div>
+                            <div className={`flex items-center justify-center p-2 bg-white overflow-auto ${isOcrPreviewExpanded ? 'max-h-[460px]' : 'max-h-[210px]'}`}>
+                              <img
+                                src={activeOcrPage.processedDataUrl}
+                                alt={activeOcrPage.name}
+                                className="max-w-full max-h-full object-contain rounded"
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="mt-2 px-space-lg py-1.5 bg-surface text-on-surface font-label-md text-label-md rounded border border-outline-variant shadow-sm hover:bg-surface-container transition"
-                    >
-                      选择本地图像
-                    </button>
-                  </label>
+                    )}
+
+                    {/* OCR Status / Error / Result Panel */}
+                    {isOcrProcessing && activeOcrSession.pages.length > 0 && (
+                      <div className="flex items-center gap-2.5 p-space-md rounded-xl bg-primary-fixed/25 border border-primary-fixed-dim text-primary text-body-sm">
+                        <span className="material-symbols-outlined text-[18px] animate-spin">progress_activity</span>
+                        <span>{ocrStageLabel || '正在调用视觉模型识别手写步骤与公式…'}</span>
+                      </div>
+                    )}
+
+                    {activeOcrSession.error && !isOcrProcessing && (
+                      <div className="flex items-start justify-between gap-3 p-space-md rounded-xl bg-error-container/25 border border-error/40 text-error text-body-sm">
+                        <div className="flex items-start gap-2">
+                          <span className="material-symbols-outlined text-[18px] mt-0.5">warning</span>
+                          <span>{activeOcrSession.error}</span>
+                        </div>
+                        {activeOcrSession.pages.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => recognizeOcrPages(
+                              currentQKey,
+                              activeOcrSession.pages,
+                              activeOcrSession.pdfExtractedText,
+                              currentQ,
+                              currentQIndex
+                            )}
+                            className="shrink-0 px-2.5 py-1 rounded bg-surface text-error border border-error/40 font-label-sm hover:bg-error-container/20 cursor-pointer"
+                          >
+                            重试识别
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {activeOcrSession.resultLatex && !isOcrProcessing && (
+                      <div className="p-space-md rounded-xl bg-surface-container-low border border-outline-variant/40 space-y-space-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className="material-symbols-outlined text-[18px] text-secondary">fact_check</span>
+                            <span className="font-label-md text-label-md font-semibold text-on-surface">
+                              手写答卷识别结果（忠实原文）
+                            </span>
+                            {candidateDraft.trim() === activeOcrSession.resultLatex.trim() && (
+                              <span className="px-2 py-0.5 rounded bg-secondary-fixed text-on-secondary-fixed font-label-sm text-[11px] font-semibold">
+                                ✓ 已同步至本题作答
+                              </span>
+                            )}
+                          </div>
+                          {activeOcrSession.recognizedSummary && (
+                            <span className="text-label-sm text-on-surface-variant">
+                              {activeOcrSession.recognizedSummary}
+                            </span>
+                          )}
+                        </div>
+
+                        {activeOcrSession.warnings?.length > 0 && (
+                          <div className="px-3 py-2 rounded-lg bg-tertiary-fixed/30 border border-tertiary-fixed text-on-tertiary-fixed text-label-sm space-y-0.5">
+                            {activeOcrSession.warnings.map((w, i) => (
+                              <div key={i}>• 字迹提醒：{w}</div>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="p-space-md rounded-lg bg-surface-container-lowest border border-outline-variant/30 overflow-x-auto leading-relaxed">
+                          <MathMarkdown content={activeOcrSession.resultLatex} className="text-on-surface" />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          {candidateDraft.trim() && candidateDraft.trim() !== activeOcrSession.resultLatex.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => handleOcrApplyToAnswer('append')}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-surface border border-outline-variant font-label-sm text-label-sm text-on-surface hover:bg-surface-container transition cursor-pointer"
+                            >
+                              <span className="material-symbols-outlined text-[15px]">playlist_add</span>
+                              <span>追加到现有答案末尾</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleOcrApplyToAnswer('replace')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-primary text-on-primary font-label-sm text-label-sm font-semibold hover:bg-primary-container transition cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">check</span>
+                            <span>
+                              {candidateDraft.trim() === activeOcrSession.resultLatex.trim()
+                                ? '再次同步至本题答案'
+                                : '覆盖填入本题作答'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleOcrSwitchToScribe}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded bg-surface text-primary border border-primary-fixed-dim font-label-sm text-label-sm hover:bg-surface-container transition cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined text-[15px]">tune</span>
+                            <span>转入模式 B 微调编辑</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

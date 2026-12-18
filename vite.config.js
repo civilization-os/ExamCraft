@@ -10,8 +10,8 @@ export default defineConfig({
       name: 'model-core-api-middleware',
       configureServer(server) {
         const app = express();
-        app.use(express.json({ limit: '5mb' }));
-        app.use(express.urlencoded({ limit: '5mb', extended: true }));
+        app.use(express.json({ limit: '25mb' }));
+        app.use(express.urlencoded({ limit: '25mb', extended: true }));
         app.use('/api', apiRouter);
         server.middlewares.use(app);
       }

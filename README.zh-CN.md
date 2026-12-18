@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.12.1"><img src="https://img.shields.io/badge/Release-v1.12.1-blue.svg?logo=github" alt="Release v1.12.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.0"><img src="https://img.shields.io/badge/Release-v1.13.0-blue.svg?logo=github" alt="Release v1.13.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0010 标准试卷库与随书测验彻底分离：节测 / 章测 / 期中 / 期末直挂课本 (v1.12.1) 🆕
+### 0.0011 考场模式 A 实装：本地手写答卷上传、PDF 逐页栅格化与多模态识图誊录 (v1.13.0) 🆕
+- **右侧「点击上传手写答题卷 / 选择本地图像」完整落地（`ExamRoomView.jsx` / `examHandwritingOcr.js`）**：支持本地选图、文件拖拽及 `Ctrl+V` 粘贴截图，支持多图与 `PDF`（前端自动栅格化前 4 页并抽取文本层，单文件最大 `20MB`），配备实景缩略图、原图放大、90° 旋转矫正与「去阴影增强」扫描滤镜。
+- **手写答卷多模态 OCR 后端接口（`POST /api/model/ocr-exam-answer`）**：兼容 OpenAI / DeepSeek Flash、Gemini Official 与 Anthropic 视觉模型，忠实提取手写公式、积分/矩阵与分步推导为规范 Markdown/LaTeX，坚守「**帮写不帮算**」纪律，绝不代解或修正考生错误。
+- **智能安全回填与模式 B 联动**：当前题为空时识图后自动填入并同步预览，已有草稿时不强行覆盖，提供「覆盖填入」「追加到末尾」与「转入模式 B 微调编辑」。
+
+### 0.0010 标准试卷库与随书测验彻底分离：节测 / 章测 / 期中 / 期末直挂课本 (v1.12.1)
 - **大卷与随书小测彻底解耦**：自习室生成的节测（挂在 `topic.quizzes`）、章测（挂在 `chapter.quizzes`）、期中/期末考（挂在 `book.exams`）全部独立保存在对应课本内，不再混入「标准试卷库」并自动清理历史未拷贝的练测残留。
 - **四级随书测验中心与显式 `COPY 到试卷库`**：在课本新增「随书测验」抽屉与节测卡片，可随时开考/重考、查看历次成绩和上次诊断报告；只有当用户主动点击 **「COPY 到试卷库 / 复制到试卷库」** 时，才复制一份独立副本到标准试卷库。
 - **无缝返回原课本**：在随书测验考场退出或交卷看完报告后，直接回到正在学习的原课本，不打断学习上下文。

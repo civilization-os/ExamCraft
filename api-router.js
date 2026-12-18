@@ -558,13 +558,14 @@ function createTrackedChatModel(operation, config = currentConfig) {
     'scratchpad.write-draw': 2048,
     'scratchpad.format-assist': 1024,
     'exam.answer-transcription': 1536,
+    'exam.ocr-transcription': 4096,
     'exam.sample-generation': 2048,
     'exam.question-inspect': 4096,
     'exam.question-grade': 4096,
     'exam.question-explain': 4096
   };
   const requestedMaxTokens = Number(config.maxTokens) || 4096;
-  const heavyBatchOps = new Set(['exam.chunk-parse', 'exam.batch-parse', 'exam.submission-diagnosis', 'exam.full-analysis', 'course.outline-generation']);
+  const heavyBatchOps = new Set(['exam.chunk-parse', 'exam.batch-parse', 'exam.submission-diagnosis', 'exam.full-analysis', 'course.outline-generation', 'exam.ocr-transcription']);
   const effectiveTimeoutMs = heavyBatchOps.has(operation)
     ? Math.max(Number(config.timeoutMs) || 30000, 120000)
     : (Number(config.timeoutMs) || 45000);
@@ -583,7 +584,7 @@ function createTrackedChatModel(operation, config = currentConfig) {
       : operation === 'exam.submission-diagnosis'
         ? Math.min(Math.max(requestedMaxTokens, 16384), 384000)
       : Math.min(requestedMaxTokens, outputCaps[operation] || 4096),
-    ...((operation === 'exam.chunk-parse' || operation === 'course.outline-generation' || operation === 'course.topic-explain') ? { temperature: Math.min(Number(config.temperature) || 0.25, 0.25) } : {})
+    ...((operation === 'exam.chunk-parse' || operation === 'course.outline-generation' || operation === 'course.topic-explain' || operation === 'exam.ocr-transcription') ? { temperature: Math.min(Number(config.temperature) || 0.25, 0.2) } : {})
   });
   const invoke = model.invoke.bind(model);
   model.invoke = (messages, options) => invokeTracked(invoke, model, messages, operation, options);
@@ -2785,6 +2786,122 @@ function parseScribeResponse(content) {
   return { latex: candidate };
 }
 
+function sanitizeBlankLatexOutput(rawLatex) {
+  const normalized = normalizeConjoinedInequality(rawLatex);
+  if (normalized) return normalized;
+  return String(rawLatex || '')
+    .replace(/^\s*(?:(?:由考生草稿誊录|考生草稿|转写结果|识别结果|答案)\s*[:：]\s*)+/u, '')
+    .replace(/【\s*请确认[：:][^】]*】/gu, '')
+    .replace(/^\s*\$\$([\s\S]*?)\$\$\s*$/u, '$1')
+    .replace(/^\s*\$([\s\S]*?)\$\s*$/u, '$1')
+    .replace(/^\s*\\\(([\s\S]*?)\\\)\s*$/u, '$1')
+    .replace(/^\s*\\\[([\s\S]*?)\\\]\s*$/u, '$1')
+    .trim();
+}
+
+function parseBase64ImageDataUrl(dataUrl) {
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || '').trim());
+  if (!match) return null;
+  const mimeType = match[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : match[1].toLowerCase();
+  const data = match[2].replace(/\s+/g, '');
+  if (!data) return null;
+  return { mimeType, data, dataUrl: `data:${mimeType};base64,${data}` };
+}
+
+async function invokeVisionPrompt(operation, { systemInstruction, userPrompt, images = [], config = currentConfig }) {
+  const parsedImages = images.map(parseBase64ImageDataUrl).filter(Boolean);
+  if (config.category === 'official' && config.vendor === 'gemini') {
+    const { GoogleGenAI } = await import('@google/genai');
+    const client = new GoogleGenAI({ apiKey: config.apiKey });
+    const startedAt = Date.now();
+    const syntheticModel = {
+      providerName: 'gemini.official',
+      config: { ...config, modelName: config.modelName }
+    };
+    try {
+      const parts = [
+        { text: userPrompt },
+        ...parsedImages.map((img) => ({ inlineData: { mimeType: img.mimeType, data: img.data } }))
+      ];
+      const rawResponse = await client.models.generateContent({
+        model: config.modelName,
+        contents: [{ role: 'user', parts }],
+        config: {
+          systemInstruction,
+          temperature: Math.min(Number(config.temperature) || 0.2, 0.2),
+          maxOutputTokens: Math.min(Number(config.maxTokens) || 4096, 4096)
+        }
+      });
+      const candidateParts = rawResponse?.candidates?.[0]?.content?.parts || [];
+      const content = candidateParts.filter((p) => !p.thought && p.text).map((p) => p.text).join('') || rawResponse?.text || '';
+      const usageMeta = rawResponse?.usageMetadata;
+      const response = {
+        content,
+        usage: usageMeta ? {
+          inputTokens: Number(usageMeta.promptTokenCount) || 0,
+          outputTokens: Number(usageMeta.candidatesTokenCount) || 0,
+          cachedTokens: Number(usageMeta.cachedContentTokenCount) || 0,
+          totalTokens: Number(usageMeta.totalTokenCount) || 0
+        } : undefined
+      };
+      recordModelUsage(operation, syntheticModel, startedAt, response);
+      return response;
+    } catch (err) {
+      recordModelUsage(operation, syntheticModel, startedAt, null, err);
+      throw err;
+    }
+  }
+
+  const model = createTrackedChatModel(operation, config);
+  const isAnthropic = (config.category === 'official' && config.vendor === 'anthropic') || config.protocol === 'anthropic-compatible';
+  const userContent = isAnthropic
+    ? [
+        ...parsedImages.map((img) => ({
+          type: 'image',
+          source: { type: 'base64', media_type: img.mimeType, data: img.data }
+        })),
+        { type: 'text', text: userPrompt }
+      ]
+    : [
+        { type: 'text', text: userPrompt },
+        ...parsedImages.map((img) => ({
+          type: 'image_url',
+          image_url: { url: img.dataUrl }
+        }))
+      ];
+
+  return model.invoke([
+    { role: 'system', content: systemInstruction },
+    { role: 'user', content: userContent }
+  ]);
+}
+
+function handleModelHttpError(res, err, fallbackMessage) {
+  const providerError = String(err?.message || '');
+  if (/\b402\b|insufficient balance|余额不足/i.test(providerError)) {
+    return res.status(402).json({
+      success: false,
+      error: 'AI 服务账户余额不足，暂时无法处理。请充值或更换可用的 API Key 后重试。'
+    });
+  }
+  if (/\b401\b|unauthorized|invalid api key|无效.*key/i.test(providerError)) {
+    return res.status(401).json({
+      success: false,
+      error: 'AI 服务认证失败，请检查系统设置中的 API Key。'
+    });
+  }
+  if (/image_url|unknown variant|does not support.*image|not.*multimodal|vision.*not support|invalid.*image/i.test(providerError)) {
+    return res.status(400).json({
+      success: false,
+      error: `当前配置的模型（${currentConfig.modelName || '未命名'}）不支持图像多模态输入。请在系统设置切换为支持视觉识图的模型（如 deepseek-flash、Gemini、GPT-4o 或 Qwen-VL）后重试。`
+    });
+  }
+  return res.status(500).json({
+    success: false,
+    error: `${fallbackMessage}${providerError ? `（${providerError.slice(0, 140)}）` : ''}`
+  });
+}
+
 apiRouter.post('/model/ai-scribe', async (req, res) => {
   const { rawDraft, mathProblem, questionType } = req.body;
   const isBlankAnswer = /填空/.test(String(questionType || ''));
@@ -2846,14 +2963,7 @@ ${rawDraft}
     const parsed = parseScribeResponse(response.content);
     if (!Array.isArray(parsed.stepScores)) parsed.stepScores = [];
     if (isBlankAnswer && typeof parsed.latex === 'string') {
-      parsed.latex = normalizeConjoinedInequality(parsed.latex) || parsed.latex
-        .replace(/^\s*(?:(?:由考生草稿誊录|考生草稿|转写结果|答案)\s*[:：]\s*)+/u, '')
-        .replace(/【\s*请确认[：:][^】]*】/gu, '')
-        .replace(/^\s*\$\$([\s\S]*?)\$\$\s*$/u, '$1')
-        .replace(/^\s*\$([\s\S]*?)\$\s*$/u, '$1')
-        .replace(/^\s*\\\(([\s\S]*?)\\\)\s*$/u, '$1')
-        .replace(/^\s*\\\[([\s\S]*?)\\\]\s*$/u, '$1')
-        .trim();
+      parsed.latex = sanitizeBlankLatexOutput(parsed.latex);
       delete parsed.stepScores;
     }
     if (typeof parsed.latex === 'string') parsed.latex = preferMathSymbols(parsed.latex);
@@ -2863,23 +2973,98 @@ ${rawDraft}
       data: parsed
     });
   } catch (err) {
-    const providerError = String(err?.message || '');
-    if (/\b402\b|insufficient balance|余额不足/i.test(providerError)) {
-      return res.status(402).json({
-        success: false,
-        error: 'AI 服务账户余额不足，暂时无法转写。你输入的文字已保留；请为模型服务充值或更换可用的 API Key 后重试。'
-      });
-    }
-    if (/\b401\b|unauthorized|invalid api key|无效.*key/i.test(providerError)) {
-      return res.status(401).json({
-        success: false,
-        error: 'AI 服务认证失败，请检查系统设置中的 API Key。你输入的文字已保留。'
-      });
-    }
-    res.status(500).json({
+    return handleModelHttpError(res, err, 'AI 转写暂时失败，你输入的文字已保留');
+  }
+});
+
+// POST /api/model/ocr-exam-answer
+// 模式 A · 手写答题卷/PDF多模态识图誊录：严格忠实原稿笔迹与公式，严禁代算或改错
+apiRouter.post('/model/ocr-exam-answer', async (req, res) => {
+  const {
+    images = [],
+    pdfExtractedText = '',
+    mathProblem = '',
+    questionType = '',
+    fileName = ''
+  } = req.body || {};
+
+  const isBlankAnswer = /填空/.test(String(questionType || ''));
+  const validImages = Array.isArray(images)
+    ? images.map(parseBase64ImageDataUrl).filter(Boolean).slice(0, 6)
+    : [];
+  const cleanPdfText = String(pdfExtractedText || '').trim().slice(0, 12000);
+
+  if (validImages.length === 0 && !cleanPdfText) {
+    return res.status(400).json({
       success: false,
-      error: 'AI 转写暂时失败，请稍后重试。你输入的文字已保留。'
+      error: '请上传清晰的 JPG/PNG/WEBP 手写答题卷图片，或包含答题内容的 PDF 文件'
     });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: '请先在系统设置中配置支持视觉识别的 API Key'
+    });
+  }
+
+  try {
+    const systemInstruction = `你是考场手写答题卷的高精度多模态 OCR 誊录员（帮写不帮算）。你的唯一任务是“看清图片中考生实际写下的内容并规范转为 Markdown/LaTeX”，绝不是解题。
+
+铁律（违反任意一条都视为严重失职）：
+1. 100% 忠实图像笔迹与原文，严禁根据题目擅自修改符号、数字、正负号、上下限或结论。即便手写稿算错了、抄错题了、只写了一半，也必须原样照录！
+2. 禁止补写考生没写的推理步骤、禁止代算结果、禁止给出评语或解题教学。
+3. 遇到涂抹划掉（删除线/斜杠划除）的内容，忽略被划掉部分，只誊录保留的作答笔迹；若局部实在模糊无法辨认，在对应位置用“[字迹待确认]”占位，并将不确定处简述放入 warnings 数组。
+4. 数学排版规范：多步推导、方程、积分、矩阵、分式等用标准 LaTeX（行内 $...$，独立公式 $$...$$）；非填空题可按行分段保留推导顺序（如“解：...”、“(1) ...”）；选择题若只圈选或写了选项字母，提取对应作答结果。
+5. ${isBlankAnswer
+    ? '本题为【填空题】：直接提取考生填写的最终数学表达式放入 latex（不带“答案：”前缀或外层 $...$/$$...$$ 定界符）。'
+    : '返回严格合法的纯 JSON（不要用 Markdown 代码块包裹多余文字）：{"latex":"忠实识图转写的完整答卷内容（含必要 LaTeX 与换行）","recognizedSummary":"一句话客观概括识别到了几行/几步作答内容","warnings":[]}'}
+`;
+
+    const userPrompt = `【参考原题题干（仅用于辅助辨识手写变量字形，绝不能用原题覆盖或修正考生手写稿）】：
+${mathProblem || '未提供原题'}
+
+${fileName ? `【上传文件名】：${fileName}\n` : ''}${cleanPdfText ? `【PDF 内嵌可选文字层辅助参考】：\n${cleanPdfText}\n\n` : ''}请仔细识别以上 ${validImages.length > 0 ? `${validImages.length} 页手写/扫描答卷图像` : 'PDF 文本'} 中考生实际作答的全部内容，忠实誊录，严禁代算或篡改${isBlankAnswer ? '，并输出合法 JSON：{"latex":"填空答案表达式","recognizedSummary":"识别摘要","warnings":[]}' : '：'}`;
+
+    const response = validImages.length > 0
+      ? await invokeVisionPrompt('exam.ocr-transcription', {
+          systemInstruction,
+          userPrompt,
+          images: validImages.map((img) => img.dataUrl)
+        })
+      : await createTrackedChatModel('exam.ocr-transcription').invoke([
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content: userPrompt }
+        ]);
+
+    const parsed = parseScribeResponse(response.content);
+    let latex = typeof parsed.latex === 'string' ? parsed.latex.trim() : '';
+    if (isBlankAnswer && latex) {
+      latex = sanitizeBlankLatexOutput(latex);
+    }
+    if (latex) {
+      latex = preferMathSymbols(latex);
+    }
+
+    const warnings = Array.isArray(parsed.warnings)
+      ? parsed.warnings.map((w) => String(w || '').trim()).filter(Boolean).slice(0, 6)
+      : [];
+    const recognizedSummary = typeof parsed.recognizedSummary === 'string'
+      ? parsed.recognizedSummary.trim()
+      : '';
+
+    return res.json({
+      success: true,
+      data: {
+        latex,
+        recognizedSummary,
+        warnings,
+        pageCount: validImages.length || 1,
+        model: currentConfig.modelName
+      }
+    });
+  } catch (err) {
+    return handleModelHttpError(res, err, '手写答卷识图失败，请确认图像清晰度或稍后重试');
   }
 });
 
