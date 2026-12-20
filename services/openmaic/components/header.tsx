@@ -45,6 +45,9 @@ export function Header({
   const router = useRouter();
   const searchParams = useSearchParams();
   const exitLabel = t(classroomExitLabelKey(searchParams));
+  const isEmbeddedFrame =
+    searchParams.get('embed') === '1' ||
+    (typeof window !== 'undefined' && window.self !== window.top);
   const courseName = useStageStore((s) => s.stage?.name) || t('workspace.untitledCourse');
 
   if (workbenchControls) {
@@ -75,15 +78,17 @@ export function Header({
     <>
       <header className="h-20 px-8 flex items-center justify-between z-10 bg-transparent gap-4">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <button
-            data-testid="classroom-exit"
-            onClick={() => exitClassroom(router, searchParams)}
-            className="shrink-0 p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
-            title={exitLabel}
-            aria-label={exitLabel}
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+          {!isEmbeddedFrame && (
+            <button
+              data-testid="classroom-exit"
+              onClick={() => exitClassroom(router, searchParams)}
+              className="shrink-0 p-2 rounded-lg text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-700 dark:hover:text-gray-300 transition-colors"
+              title={exitLabel}
+              aria-label={exitLabel}
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
           {/* Title block — hidden when `mode === 'edit'`. Header lives
               inside `PlaybackChromeRoot`, which is unmounted by `Stage`
               once mode flips to 'edit', so in steady state this branch

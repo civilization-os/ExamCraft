@@ -73,6 +73,64 @@ export function buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic })
     .join('\n');
 }
 
+function simpleStableHash(input) {
+  const str = String(input || '');
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < str.length; i += 1) {
+    h1 ^= str.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  return (h1 >>> 0).toString(36);
+}
+
+/**
+ * 为「交卷诊断报告」和「错题手账」生成跨模块一致的视频绑定 Key，
+ * 确保同一道题在报告页生成后，进入错题本直接秒开、不重复生成不重复花钱。
+ */
+export function buildMistakeVideoKey(item) {
+  if (item?.videoKey) return String(item.videoKey);
+  const rawPrompt = String(item?.fullPrompt || item?.prompt || item?.title || '').replace(/\s+/g, ' ').trim();
+  const rawAnswer = String(item?.standardAnswer || '').replace(/\s+/g, ' ').trim();
+  const sig = `${rawPrompt.slice(0, 220)}::${rawAnswer.slice(0, 60)}`;
+  return `mistake::q-${simpleStableHash(sig)}`;
+}
+
+export function buildMistakeOpenMaicPrompt({
+  source = '',
+  subject = '',
+  weakPoint = '',
+  prompt = '',
+  options = [],
+  userAnswer = '',
+  standardAnswer = '',
+  analysis = '',
+  aiInsight = ''
+}) {
+  const optText = Array.isArray(options) && options.length > 0
+    ? `\n选项：\n${options.map((opt, idx) => (typeof opt === 'string' ? `${String.fromCharCode(65 + idx)}. ${opt}` : `${opt?.key || opt?.label || String.fromCharCode(65 + idx)}. ${opt?.text || opt?.content || ''}`)).join('\n')}`
+    : '';
+  const wrongLabel = String(userAnswer || '').trim() || '未作答';
+  const refAnalysis = [aiInsight, analysis].filter(Boolean).join('\n').slice(0, 600);
+  return [
+    '请为下面这道考题/错题生成一节 **3 幕紧凑型「错题精讲互动视频课堂」**（用于考后复盘，切忌泛泛重讲整章教材）：',
+    subject ? `学科：${subject}` : '',
+    source ? `来源试卷：${source}` : '',
+    weakPoint ? `关联考点：${weakPoint}` : '',
+    `原题题干：${String(prompt || '').trim()}`,
+    optText,
+    `考生实际作答：${wrongLabel}`,
+    standardAnswer ? `标准答案：${standardAnswer}` : '',
+    refAnalysis ? `参考解析与诊断：\n${refAnalysis}` : '',
+    '',
+    '硬性结构要求（严格控制为 3 幕）：',
+    '1. 第 1 幕「错因解剖」：用「提问同学」还原考生可能的错误思路或遗漏条件，直接点破「考生作答」具体错在哪一步；若考生答对，则点出本题最容易踩的陷阱。',
+    '2. 第 2 幕「正解板书推导」：主讲老师用清晰分步板书推导出标准答案（规范 LaTeX 公式或代码），标出关键踩分点，并给出一句考场避坑口诀。',
+    '3. 第 3 幕「同型变式检验」：围绕同一考点出 1 道同型变式选择题（附即时答案与点评），当场检验是否真会而非只看懂答案。'
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
 function extractClassroomId(rawInput) {
   const text = String(rawInput || '').trim();
   if (!text) return '';
@@ -325,12 +383,19 @@ export default function OpenMaicClassroomCard({
   bookTitle,
   chapterTitle,
   topic,
+  bindingKeyOverride = '',
+  customPrompt = '',
+  cardTitle = '互动视频课堂',
+  cardDescription = '',
+  defaultExpanded = false,
+  compactMode = false,
+  syncNotesLabel = '板书入笔记',
   targetScene = null,
   onMetaChange,
   onScenesLoaded,
   onSyncNotes
 }) {
-  const topicKey = `${bookId || 'book'}::${topic?.id || topic?.title || 'topic'}`;
+  const topicKey = bindingKeyOverride || `${bookId || 'book'}::${topic?.id || topic?.title || 'topic'}`;
 
   const [overrideBaseUrl, setOverrideBaseUrl] = useState(() => readStoredOverrideBaseUrl());
   const [serverPublicUrl, setServerPublicUrl] = useState('');
@@ -347,10 +412,11 @@ export default function OpenMaicClassroomCard({
   const currentBinding = bindings[topicKey] || {};
   const [draftTopicUrl, setDraftTopicUrl] = useState(currentBinding.classroomId || currentBinding.url || '');
 
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(Boolean(defaultExpanded));
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
+  const [theaterSpacerHeight, setTheaterSpacerHeight] = useState(0);
   const [serverStatus, setServerStatus] = useState('idle');
   const [existingStages, setExistingStages] = useState([]);
   const [isLoadingStages, setIsLoadingStages] = useState(false);
@@ -456,8 +522,8 @@ export default function OpenMaicClassroomCard({
             : 'live';
 
   const generatedPrompt = useMemo(
-    () => buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic }),
-    [subject, bookTitle, chapterTitle, topic]
+    () => (customPrompt && customPrompt.trim() ? customPrompt : buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic })),
+    [customPrompt, subject, bookTitle, chapterTitle, topic]
   );
 
   const updateCurrentBinding = useCallback(
@@ -881,20 +947,46 @@ export default function OpenMaicClassroomCard({
           ? { label: '服务未启动', dot: 'bg-rose-400', text: 'text-rose-700 dark:text-rose-300' }
           : { label: '待生成', dot: 'bg-primary/60', text: 'text-slate-500 dark:text-slate-400' };
 
+  const toggleTheater = useCallback(() => {
+    setIsTheater((prev) => {
+      if (!prev && cardSectionRef.current) {
+        setTheaterSpacerHeight(cardSectionRef.current.getBoundingClientRect().height);
+      }
+      return !prev;
+    });
+  }, []);
+
   const cardNode = (
     <>
-      {isTheater && (
+      {isTheater && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[115] bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
           onClick={() => setIsTheater(false)}
           aria-hidden="true"
-        />
+        />,
+        document.body
+      )}
+
+      {isTheater && (
+        <div
+          style={{ height: theaterSpacerHeight > 0 ? `${theaterSpacerHeight}px` : undefined }}
+          className={`rounded-xl border border-dashed border-primary/30 bg-primary/5 px-4 py-3 text-[12px] text-primary flex items-start justify-between ${theaterSpacerHeight > 0 ? '' : 'min-h-[540px]'}`}
+        >
+          <span>正在页内全屏播放「{topic?.title || '本节互动课堂'}」…</span>
+          <button
+            type="button"
+            onClick={() => setIsTheater(false)}
+            className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-semibold cursor-pointer"
+          >
+            退出全屏
+          </button>
+        </div>
       )}
 
       <section
         ref={cardSectionRef}
         aria-label="OpenMAIC 互动视频课堂"
-        className={`rounded-xl bg-[#fbf8ef] dark:bg-slate-800/60 border border-amber-900/15 dark:border-slate-700/80 shadow-2xs overflow-hidden transition-all ${
+        className={`rounded-xl bg-[#fbf8ef] dark:bg-slate-800/60 border border-amber-900/15 dark:border-slate-700/80 shadow-2xs overflow-hidden transition-[box-shadow,border-color] ${
           isTheater ? 'fixed inset-3 sm:inset-5 z-[120] flex flex-col shadow-2xl border-white/20' : ''
         }`}
       >
@@ -918,7 +1010,7 @@ export default function OpenMaicClassroomCard({
             </button>
             <div className="min-w-0 flex items-center gap-2 flex-wrap">
               <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                互动视频课堂
+                {cardTitle}
               </h2>
               <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-semibold">
                 OpenMAIC
@@ -941,7 +1033,7 @@ export default function OpenMaicClassroomCard({
                   title="把本节互动课堂各幕摘要写入右侧课堂笔记"
                 >
                   <span className="material-symbols-outlined text-[15px]">edit_note</span>
-                  <span className="hidden md:inline">{isSyncingNotes ? '同步中' : '板书入笔记'}</span>
+                  <span className="hidden md:inline">{isSyncingNotes ? '同步中' : syncNotesLabel}</span>
                 </button>
                 <button
                   type="button"
@@ -962,7 +1054,7 @@ export default function OpenMaicClassroomCard({
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsTheater((prev) => !prev)}
+                  onClick={toggleTheater}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors ${
                     isTheater
                       ? 'bg-primary text-on-primary'
@@ -1135,7 +1227,7 @@ export default function OpenMaicClassroomCard({
             )}
 
             {resolvedMode === 'html' && hasOfflineHtml && !activeJobId ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white'}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white')}>
                 <iframe
                   title={`OpenMAIC 离线互动课件 - ${topic?.title || ''}`}
                   src={htmlObjectUrl}
@@ -1174,7 +1266,7 @@ export default function OpenMaicClassroomCard({
                 </button>
               </div>
             ) : hasBoundClassroom && resolvedMode === 'live' ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white'}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white')}>
                 <iframe
                   key={`${embeddedClassroomUrl}-${iframeReloadKey}`}
                   title={`OpenMAIC 核心互动课堂 - ${topic?.title || ''}`}
@@ -1189,10 +1281,14 @@ export default function OpenMaicClassroomCard({
                   <span className="material-symbols-outlined text-[26px]">smart_display</span>
                 </div>
                 <h3 className="text-[16px] font-semibold tracking-tight">
-                  {topic?.title || '本节'} · 互动视频课堂
+                  {topic?.title || cardTitle} · {cardTitle}
                 </h3>
                 <p className="text-[12.5px] text-slate-300 max-w-md mt-2 leading-relaxed">
-                  根据本节教材自动生成多角色语音讲解、动态板书与随堂互动，生成后<strong>直接嵌入核心课堂播放器</strong>。
+                  {cardDescription || (
+                    <>
+                      根据本节教材自动生成多角色语音讲解、动态板书与随堂互动，生成后<strong>直接嵌入核心课堂播放器</strong>。
+                    </>
+                  )}
                 </p>
 
                 {genError && (
@@ -1273,24 +1369,7 @@ export default function OpenMaicClassroomCard({
     </>
   );
 
-  // 页内全屏时通过 Portal 挂载到 document.body，彻底规避祖先 transform/z-index 层叠上下文遮挡
-  if (isTheater && typeof document !== 'undefined') {
-    return (
-      <>
-        <div className="rounded-xl border border-dashed border-primary/30 bg-primary/5 px-4 py-3 text-[12px] text-primary flex items-center justify-between">
-          <span>正在页内全屏播放「{topic?.title || '本节互动课堂'}」…</span>
-          <button
-            type="button"
-            onClick={() => setIsTheater(false)}
-            className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-semibold cursor-pointer"
-          >
-            退出全屏
-          </button>
-        </div>
-        {createPortal(cardNode, document.body)}
-      </>
-    );
-  }
-
+  // 始终在同一个 DOM 父节点内就地切换 fixed 全屏样式，绝不通过 Portal 搬移 <section>/<iframe>，
+  // 从而彻底避免放大/缩小窗口时 iframe 被卸载重载、丢失当前幕次与语音播放进度！
   return cardNode;
 }

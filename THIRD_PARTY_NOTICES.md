@@ -16,6 +16,8 @@ This repository includes source code from the following open-source project unde
   - `components/stage.tsx`: disables workspace/create-course navigation shortcuts when embedded.
   - `components/edit/PlaybackChromeRoot.tsx`: guards `exitMobileClassroom` and omits `onMobileBack` when embedded so users cannot accidentally navigate to OpenMAIC home inside ExamCraft.
   - `components/canvas/canvas-area.tsx`: renders the compact/mobile back button only when `onMobileBack` is provided.
+  - `components/edit/EditShell/CommandBar.tsx`: hides the desktop wide-mode back button when embedded inside ExamCraft.
+  - `components/header.tsx`: hides the desktop playback header `classroom-exit` back button when embedded inside ExamCraft.
   - `next.config.ts`: sets `devIndicators: false` to avoid overlapping playback controls.
 
 ```text

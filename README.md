@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.3"><img src="https://img.shields.io/badge/Release-v2.0.3-blue.svg?logo=github" alt="Release v2.0.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-blue.svg?logo=github" alt="Release v2.1.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0018 Single-Port Same-Origin Classroom Proxy & Private OpenMAIC Isolation (v2.0.3) 🆕
+### 0.0019 Mistake Explanation Videos (Report + Notebook Shared) & Zero-Reload Fullscreen (v2.1.0) 🆕
+- **3-Scene Mistake Explanation Videos (`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx` / `MistakeNotebookView.jsx`)**: Generates on-demand 3-scene diagnostic classrooms (Error Diagnosis → Step-by-Step Board Derivation → Isomorphic Quick Quiz) in both Exam Reports and Mistake Notebook, sharing a single PostgreSQL binding key (`buildMistakeVideoKey`) so videos never regenerate unnecessarily.
+- **Zero-Reload In-Page Fullscreen**: Removes conditional portal reparenting so toggling fullscreen preserves active scene and narration progress.
+- **Embed Polish & Fill-in Caret Fix (`CommandBar.tsx` / `ExamRoomView.jsx`)**: Hides OpenMAIC's desktop wide-mode back button when embedded and fixes placeholder-caret overlap in the MathLive fill-in-the-blank field.
+
+### 0.0018 Single-Port Same-Origin Classroom Proxy & Private OpenMAIC Isolation (v2.0.3)
 - **Allowlisted Same-Origin Embed Proxy (`openmaic-embed-proxy.js` / `server.js` / `vite.config.js`)**: Zero-dependency streaming proxy exposes only `/classroom/*`, required assets, and player/interaction APIs while blocking OpenMAIC's `/`, `/workbench`, `/api/generate-classroom`, and direct top-level browser tab access to `/classroom/:id`.
 - **Zero Public OpenMAIC Port & Auto LLM/TTS Config (`docker-compose.yml` / `configs/openmaic.yml`)**: Switches `openmaic` to internal `expose: ["3000"]` (no extra firewall port, `OPENMAIC_PUBLIC_URL`, or `ALLOWED_FRAME_ANCESTORS` needed) and mounts a secret-free `configs/openmaic.yml` template for DeepSeek LLM + TTS.
 - **Auth Guard on Generation (`api-router.js` / `src/main.jsx`)**: Protects `POST /api/openmaic/generate` with `requireAuth` and attaches Bearer tokens from the client.

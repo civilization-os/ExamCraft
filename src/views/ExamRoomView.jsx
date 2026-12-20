@@ -3213,7 +3213,7 @@ export default function ExamRoomView({
                 {mathLiveReady ? (
                   <>
                     {!candidateDraft.trim() && (
-                      <div aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-[15px] text-on-surface-variant/50 select-none">
+                      <div aria-hidden="true" className="pointer-events-none absolute left-[28px] top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-[15px] text-on-surface-variant/50 select-none">
                         输入答案
                         <span className="text-on-surface-variant/30">·</span>
                         <span>例如</span>

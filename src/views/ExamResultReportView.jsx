@@ -1,6 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import MathMarkdown from '../components/MathMarkdown';
 import SelectMenu from '../components/SelectMenu';
+import OpenMaicClassroomCard, {
+  buildMistakeOpenMaicPrompt,
+  buildMistakeVideoKey
+} from '../components/tactile/OpenMaicClassroomCard';
 import { getQuestionTypeClass, isPseudoPassage } from '../utils/questionTypes';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
 import { showAppToast } from '../utils/toast';
@@ -82,6 +86,7 @@ export default function ExamResultReportView({
   const [expandedScratchpadMap, setExpandedScratchpadMap] = useState({});
   const [generatingAiAnalysisMap, setGeneratingAiAnalysisMap] = useState({});
   const [showOfficialMap, setShowOfficialMap] = useState({});
+  const [openVideoMap, setOpenVideoMap] = useState({});
 
   useEffect(() => {
     const syncCollections = () => {
@@ -422,7 +427,8 @@ export default function ExamResultReportView({
         userWrongAnswer: q.userAnswer || '未填写',
         standardAnswer: q.standardAnswer || '',
         aiInsight: q.aiInsight || q.analysis || '',
-        analysis: q.analysis || ''
+        analysis: q.analysis || '',
+        videoKey: buildMistakeVideoKey(q)
       }));
 
       let collectionsList = notebookData?.collections || [];
@@ -1107,8 +1113,30 @@ export default function ExamResultReportView({
                       <span>{isExpanded ? '收起本题 AI 深度解析' : '🤖 查看 AI 智能深度解析与阅卷点评'}</span>
                     </button>
 
-                    {/* Toggle Button for Linked Scratchpad */}
-                    <button
+                    <div className="flex flex-wrap items-center gap-2">
+                      {/* Toggle Button for OpenMAIC Mistake Video Explanation */}
+                      <button
+                        type="button"
+                        onClick={() => setOpenVideoMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-sans font-semibold transition cursor-pointer border ${
+                          openVideoMap[q.id]
+                            ? 'bg-primary text-on-primary border-primary shadow-xs'
+                            : q.isCorrect === false || !q.userAnswer?.trim()
+                              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25 hover:bg-rose-500/15'
+                              : 'bg-primary/[0.08] text-primary border-primary/20 hover:bg-primary/14'
+                        }`}
+                        title="用 OpenMAIC 生成或观看本题 3 幕精讲视频（与错题手账共享同一份视频）"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">smart_display</span>
+                        <span>
+                          {openVideoMap[q.id]
+                            ? '收起讲解视频'
+                            : (q.isCorrect === false || !q.userAnswer?.trim() ? '错题讲解视频' : '讲解视频')}
+                        </span>
+                      </button>
+
+                      {/* Toggle Button for Linked Scratchpad */}
+                      <button
                       type="button"
                       onClick={() => toggleScratchpad(q.id)}
                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-sans font-medium transition cursor-pointer border ${
@@ -1130,7 +1158,34 @@ export default function ExamResultReportView({
                         <span className="text-[10px] text-outline font-normal">无草稿</span>
                       )}
                     </button>
+                    </div>
                   </div>
+
+                  {/* Expandable OpenMAIC 3-Scene Mistake Explanation Video */}
+                  {openVideoMap[q.id] && (
+                    <div className="mt-space-sm animate-in fade-in duration-200">
+                      <OpenMaicClassroomCard
+                        bindingKeyOverride={buildMistakeVideoKey(q)}
+                        customPrompt={buildMistakeOpenMaicPrompt({
+                          source: paperTitle,
+                          subject: submission?.subject || q.type || '',
+                          weakPoint: q.weakPoint || '',
+                          prompt: q.prompt || '',
+                          options: q.options || [],
+                          userAnswer: q.userAnswer || '',
+                          standardAnswer: q.standardAnswer || '',
+                          analysis: q.analysis || '',
+                          aiInsight: q.aiInsight || ''
+                        })}
+                        topic={{ id: q.id, title: `第 ${q.num} 题` }}
+                        cardTitle={q.isCorrect === false || !q.userAnswer?.trim() ? '错题精讲视频' : '本题精讲视频'}
+                        cardDescription="根据原题、你的作答与标准答案生成 3 幕紧凑复盘：错因解剖 → 正解板书推导 → 同型变式检验（与错题本共享同一份视频）。"
+                        defaultExpanded
+                        compactMode
+                        syncNotesLabel="复制板书"
+                      />
+                    </div>
+                  )}
 
                   {/* Render Linked Scratchpad when expanded */}
                   {expandedScratchpadMap[q.id] && (

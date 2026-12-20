@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.3"><img src="https://img.shields.io/badge/Release-v2.0.3-blue.svg?logo=github" alt="Release v2.0.3"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-blue.svg?logo=github" alt="Release v2.1.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0018 单端口同源课堂代理、OpenMAIC 内网隔离与自动 TTS 配置模板 (v2.0.3) 🆕
+### 0.0019 错题/题目 3 幕精讲视频（报告 + 错题本共享）与零重载全屏 (v2.1.0) 🆕
+- **错题精讲视频全链路打通（`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx` / `MistakeNotebookView.jsx`）**：支持在交卷诊断报告与错题手账中按需生成 **3 幕紧凑复盘视频**（错因解剖 → 正解板书推导 → 同型变式检验）；基于题目指纹（`buildMistakeVideoKey`）共享 PostgreSQL 绑定，报告页生成后进错题本秒开不重复花钱，并支持一键「板书入解析」。
+- **零重载页内全屏放大（`OpenMaicClassroomCard.jsx`）**：移除条件 `createPortal` 重挂载，改为同一 DOM 节点就地切换 `fixed` 全屏样式，放大/缩小不再重置当前幕次与语音播放进度。
+- **宽屏返回键隔离与填空光标修正（`CommandBar.tsx` / `ExamRoomView.jsx`）**：隐藏 OpenMAIC 全屏桌面顶栏 `←` 返回按钮，修正填空公式框占位文字与光标重叠问题。
+
+### 0.0018 单端口同源课堂代理、OpenMAIC 内网隔离与自动 TTS 配置模板 (v2.0.3)
 - **单端口同源白名单代理（`openmaic-embed-proxy.js` / `server.js` / `vite.config.js`）**：零依赖流式反代仅放行 `/classroom/*`、静态资源及播放/互动必需接口；**彻底屏蔽** OpenMAIC 首页 `/`、`/workbench` 与 `/api/generate-classroom` 等写接口，并拦截浏览器顶层地址栏直开 `/classroom/:id`。
 - **OpenMAIC 完全内网化 + 自动挂载配置（`docker-compose.yml` / `configs/openmaic.yml`）**：`openmaic` 不再对公网映射端口（仅 `expose: ["3000"]`），免开额外防火墙、免配 `OPENMAIC_PUBLIC_URL` 与 `ALLOWED_FRAME_ANCESTORS`；挂载无密钥模板 `configs/openmaic.yml` 自动启用 DeepSeek LLM 与 `deepseek-tts`。
 - **生成接口鉴权保护（`api-router.js` / `src/main.jsx`）**：为 `POST /api/openmaic/generate` 补上 `requireAuth`，前端自动附加 Bearer Token，防止公网匿名盗刷额度。

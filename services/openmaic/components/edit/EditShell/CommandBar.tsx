@@ -39,19 +39,23 @@ export function CommandBar({ title, commands, trailing }: CommandBarProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const exitLabel = t(classroomExitLabelKey(searchParams));
+  const isEmbeddedFrame =
+    searchParams.get('embed') === '1' ||
+    (typeof window !== 'undefined' && window.self !== window.top);
 
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-zinc-200/60 px-8 dark:border-zinc-800/60">
       <div className="flex min-w-0 flex-1 items-center gap-2">
-        {/* Classroom exit mirrors playback Header's leftmost button so the
-            user has the same global-out affordance across standalone modes. */}
-        <IconButton
-          title={exitLabel}
-          aria-label={exitLabel}
-          onClick={() => exitClassroom(router, searchParams)}
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </IconButton>
+        {/* Hide standalone exit-to-home button when embedded inside ExamCraft. */}
+        {!isEmbeddedFrame && (
+          <IconButton
+            title={exitLabel}
+            aria-label={exitLabel}
+            onClick={() => exitClassroom(router, searchParams)}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </IconButton>
+        )}
         <IconButton
           title={t('edit.undo')}
           aria-label={t('edit.undo')}

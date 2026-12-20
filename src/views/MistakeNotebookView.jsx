@@ -2,6 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
 import MathMarkdown from '../components/MathMarkdown';
 import MistakeReviewDeckModal from '../components/tactile/MistakeReviewDeckModal';
+import OpenMaicClassroomCard, {
+  buildMistakeOpenMaicPrompt,
+  buildMistakeVideoKey
+} from '../components/tactile/OpenMaicClassroomCard';
 import { useNotebookStore } from '../stores/useNotebookStore';
 import {
   EBBINGHAUS_STAGES,
@@ -136,6 +140,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
   // AI Variant Generation State
   const [variantModal, setVariantModal] = useState(null); // { item, loading, data, error }
+  const [openVideoMap, setOpenVideoMap] = useState({});
 
   const activeCol = (collections || []).find((c) => c.id === activeColId) || (collections && collections[0]) || {
     id: 'col-default',
@@ -760,6 +765,19 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <button
                       type="button"
+                      onClick={() => setOpenVideoMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-label-sm text-[12px] font-semibold border transition-colors cursor-pointer ${
+                        openVideoMap[item.id]
+                          ? 'bg-primary text-on-primary border-primary'
+                          : 'bg-primary/[0.08] hover:bg-primary/14 text-primary border-primary/25'
+                      }`}
+                      title="观看或生成本题 3 幕精讲视频（与交卷报告共享同一份视频，不重复生成）"
+                    >
+                      <span className="material-symbols-outlined text-[15px]">smart_display</span>
+                      <span>{openVideoMap[item.id] ? '收起视频' : '讲解视频'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => handleOpenReviewDeck([item])}
                       className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-100/80 dark:bg-amber-950/50 hover:bg-amber-200/80 text-amber-900 dark:text-amber-200 font-label-sm text-[12px] font-semibold border border-amber-700/20 cursor-pointer"
                     >
@@ -799,6 +817,43 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                     </button>
                   </div>
                 </div>
+
+                {openVideoMap[item.id] && (
+                  <div className="pt-2 animate-in fade-in duration-200">
+                    <OpenMaicClassroomCard
+                      bindingKeyOverride={item.videoKey || buildMistakeVideoKey(item)}
+                      customPrompt={buildMistakeOpenMaicPrompt({
+                        source: item.source || '',
+                        subject: item.type || '',
+                        weakPoint: item.weakPoint || '',
+                        prompt: item.fullPrompt || item.title || '',
+                        options: item.options || [],
+                        userAnswer: item.userWrongAnswer || '',
+                        standardAnswer: item.standardAnswer || '',
+                        analysis: item.analysis || '',
+                        aiInsight: item.aiInsight || item.errorReason || ''
+                      })}
+                      topic={{ id: item.id, title: item.num || '错题精讲' }}
+                      cardTitle="错题精讲视频"
+                      cardDescription="针对本题生成 3 幕紧凑复盘：错因解剖 → 正解板书推导 → 同型变式检验（与交卷报告共享绑定，不重复花钱）。"
+                      defaultExpanded
+                      compactMode
+                      syncNotesLabel="板书入解析"
+                      onSyncNotes={(md) => {
+                        setMistakes((prev) =>
+                          prev.map((m) =>
+                            m.id === item.id
+                              ? {
+                                  ...m,
+                                  aiInsight: [m.aiInsight || m.errorReason || '', md].filter(Boolean).join('\n\n---\n\n')
+                                }
+                              : m
+                          )
+                        );
+                      }}
+                    />
+                  </div>
+                )}
               </article>
                 );
               });
