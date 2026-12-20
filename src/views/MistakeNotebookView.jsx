@@ -141,6 +141,22 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
   // AI Variant Generation State
   const [variantModal, setVariantModal] = useState(null); // { item, loading, data, error }
   const [openVideoMap, setOpenVideoMap] = useState({});
+  const [openMaicBindings, setOpenMaicBindings] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/openmaic/bindings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!cancelled && payload?.success && payload?.bindings) {
+          setOpenMaicBindings(payload.bindings);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const activeCol = (collections || []).find((c) => c.id === activeColId) || (collections && collections[0]) || {
     id: 'col-default',
@@ -763,19 +779,30 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 {/* Action Buttons */}
                 <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => setOpenVideoMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-label-sm text-[12px] font-semibold border transition-colors cursor-pointer ${
-                        openVideoMap[item.id]
-                          ? 'bg-primary text-on-primary border-primary'
-                          : 'bg-primary/[0.08] hover:bg-primary/14 text-primary border-primary/25'
-                      }`}
-                      title="观看或生成本题 3 幕精讲视频（与交卷报告共享同一份视频，不重复生成）"
-                    >
-                      <span className="material-symbols-outlined text-[15px]">smart_display</span>
-                      <span>{openVideoMap[item.id] ? '收起视频' : '讲解视频'}</span>
-                    </button>
+                    {(() => {
+                      const vKey = item.videoKey || buildMistakeVideoKey(item);
+                      const hasSavedVideo = Boolean(openMaicBindings[vKey]?.classroomId);
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => setOpenVideoMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }))}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-label-sm text-[12px] font-semibold border transition-colors cursor-pointer ${
+                            openVideoMap[item.id]
+                              ? 'bg-primary text-on-primary border-primary'
+                              : hasSavedVideo
+                                ? 'bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-primary/[0.08] hover:bg-primary/14 text-primary border-primary/25'
+                          }`}
+                          title={hasSavedVideo ? '已保存讲解视频（与交卷报告共享），点击直接播放' : '观看或生成本题 3 幕精讲视频（与交卷报告共享同一份视频，不重复生成）'}
+                        >
+                          {hasSavedVideo && !openVideoMap[item.id] && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                          )}
+                          <span className="material-symbols-outlined text-[15px]">smart_display</span>
+                          <span>{openVideoMap[item.id] ? '收起视频' : (hasSavedVideo ? '观看精讲（已保存）' : '讲解视频')}</span>
+                        </button>
+                      );
+                    })()}
                     <button
                       type="button"
                       onClick={() => handleOpenReviewDeck([item])}
@@ -839,6 +866,12 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                       defaultExpanded
                       compactMode
                       syncNotesLabel="板书入解析"
+                      onBindingChange={({ topicKey, classroomId, binding }) => {
+                        setOpenMaicBindings((prev) => ({
+                          ...prev,
+                          [topicKey]: classroomId ? binding : undefined
+                        }));
+                      }}
                       onSyncNotes={(md) => {
                         setMistakes((prev) =>
                           prev.map((m) =>

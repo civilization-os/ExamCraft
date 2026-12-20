@@ -377,6 +377,49 @@ async function pushBindingToServer(topicKey, binding) {
   }
 }
 
+export function buildPaperReviewVideoKey({ paperId = '', submissionId = '', paperTitle = '' }) {
+  if (paperId) return `paper-review::${paperId}`;
+  if (submissionId) return `paper-review::sub-${submissionId}`;
+  return `paper-review::t-${simpleStableHash(String(paperTitle || '').trim())}`;
+}
+
+export function buildPaperReviewOpenMaicPrompt({
+  paperTitle = '本套试卷',
+  subject = '',
+  score = 0,
+  totalScore = 100,
+  accuracy = 0,
+  questions = []
+}) {
+  const qs = Array.isArray(questions) ? questions : [];
+  const wrongOrBlank = qs.filter((q) => q?.isCorrect !== true && q?.gradingStatus !== 'manual-review');
+  const focusList = (wrongOrBlank.length > 0 ? wrongOrBlank : qs).slice(0, 6);
+  const weakPoints = [...new Set(focusList.map((q) => String(q?.weakPoint || '').trim()).filter(Boolean))];
+  const summaryLines = focusList.map((q, idx) => {
+    const stem = String(q?.prompt || '').replace(/\s+/g, ' ').trim().slice(0, 110);
+    const ans = String(q?.userAnswer || '').trim() || '未作答';
+    const std = String(q?.standardAnswer || '').trim();
+    const note = String(q?.aiInsight || q?.analysis || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+    return `${idx + 1}. [第${q?.num || idx + 1}题 · ${q?.type || '试题'}] ${stem}\n   - 考生作答：${ans}${std ? ` ｜ 标答：${std}` : ''}${note ? `\n   - 诊断要点：${note}` : ''}`;
+  });
+  return [
+    `请为试卷《${paperTitle}》生成一节 **4~6 幕「整卷讲评复盘互动视频课堂」**（用于考后整体复盘与提分）：`,
+    subject ? `学科：${subject}` : '',
+    `成绩概览：得分 ${score} / ${totalScore} 分，客观题正确率 ${accuracy}%，共 ${qs.length} 题（重点需复盘 ${wrongOrBlank.length} 题）`,
+    weakPoints.length > 0 ? `高频薄弱考点：${weakPoints.join('、')}` : '',
+    '',
+    '重点讲评题目：',
+    summaryLines.join('\n'),
+    '',
+    '硬性结构要求：',
+    '1. 第 1 幕「整卷得失诊断」：概括本次得分情况、失分集中点与优先级复盘顺序；',
+    '2. 第 2~4 幕「核心错题逐题拆解」：用多角色互动（老师+提问同学+助教点评）把上述最关键的失分题讲透，点破典型误区与板书关键步骤；',
+    '3. 最后 1 幕「考场防坑清单与 1 道综合微测」：提炼 3 条可立即执行的复习/应试策略，并附 1 道综合巩固选择题与即时解析。'
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
 export default function OpenMaicClassroomCard({
   bookId,
   subject,
@@ -392,6 +435,7 @@ export default function OpenMaicClassroomCard({
   syncNotesLabel = '板书入笔记',
   targetScene = null,
   onMetaChange,
+  onBindingChange,
   onScenesLoaded,
   onSyncNotes
 }) {
@@ -549,10 +593,13 @@ export default function OpenMaicClassroomCard({
           const hasRemoteMeta = Boolean(nextItem.classroomId || nextItem.url || nextItem.pendingJobId);
           pushBindingToServer(topicKey, hasRemoteMeta ? nextItem : null);
         }
+        if (typeof onBindingChange === 'function') {
+          onBindingChange({ topicKey, classroomId: nextItem.classroomId || '', binding: nextItem });
+        }
         return next;
       });
     },
-    [topicKey]
+    [topicKey, onBindingChange]
   );
 
   useEffect(() => {

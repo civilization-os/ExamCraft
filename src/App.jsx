@@ -744,11 +744,18 @@ export default function App() {
     try {
       const raw = localStorage.getItem('examcraft_submissions');
       const submissions = raw ? JSON.parse(raw) : [];
-      localStorage.setItem('examcraft_submissions', JSON.stringify(
-        submissions.map((item) => item.id === updatedSubmission.id ? updatedSubmission : item)
-      ));
+      const exists = submissions.some((item) => item.id === updatedSubmission.id);
+      const nextList = exists
+        ? submissions.map((item) => (item.id === updatedSubmission.id ? updatedSubmission : item))
+        : [updatedSubmission, ...submissions];
+      localStorage.setItem('examcraft_submissions', JSON.stringify(nextList));
     } catch (error) {
       console.warn('Could not update saved submission:', error);
+    }
+    if (getToken()) {
+      apiSaveSubmission(updatedSubmission).catch((err) => {
+        console.warn('Could not sync updated submission to cloud:', err?.message || err);
+      });
     }
   };
 

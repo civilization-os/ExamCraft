@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-blue.svg?logo=github" alt="Release v2.1.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-blue.svg?logo=github" alt="Release v2.2.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0019 错题/题目 3 幕精讲视频（报告 + 错题本共享）与零重载全屏 (v2.1.0) 🆕
+### 0.0020 整卷讲评视频、视频已保存标识与手动确认历史档案 (v2.2.0) 🆕
+- **整卷讲评视频（`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx`）**：在交卷报告页总分看板下方新增「整卷讲评视频（OpenMAIC）」入口，按整套试卷生成并持久化至 PostgreSQL（`paper-review::...`）；与单题精讲视频（`mistake::q-<hash>`）共用 `/api/openmaic/bindings` 实时同步，收起状态下也会以绿点与「已保存」清晰提示。
+- **手动确认保存历史档案（`ExamResultReportView.jsx` / `PaperLibraryView.jsx` / `App.jsx`）**：交卷报告顶部新增「保存历史 / 已存历史」按钮与备注弹窗；试卷库新增「已存历史 (N)」跨全站档案弹窗（涵盖真题卷、组卷与课程随堂测验），单卷历史弹窗支持「已保存历史 | 全部提交」筛选与一键收藏/取消保存；同时修复 `handleUpdateSubmission` 未同步云端 PostgreSQL 的问题。
+
+### 0.0019 错题/题目 3 幕精讲视频（报告 + 错题本共享）与零重载全屏 (v2.1.0)
 - **错题精讲视频全链路打通（`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx` / `MistakeNotebookView.jsx`）**：支持在交卷诊断报告与错题手账中按需生成 **3 幕紧凑复盘视频**（错因解剖 → 正解板书推导 → 同型变式检验）；基于题目指纹（`buildMistakeVideoKey`）共享 PostgreSQL 绑定，报告页生成后进错题本秒开不重复花钱，并支持一键「板书入解析」。
 - **零重载页内全屏放大（`OpenMaicClassroomCard.jsx`）**：移除条件 `createPortal` 重挂载，改为同一 DOM 节点就地切换 `fixed` 全屏样式，放大/缩小不再重置当前幕次与语音播放进度。
 - **宽屏返回键隔离与填空光标修正（`CommandBar.tsx` / `ExamRoomView.jsx`）**：隐藏 OpenMAIC 全屏桌面顶栏 `←` 返回按钮，修正填空公式框占位文字与光标重叠问题。

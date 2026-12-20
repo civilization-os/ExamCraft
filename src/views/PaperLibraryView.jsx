@@ -8,6 +8,7 @@ import PrintPaperModal from '../components/tactile/PrintPaperModal';
 import { isTactileSoundEnabled, setTactileSoundEnabled } from '../utils/tactileSound';
 import { calculatePaperMetrics } from '../utils/paperMetrics';
 import { getQuestionTypeClass, isPseudoPassage } from '../utils/questionTypes';
+import { apiSaveSubmission, getToken } from '../utils/auth';
 import {
   inferPaperSubject,
   DEFAULT_SUBJECTS,
@@ -160,6 +161,8 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
     return [];
   });
   const [selectedHistoryPaper, setSelectedHistoryPaper] = useState(null);
+  const [historyFilterTab, setHistoryFilterTab] = useState('saved'); // 'saved' | 'all'
+  const [isSavedHistoryModalOpen, setIsSavedHistoryModalOpen] = useState(false);
   const [submissionToDelete, setSubmissionToDelete] = useState(null);
   const [activeMenuPaperId, setActiveMenuPaperId] = useState(null);
   const [paperToDelete, setPaperToDelete] = useState(null);
@@ -229,6 +232,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
       Boolean(selectedPreviewPaper) ||
       Boolean(selectedReportPaper) ||
       Boolean(selectedHistoryPaper) ||
+      isSavedHistoryModalOpen ||
       isAddSubjectModalOpen;
     if (!hasOverlay) return undefined;
 
@@ -244,6 +248,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
       if (subjectEditingPaper) { setSubjectEditingPaper(null); return; }
       if (selectedPreviewPaper) { setSelectedPreviewPaper(null); return; }
       if (selectedReportPaper) { setSelectedReportPaper(null); return; }
+      if (isSavedHistoryModalOpen) { setIsSavedHistoryModalOpen(false); return; }
       if (selectedHistoryPaper) { setSelectedHistoryPaper(null); }
     };
     document.addEventListener('pointerdown', handlePointerDown);
@@ -260,7 +265,8 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
     subjectEditingPaper,
     selectedPreviewPaper,
     selectedReportPaper,
-    selectedHistoryPaper
+    selectedHistoryPaper,
+    isSavedHistoryModalOpen
   ]);
 
   const handleExportPaperMarkdown = (paper) => {
@@ -442,6 +448,44 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
     showToast(next ? '已开启纸张与印章拟真音效' : '已静音拟真音效');
   };
 
+  const savedHistorySubmissions = useMemo(
+    () => submissions.filter((s) => Boolean(s?.savedToHistory)),
+    [submissions]
+  );
+
+  const openPaperHistory = (paper, paperSubs = []) => {
+    setHistoryFilterTab(paperSubs.some((s) => s?.savedToHistory) ? 'saved' : 'all');
+    setSelectedHistoryPaper({ paper, submissions: paperSubs });
+  };
+
+  const toggleSaveSubmissionHistory = (targetSub) => {
+    if (!targetSub?.id) return;
+    const nextSaved = !targetSub.savedToHistory;
+    const updated = {
+      ...targetSub,
+      savedToHistory: nextSaved,
+      historyLabel: nextSaved ? (targetSub.historyLabel || `${targetSub.submitTime || '作答记录'} · 存档`) : '',
+      historySavedAt: nextSaved ? new Date().toISOString() : ''
+    };
+    const nextSubs = submissions.map((s) => (s.id === targetSub.id ? updated : s));
+    setSubmissions(nextSubs);
+    try {
+      localStorage.setItem('examcraft_submissions', JSON.stringify(nextSubs));
+    } catch {}
+    if (getToken()) {
+      apiSaveSubmission(updated).catch((err) => {
+        console.warn('Could not sync saved history state:', err?.message || err);
+      });
+    }
+    if (selectedHistoryPaper) {
+      setSelectedHistoryPaper({
+        ...selectedHistoryPaper,
+        submissions: selectedHistoryPaper.submissions.map((s) => (s.id === targetSub.id ? updated : s))
+      });
+    }
+    showToast(nextSaved ? '已保存至「已存历史」' : '已从「已存历史」取消');
+  };
+
   const renderPaperMoreMenu = (paper, paperSubs) => (
     <div className="relative" onPointerDown={(e) => e.stopPropagation()}>
       <button
@@ -471,7 +515,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
               role="menuitem"
               onClick={() => {
                 setActiveMenuPaperId(null);
-                setSelectedHistoryPaper({ paper, submissions: paperSubs });
+                openPaperHistory(paper, paperSubs);
               }}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors text-left cursor-pointer"
             >
@@ -692,8 +736,8 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           </div>
 
           {/* Categories & Tag Navigation Pill Bar */}
-          <div className="flex items-center justify-between gap-space-md pt-space-xs overflow-x-auto pb-1">
-            <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center justify-between gap-space-md pt-space-xs pb-1">
+            <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto scrollbar-none">
               {categories.map((cat) => {
                 const isActive = activeCategory === cat.label;
                 return (
@@ -701,7 +745,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                     key={cat.label}
                     type="button"
                     onClick={() => setActiveCategory(cat.label)}
-                    className={`px-3 py-1 rounded-full font-label-mono text-label-mono transition-all flex items-center gap-1 cursor-pointer ${
+                    className={`shrink-0 px-3 py-1 rounded-full font-label-mono text-label-mono transition-all flex items-center gap-1 cursor-pointer ${
                       isActive
                         ? 'bg-primary-container text-on-primary font-medium shadow-xs'
                         : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
@@ -716,6 +760,21 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                 );
               })}
             </div>
+
+            {/* Saved History Archive Button (pinned right, always visible) */}
+            <button
+              type="button"
+              onClick={() => setIsSavedHistoryModalOpen(true)}
+              className={`shrink-0 px-3 py-1 rounded-full font-label-sm text-label-sm border flex items-center gap-1 transition-colors cursor-pointer ${
+                savedHistorySubmissions.length > 0
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/18 font-semibold'
+                  : 'bg-surface-container-low text-on-surface-variant border-outline-variant/40 hover:border-primary/40 hover:text-primary'
+              }`}
+              title="只展示您手动确认保存的重要作答历史与讲评视频"
+            >
+              <span className="material-symbols-outlined text-[14px]">bookmark_added</span>
+              <span>已存历史 ({savedHistorySubmissions.length})</span>
+            </button>
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto border-t border-outline-variant/20 pt-2 pb-1 scrollbar-none">
@@ -861,7 +920,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                       else setSelectedReportPaper(target);
                     }}
                     onViewSubmission={onViewSubmission}
-                    onOpenHistory={(target, subs) => setSelectedHistoryPaper({ paper: target, submissions: subs })}
+                    onOpenHistory={(target, subs) => openPaperHistory(target, subs)}
                     renderMoreMenu={renderPaperMoreMenu}
                   />
                 );
@@ -1039,7 +1098,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                             {hasAttempts && (
                               <button
                                 type="button"
-                                onClick={() => setSelectedHistoryPaper({ paper, submissions: paperSubs })}
+                                onClick={() => openPaperHistory(paper, paperSubs)}
                                 className="text-primary hover:underline text-[11px] font-sans text-left cursor-pointer font-medium mt-0.5"
                               >
                                 回看记录 &gt;
@@ -1123,7 +1182,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                         {paperSubs.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => setSelectedHistoryPaper({ paper, submissions: paperSubs })}
+                            onClick={() => openPaperHistory(paper, paperSubs)}
                             className="inline-flex items-center gap-1 px-2.5 h-7.5 rounded bg-surface-container-lowest hover:bg-surface text-on-surface font-label-sm text-label-sm transition-colors shadow-xs border border-outline-variant/30 cursor-pointer"
                             title={`回看此卷全部 ${paperSubs.length} 次作答提交报告`}
                           >
@@ -1476,12 +1535,60 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
               </button>
             </div>
 
+            {/* Filter Tabs: 已保存历史 | 全部提交 */}
+            <div className="flex items-center justify-between gap-2 shrink-0">
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-container text-[12px]">
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilterTab('saved')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    historyFilterTab === 'saved'
+                      ? 'bg-surface-container-lowest text-emerald-700 dark:text-emerald-300 shadow-2xs'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[14px]">bookmark_added</span>
+                  <span>已保存历史 ({selectedHistoryPaper.submissions.filter((s) => s.savedToHistory).length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHistoryFilterTab('all')}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                    historyFilterTab === 'all'
+                      ? 'bg-surface-container-lowest text-primary shadow-2xs'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  <span>全部提交 ({selectedHistoryPaper.submissions.length})</span>
+                </button>
+              </div>
+              <span className="text-[11px] text-outline">仅勾选保存的记录会进入精选历史</span>
+            </div>
+
             {/* Submissions List */}
             <div className="flex-1 overflow-y-auto space-y-space-sm pr-1">
-              {selectedHistoryPaper.submissions.length === 0 ? (
-                <div className="p-8 text-center text-on-surface-variant">暂无真实作答记录。</div>
-              ) : (
-                selectedHistoryPaper.submissions.map((sub, idx) => {
+              {(() => {
+                const visibleSubs =
+                  historyFilterTab === 'saved'
+                    ? selectedHistoryPaper.submissions.filter((s) => s.savedToHistory)
+                    : selectedHistoryPaper.submissions;
+                if (visibleSubs.length === 0) {
+                  return (
+                    <div className="p-8 text-center text-on-surface-variant text-body-sm space-y-2">
+                      <p>{historyFilterTab === 'saved' ? '暂无手动保存的历史记录。' : '暂无真实作答记录。'}</p>
+                      {historyFilterTab === 'saved' && selectedHistoryPaper.submissions.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setHistoryFilterTab('all')}
+                          className="text-primary font-semibold hover:underline cursor-pointer"
+                        >
+                          查看全部提交 ({selectedHistoryPaper.submissions.length}) 并手动保存 →
+                        </button>
+                      )}
+                    </div>
+                  );
+                }
+                return visibleSubs.map((sub, idx) => {
                   const correctCount = sub.questions?.filter((q) => q.isCorrect).length || 0;
                   const wrongCount = sub.questions?.filter((q) => !q.isCorrect && q.userAnswer?.trim()).length || 0;
 
@@ -1491,10 +1598,16 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                       className="p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-space-md hover:bg-surface-container transition-colors"
                     >
                       <div className="flex flex-col space-y-1">
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center flex-wrap gap-2">
                           <span className="px-2 py-0.5 rounded bg-primary-container text-on-primary font-label-mono text-[11px] font-bold">
-                            第 {selectedHistoryPaper.submissions.length - idx} 次提交
+                            第 {visibleSubs.length - idx} 条
                           </span>
+                          {sub.savedToHistory && (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                              <span className="material-symbols-outlined text-[12px]">bookmark_added</span>
+                              <span>{sub.historyLabel || '已保存'}</span>
+                            </span>
+                          )}
                           <span className="text-[12px] font-label-mono text-on-surface-variant">
                             提交时间: {sub.submitTime}
                           </span>
@@ -1523,6 +1636,20 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                       <div className="flex items-center space-x-2 shrink-0">
                         <button
                           type="button"
+                          onClick={() => toggleSaveSubmissionHistory(sub)}
+                          title={sub.savedToHistory ? '取消保存历史' : '手动保存至「已存历史」'}
+                          className={`inline-flex items-center justify-center p-2 rounded-lg transition-colors cursor-pointer ${
+                            sub.savedToHistory
+                              ? 'text-emerald-600 bg-emerald-500/10 hover:bg-emerald-500/20'
+                              : 'text-outline hover:text-primary hover:bg-surface-container-high'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[19px]">
+                            {sub.savedToHistory ? 'bookmark_added' : 'bookmark'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             setSelectedHistoryPaper(null);
                             if (onViewSubmission) onViewSubmission(sub);
@@ -1530,12 +1657,12 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                           className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold shadow-xs transition-all active:scale-95 cursor-pointer flex items-center space-x-1"
                         >
                           <span className="material-symbols-outlined text-[16px]">visibility</span>
-                          <span>查看该次 AI 判卷复盘</span>
+                          <span>查看该次复盘</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setSubmissionToDelete(sub)}
-                          aria-label={`删除第 ${selectedHistoryPaper.submissions.length - idx} 次提交记录`}
+                          aria-label={`删除第 ${visibleSubs.length - idx} 条提交记录`}
                           title="删除这条作答记录"
                           className="inline-flex items-center justify-center p-2 rounded-lg text-error hover:bg-error-container/50 transition-colors cursor-pointer"
                         >
@@ -1544,8 +1671,8 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                       </div>
                     </div>
                   );
-                })
-              )}
+                });
+              })()}
             </div>
 
             {/* Footer */}
@@ -1857,6 +1984,143 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
                 className="px-4 py-2 rounded-lg bg-secondary text-on-secondary font-label-md hover:bg-secondary/90 transition-colors cursor-pointer font-semibold shadow-xs"
               >
                 保存分类
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 6: 已存历史档案（跨全站所有试卷与随堂测验，仅展示手动确认保存的记录） */}
+      {isSavedHistoryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-on-background/40 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsSavedHistoryModalOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="saved-history-modal-title"
+            className="bg-surface-container-lowest rounded-2xl max-w-3xl w-full p-space-xl shadow-2xl border border-outline-variant/40 flex flex-col max-h-[85vh] space-y-space-md animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-surface-container pb-space-sm shrink-0">
+              <div className="space-y-0.5">
+                <h3 id="saved-history-modal-title" className="font-headline-sm text-headline-sm font-semibold text-on-surface flex items-center gap-2">
+                  <span className="material-symbols-outlined text-emerald-600 dark:text-emerald-400 text-[22px]">bookmark_added</span>
+                  <span>已存历史档案 ({savedHistorySubmissions.length})</span>
+                </h3>
+                <p className="text-[12px] text-on-surface-variant">
+                  仅展示您手动确认保存的重要作答记录（含真题卷、组卷与课程随堂测验），避免记录过多难查找。
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSavedHistoryModalOpen(false)}
+                aria-label="关闭已存历史档案"
+                className="w-8 h-8 rounded-full hover:bg-surface-container flex items-center justify-center text-outline cursor-pointer shrink-0"
+              >
+                <span className="material-symbols-outlined text-[18px]">close</span>
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-space-sm pr-1">
+              {savedHistorySubmissions.length === 0 ? (
+                <div className="py-12 px-6 text-center rounded-xl bg-surface-container-low/60 border border-dashed border-outline-variant/40 space-y-2">
+                  <span className="material-symbols-outlined text-[36px] text-outline">bookmark</span>
+                  <p className="font-body-md font-semibold text-on-surface">还没有手动保存的历史档案</p>
+                  <p className="text-[13px] text-on-surface-variant max-w-md mx-auto leading-relaxed">
+                    交卷后在报告页顶部点击「保存历史」并填个好记的备注（如“二刷错题”“期中模考”），就会固定收纳在这里，关联的整卷/单题讲解视频也会一并保留。
+                  </p>
+                </div>
+              ) : (
+                savedHistorySubmissions.map((sub, idx) => {
+                  const correctCount = sub.questions?.filter((q) => q.isCorrect).length || 0;
+                  const wrongCount = sub.questions?.filter((q) => !q.isCorrect && q.userAnswer?.trim()).length || 0;
+                  const isCourseQuiz = Boolean(sub.isCourseQuiz || String(sub.paperId || '').startsWith('paper-drill-'));
+
+                  return (
+                    <div
+                      key={sub.id || idx}
+                      className="p-space-md rounded-xl bg-surface-container-low border border-outline-variant/30 flex flex-col sm:flex-row sm:items-center justify-between gap-space-md hover:bg-surface-container transition-colors"
+                    >
+                      <div className="flex flex-col space-y-1 min-w-0">
+                        <div className="flex items-center flex-wrap gap-1.5">
+                          <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                            <span className="material-symbols-outlined text-[12px]">bookmark_added</span>
+                            <span>{sub.historyLabel || '已保存'}</span>
+                          </span>
+                          {isCourseQuiz && (
+                            <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-label-mono font-semibold">
+                              随堂测验
+                            </span>
+                          )}
+                          {sub.submitTime && (
+                            <span className="text-[11px] font-label-mono text-outline">
+                              {sub.submitTime}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-body-md font-semibold text-on-surface truncate">
+                          {sub.paperTitle || '未命名试卷'}
+                        </p>
+                        <div className="flex items-baseline flex-wrap gap-x-2 gap-y-0.5">
+                          <span className="text-[22px] font-mono font-bold text-secondary leading-none">
+                            {sub.score}
+                          </span>
+                          <span className="text-[12px] font-mono text-on-surface-variant">
+                            / {sub.totalScore || 100} 分
+                          </span>
+                          <span className="text-[12px] font-label-mono text-primary font-semibold">
+                            正确率 {sub.accuracy}%
+                          </span>
+                          <span className="text-[11px] font-label-mono text-outline">
+                            (对 {correctCount} · 错 {wrongCount})
+                          </span>
+                        </div>
+                        {sub.aiOverallReview?.summary && (
+                          <p className="text-[12px] text-on-surface-variant line-clamp-1 italic">
+                            “{sub.aiOverallReview.summary}”
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsSavedHistoryModalOpen(false);
+                            if (onViewSubmission) onViewSubmission(sub);
+                          }}
+                          className="px-3.5 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-sm text-label-sm font-semibold shadow-xs transition-all active:scale-95 cursor-pointer flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">visibility</span>
+                          <span>查看复盘</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleSaveSubmissionHistory(sub)}
+                          title="从已存历史取消保存（仍保留在全部提交中）"
+                          aria-label="取消保存此历史记录"
+                          className="inline-flex items-center justify-center p-2 rounded-lg text-emerald-600 bg-emerald-500/10 hover:bg-error-container/60 hover:text-error transition-colors cursor-pointer"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">bookmark_added</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-surface-container shrink-0">
+              <span className="text-[11px] text-outline">
+                共 {submissions.length} 条提交记录 · 已精选保存 {savedHistorySubmissions.length} 条
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsSavedHistoryModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-label-md cursor-pointer"
+              >
+                关闭
               </button>
             </div>
           </div>

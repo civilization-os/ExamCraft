@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.1.0"><img src="https://img.shields.io/badge/Release-v2.1.0-blue.svg?logo=github" alt="Release v2.1.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-blue.svg?logo=github" alt="Release v2.2.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0.0019 Mistake Explanation Videos (Report + Notebook Shared) & Zero-Reload Fullscreen (v2.1.0) 🆕
+### 0.0020 Full-Paper Review Videos, Saved Badges & Curated History Archive (v2.2.0) 🆕
+- **Full-Paper Explanation Videos (`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx`)**: Adds an expandable full-paper OpenMAIC video review banner below the score dashboard (`paper-review::...`), persisted in PostgreSQL alongside single-question videos (`mistake::q-<hash>`). Buttons display green dot + `已保存` indicators even when collapsed and stay synced live via `onBindingChange`.
+- **Manually Confirmed History Archive (`ExamResultReportView.jsx` / `PaperLibraryView.jsx` / `App.jsx`)**: Adds a `保存历史 / 已存历史` button and optional note modal on exam reports, a global `已存历史 (N)` archive modal in the paper library (including course quizzes), and `已保存历史 | 全部提交` tabs with per-row bookmark toggles. Fixes cloud PostgreSQL sync in `handleUpdateSubmission` and `PaperLibraryView`.
+
+### 0.0019 Mistake Explanation Videos (Report + Notebook Shared) & Zero-Reload Fullscreen (v2.1.0)
 - **3-Scene Mistake Explanation Videos (`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx` / `MistakeNotebookView.jsx`)**: Generates on-demand 3-scene diagnostic classrooms (Error Diagnosis → Step-by-Step Board Derivation → Isomorphic Quick Quiz) in both Exam Reports and Mistake Notebook, sharing a single PostgreSQL binding key (`buildMistakeVideoKey`) so videos never regenerate unnecessarily.
 - **Zero-Reload In-Page Fullscreen**: Removes conditional portal reparenting so toggling fullscreen preserves active scene and narration progress.
 - **Embed Polish & Fill-in Caret Fix (`CommandBar.tsx` / `ExamRoomView.jsx`)**: Hides OpenMAIC's desktop wide-mode back button when embedded and fixes placeholder-caret overlap in the MathLive fill-in-the-blank field.

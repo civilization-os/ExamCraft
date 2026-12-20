@@ -3,7 +3,9 @@ import MathMarkdown from '../components/MathMarkdown';
 import SelectMenu from '../components/SelectMenu';
 import OpenMaicClassroomCard, {
   buildMistakeOpenMaicPrompt,
-  buildMistakeVideoKey
+  buildMistakeVideoKey,
+  buildPaperReviewOpenMaicPrompt,
+  buildPaperReviewVideoKey
 } from '../components/tactile/OpenMaicClassroomCard';
 import { getQuestionTypeClass, isPseudoPassage } from '../utils/questionTypes';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
@@ -87,6 +89,66 @@ export default function ExamResultReportView({
   const [generatingAiAnalysisMap, setGeneratingAiAnalysisMap] = useState({});
   const [showOfficialMap, setShowOfficialMap] = useState({});
   const [openVideoMap, setOpenVideoMap] = useState({});
+  const [showPaperReviewVideo, setShowPaperReviewVideo] = useState(false);
+  const [openMaicBindings, setOpenMaicBindings] = useState({});
+  const [isHistorySaveModalOpen, setIsHistorySaveModalOpen] = useState(false);
+  const [historyLabelDraft, setHistoryLabelDraft] = useState(() => submission?.historyLabel || '');
+
+  useEffect(() => {
+    setHistoryLabelDraft(submission?.historyLabel || '');
+  }, [submission?.id, submission?.historyLabel]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/openmaic/bindings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (!cancelled && payload?.success && payload?.bindings) {
+          setOpenMaicBindings(payload.bindings);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const paperReviewVideoKey = buildPaperReviewVideoKey({
+    paperId,
+    submissionId: id,
+    paperTitle
+  });
+  const hasSavedPaperVideo = Boolean(openMaicBindings[paperReviewVideoKey]?.classroomId);
+  const isSavedToHistory = Boolean(submission?.savedToHistory);
+
+  const handleConfirmSaveHistory = () => {
+    if (!submission || typeof onUpdateSubmission !== 'function') return;
+    const label = historyLabelDraft.trim() || `${submitTime || '本次作答'} · 复盘存档`;
+    onUpdateSubmission({
+      ...submission,
+      savedToHistory: true,
+      historyLabel: label,
+      historySavedAt: new Date().toISOString()
+    });
+    setIsHistorySaveModalOpen(false);
+    showAppToast({
+      type: 'success',
+      title: '已手动保存至历史档案',
+      message: `可在「试卷库 → 已存历史」中随时找回「${label}」。`
+    });
+  };
+
+  const handleRemoveFromHistory = () => {
+    if (!submission || typeof onUpdateSubmission !== 'function') return;
+    onUpdateSubmission({
+      ...submission,
+      savedToHistory: false,
+      historyLabel: '',
+      historySavedAt: ''
+    });
+    setIsHistorySaveModalOpen(false);
+    showAppToast({ type: 'info', title: '已从「已存历史」移除', message: '该条记录仍保留在「全部提交」中。' });
+  };
 
   useEffect(() => {
     const syncCollections = () => {
@@ -532,6 +594,21 @@ export default function ExamResultReportView({
           )}
           <button
             type="button"
+            onClick={() => setIsHistorySaveModalOpen(true)}
+            className={`inline-flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border text-[11px] sm:font-label-md sm:text-label-md transition-all cursor-pointer font-medium ${
+              isSavedToHistory
+                ? 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-700 dark:text-emerald-300'
+                : 'bg-surface-container hover:bg-surface-container-high text-on-surface border-outline-variant/40'
+            }`}
+            title={isSavedToHistory ? `已保存至历史档案（${submission?.historyLabel || '点击修改备注或取消'}）` : '手动确认保存本次作答到「已存历史」，避免刷题记录太多找不到'}
+          >
+            <span className="material-symbols-outlined text-[16px]">
+              {isSavedToHistory ? 'bookmark_added' : 'bookmark'}
+            </span>
+            <span>{isSavedToHistory ? '已存历史' : '保存历史'}</span>
+          </button>
+          <button
+            type="button"
             aria-label="结果转题集"
             onClick={() => setIsExportModalOpen(true)}
             className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3.5 py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer font-medium"
@@ -745,6 +822,80 @@ export default function ExamResultReportView({
               )}
             </div>
           </div>
+        </section>
+
+        {/* 2.5 Full-Paper Explanation Video Banner (Shared & Persisted in PostgreSQL) */}
+        <section className="space-y-3">
+          <div className="bg-surface-container-lowest rounded-2xl px-4 sm:px-5 py-3.5 border border-primary/20 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                hasSavedPaperVideo
+                  ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25'
+                  : 'bg-primary/10 text-primary border border-primary/20'
+              }`}>
+                <span className="material-symbols-outlined text-[22px]">smart_display</span>
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-[14px] font-bold text-on-surface">整卷讲评视频（OpenMAIC）</h3>
+                  {hasSavedPaperVideo && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span>已保存，随时回看</span>
+                    </span>
+                  )}
+                </div>
+                <p className="text-[12px] text-on-surface-variant mt-0.5">
+                  汇总整套卷子的得分、高频错题与薄弱考点，生成 4~6 幕有声复盘课堂（与单个错题视频一样持久化到数据库，退出重进不会丢）。
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowPaperReviewVideo((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold transition-all cursor-pointer shrink-0 shadow-xs ${
+                showPaperReviewVideo
+                  ? 'bg-surface-container text-on-surface hover:bg-surface-container-high border border-outline-variant/40'
+                  : hasSavedPaperVideo
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-primary hover:bg-primary-container text-on-primary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[17px]">
+                {showPaperReviewVideo ? 'unfold_less' : 'play_circle'}
+              </span>
+              <span>
+                {showPaperReviewVideo
+                  ? '收起整卷讲评'
+                  : (hasSavedPaperVideo ? '观看整卷讲评' : '生成整卷讲评视频')}
+              </span>
+            </button>
+          </div>
+
+          {showPaperReviewVideo && (
+            <OpenMaicClassroomCard
+              bindingKeyOverride={paperReviewVideoKey}
+              customPrompt={buildPaperReviewOpenMaicPrompt({
+                paperTitle,
+                subject: submission?.subject || '',
+                score,
+                totalScore,
+                accuracy,
+                questions
+              })}
+              topic={{ id: paperReviewVideoKey, title: paperTitle }}
+              cardTitle="整卷讲评视频"
+              cardDescription="将自动汇总本卷得失诊断、关键错题拆解、防坑清单与 1 道综合微测，生成后永久保存在数据库。"
+              defaultExpanded
+              syncNotesLabel="复制整卷板书"
+              onBindingChange={({ topicKey, classroomId, binding }) => {
+                setOpenMaicBindings((prev) => ({
+                  ...prev,
+                  [topicKey]: classroomId ? binding : undefined
+                }));
+              }}
+            />
+          )}
         </section>
 
         {/* English Vocabulary Capture Banner */}
@@ -1115,25 +1266,39 @@ export default function ExamResultReportView({
 
                     <div className="flex flex-wrap items-center gap-2">
                       {/* Toggle Button for OpenMAIC Mistake Video Explanation */}
-                      <button
-                        type="button"
-                        onClick={() => setOpenVideoMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-sans font-semibold transition cursor-pointer border ${
-                          openVideoMap[q.id]
-                            ? 'bg-primary text-on-primary border-primary shadow-xs'
-                            : q.isCorrect === false || !q.userAnswer?.trim()
-                              ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25 hover:bg-rose-500/15'
-                              : 'bg-primary/[0.08] text-primary border-primary/20 hover:bg-primary/14'
-                        }`}
-                        title="用 OpenMAIC 生成或观看本题 3 幕精讲视频（与错题手账共享同一份视频）"
-                      >
-                        <span className="material-symbols-outlined text-[16px]">smart_display</span>
-                        <span>
-                          {openVideoMap[q.id]
-                            ? '收起讲解视频'
-                            : (q.isCorrect === false || !q.userAnswer?.trim() ? '错题讲解视频' : '讲解视频')}
-                        </span>
-                      </button>
+                      {(() => {
+                        const vKey = buildMistakeVideoKey(q);
+                        const hasSavedVideo = Boolean(openMaicBindings[vKey]?.classroomId);
+                        const isWrongOrBlank = q.isCorrect === false || !q.userAnswer?.trim();
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => setOpenVideoMap((prev) => ({ ...prev, [q.id]: !prev[q.id] }))}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[12px] font-sans font-semibold transition cursor-pointer border ${
+                              openVideoMap[q.id]
+                                ? 'bg-primary text-on-primary border-primary shadow-xs'
+                                : hasSavedVideo
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/18'
+                                  : isWrongOrBlank
+                                    ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25 hover:bg-rose-500/15'
+                                    : 'bg-primary/[0.08] text-primary border-primary/20 hover:bg-primary/14'
+                            }`}
+                            title={hasSavedVideo ? '本题讲解视频已保存（与错题手账共享），点击直接播放' : '用 OpenMAIC 生成或观看本题 3 幕精讲视频（与错题手账共享同一份视频）'}
+                          >
+                            {hasSavedVideo && !openVideoMap[q.id] && (
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+                            )}
+                            <span className="material-symbols-outlined text-[16px]">smart_display</span>
+                            <span>
+                              {openVideoMap[q.id]
+                                ? '收起讲解视频'
+                                : hasSavedVideo
+                                  ? '观看讲解（已保存）'
+                                  : (isWrongOrBlank ? '错题讲解视频' : '讲解视频')}
+                            </span>
+                          </button>
+                        );
+                      })()}
 
                       {/* Toggle Button for Linked Scratchpad */}
                       <button
@@ -1183,6 +1348,12 @@ export default function ExamResultReportView({
                         defaultExpanded
                         compactMode
                         syncNotesLabel="复制板书"
+                        onBindingChange={({ topicKey, classroomId, binding }) => {
+                          setOpenMaicBindings((prev) => ({
+                            ...prev,
+                            [topicKey]: classroomId ? binding : undefined
+                          }));
+                        }}
                       />
                     </div>
                   )}
@@ -1754,6 +1925,63 @@ export default function ExamResultReportView({
                       ? 'AI 补齐词义并同步中...'
                       : `确认同步至生词本 (${selectedWordIds.length} 词)`}
                   </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: 手动确认保存本次作答至历史档案 */}
+      {isHistorySaveModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsHistorySaveModalOpen(false); }}
+        >
+          <div role="dialog" aria-modal="true" className="bg-surface-container-lowest rounded-2xl max-w-md w-full p-6 shadow-2xl border border-outline-variant/40 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-title-md font-bold text-on-surface flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-emerald-600">bookmark_added</span>
+                <span>{isSavedToHistory ? '管理本次历史存档' : '手动保存至历史档案'}</span>
+              </h3>
+              <p className="text-body-sm text-on-surface-variant leading-relaxed">
+                只有您手动确认保存的作答才会进入「已存历史」精选列表，方便考前快速找回重要记录与关联的讲解视频。
+              </p>
+            </div>
+            <label className="block space-y-1.5">
+              <span className="text-[12px] font-semibold text-on-surface">存档备注（可选）</span>
+              <input
+                type="text"
+                value={historyLabelDraft}
+                onChange={(e) => setHistoryLabelDraft(e.target.value)}
+                placeholder="例如：一刷摸底 / 考前模拟重点复盘"
+                className="w-full px-3 py-2 rounded-lg border border-outline-variant/60 bg-surface-container-low text-body-sm text-on-surface focus:outline-none focus:border-primary"
+              />
+            </label>
+            <div className="flex items-center justify-between gap-2 pt-1">
+              {isSavedToHistory ? (
+                <button
+                  type="button"
+                  onClick={handleRemoveFromHistory}
+                  className="px-3 py-1.5 rounded-lg text-[12px] font-medium text-error hover:bg-error-container/40 cursor-pointer"
+                >
+                  取消保存
+                </button>
+              ) : <span />}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsHistorySaveModalOpen(false)}
+                  className="px-3.5 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-[12.5px] font-medium cursor-pointer"
+                >
+                  关闭
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmSaveHistory}
+                  className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[12.5px] font-semibold shadow-xs cursor-pointer"
+                >
+                  {isSavedToHistory ? '更新备注' : '确认保存至历史'}
                 </button>
               </div>
             </div>
