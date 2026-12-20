@@ -87,6 +87,29 @@ function resolvePathFromKey(keyName) {
   return path.join(__dirname, normalized);
 }
 
+function isRetryablePgConnectError(err) {
+  const code = String(err?.code || err?.cause?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  // 密码错误/库不存在等确定性配置错误直接终止，不无谓重试
+  if (code === '28P01' || code === '28000' || code === '3D000' || code === '3F000') {
+    return false;
+  }
+  return (
+    code === 'ENOTFOUND' ||
+    code === 'EAI_AGAIN' ||
+    code === 'ECONNREFUSED' ||
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === '57P03' || // PostgreSQL: the database system is starting up
+    msg.includes('connection terminated') ||
+    msg.includes('timeout expired')
+  );
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /** 启动时初始化连接池，并把历史数据水合到本地文件目录 */
 export async function initCloudStorage() {
   if (initialized) return isPostgresEnabled();
@@ -97,6 +120,8 @@ export async function initCloudStorage() {
     console.log('[Storage] Running in local JSON file mode (no PostgreSQL configured).');
     return false;
   }
+
+  const maxAttempts = Math.max(1, Math.min(12, Number(process.env.PG_CONNECT_RETRIES) || 6));
 
   try {
     // 延迟加载驱动：未配置数据库时不强依赖 pg 包
@@ -109,13 +134,35 @@ export async function initCloudStorage() {
       ...cfg
     });
 
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS ec_kv_store (
-        key_name TEXT NOT NULL PRIMARY KEY,
-        payload TEXT NOT NULL,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-      );
-    `);
+    // 针对 Podman/Docker 重建容器后的 DNS 竞态与 PG 启动瞬态做退避重试（首连成功零延迟）
+    let lastErr = null;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS ec_kv_store (
+            key_name TEXT NOT NULL PRIMARY KEY,
+            payload TEXT NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          );
+        `);
+        lastErr = null;
+        if (attempt > 1) {
+          console.log(`[Storage] PostgreSQL connected on attempt ${attempt}/${maxAttempts}.`);
+        }
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (attempt >= maxAttempts || !isRetryablePgConnectError(err)) {
+          throw err;
+        }
+        const delayMs = Math.min(5000, attempt * 1000);
+        console.warn(
+          `[Storage] PostgreSQL not ready (attempt ${attempt}/${maxAttempts}: ${err?.code || err?.message}), retrying in ${delayMs}ms...`
+        );
+        await sleep(delayMs);
+      }
+    }
+    if (lastErr) throw lastErr;
 
     const { rows } = await pool.query('SELECT key_name, payload FROM ec_kv_store');
     if (Array.isArray(rows) && rows.length > 0) {
@@ -134,6 +181,9 @@ export async function initCloudStorage() {
     return true;
   } catch (err) {
     console.error('[Storage] Failed to connect PostgreSQL, falling back to local JSON mode:', err.message);
+    if (pool) {
+      await pool.end().catch(() => {});
+    }
     pool = null;
     return false;
   }
