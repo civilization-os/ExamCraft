@@ -671,3 +671,30 @@ math-field::part(menu-toggle) {
   filter: blur(0);
   background-color: transparent;
 }
+
+
+/* OpenMAIC zero-reload fullscreen: escape transformed ancestors & hide page chrome without reparenting iframe */
+body.classroom-theater-open header.fixed,
+body.classroom-theater-open nav[aria-label="移动端主导航"],
+body.classroom-theater-open footer {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.openmaic-theater-active {
+  margin: 0 !important;
+}
+
+body.classroom-theater-open *:has(.openmaic-theater-active) {
+  transform: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+  perspective: none !important;
+  will-change: auto !important;
+  contain: none !important;
+}
+
+body.classroom-theater-open #main-content {
+  position: relative !important;
+  z-index: 120 !important;
+}

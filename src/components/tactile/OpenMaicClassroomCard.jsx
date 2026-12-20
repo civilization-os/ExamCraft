@@ -532,7 +532,7 @@ export default function OpenMaicClassroomCard({
     };
   }, []);
 
-  // 按 Esc 退出页内全屏
+  // 按 Esc 退出页内全屏，并标记 body 样式让全屏层脱离祖先 transform 陷阱、遮盖顶底导航（不重挂载 iframe，不丢播放进度）
   useEffect(() => {
     if (!isTheater) return undefined;
     const onKeyDown = (e) => {
@@ -541,9 +541,11 @@ export default function OpenMaicClassroomCard({
     window.addEventListener('keydown', onKeyDown);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    document.body.classList.add('classroom-theater-open');
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = prevOverflow;
+      document.body.classList.remove('classroom-theater-open');
     };
   }, [isTheater]);
 
@@ -1118,43 +1120,60 @@ export default function OpenMaicClassroomCard({
       <section
         ref={cardSectionRef}
         aria-label="OpenMAIC 互动视频课堂"
-        className={`rounded-xl bg-[#fbf8ef] dark:bg-slate-800/60 border border-amber-900/15 dark:border-slate-700/80 shadow-2xs overflow-hidden transition-[box-shadow,border-color] ${
-          isTheater ? 'fixed inset-3 sm:inset-5 z-[120] flex flex-col shadow-2xl border-white/20' : ''
+        className={`bg-[#fbf8ef] dark:bg-slate-800/60 shadow-2xs overflow-hidden transition-[box-shadow,border-color] ${
+          isTheater
+            ? 'openmaic-theater-active fixed inset-0 !m-0 h-[100dvh] rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:inset-5 sm:h-auto sm:rounded-xl sm:border sm:border-white/20 sm:pt-0 sm:pb-0 z-[120] flex flex-col shadow-2xl'
+            : 'rounded-xl border border-amber-900/15 dark:border-slate-700/80'
         }`}
       >
         <input ref={fileInputRef} type="file" accept=".html,.htm" className="hidden" onChange={handleUploadHtml} />
 
-        {/* Single-line clean editorial header bar */}
-        <div className="px-3.5 sm:px-4 py-2.5 bg-[#f4efe1]/90 dark:bg-slate-800/95 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0 flex-wrap">
-          <div className="flex items-center gap-2.5 min-w-0">
+        {/* Single-line clean editorial header bar (compact single row on mobile fullscreen) */}
+        <div
+          className={`bg-[#f4efe1]/95 dark:bg-slate-800/95 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0 ${
+            isTheater
+              ? 'px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex-nowrap'
+              : 'px-3.5 sm:px-4 py-2.5 flex-wrap'
+          }`}
+        >
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => {
                 if (isTheater) setIsTheater(false);
                 else setIsExpanded((prev) => !prev);
               }}
-              className="w-8 h-8 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-2xs hover:bg-primary-hover transition-colors cursor-pointer shrink-0"
+              className={`w-8 h-8 rounded-lg bg-primary text-on-primary items-center justify-center shadow-2xs hover:bg-primary-hover transition-colors cursor-pointer shrink-0 ${
+                isTheater ? 'hidden sm:flex' : 'flex'
+              }`}
               aria-label={isExpanded ? '收起互动视频课堂' : '播放互动视频课堂'}
             >
               <span className="material-symbols-outlined text-[18px]">
                 {isExpanded ? 'pause' : 'play_arrow'}
               </span>
             </button>
-            <div className="min-w-0 flex items-center gap-2 flex-wrap">
-              <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-                {cardTitle}
+            <div className={`min-w-0 flex items-center gap-1.5 sm:gap-2 ${isTheater ? 'flex-nowrap' : 'flex-wrap'}`}>
+              <h2 className="text-[13px] sm:text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap truncate">
+                {isTheater ? (
+                  <>
+                    <span className="sm:hidden">{topic?.title || cardTitle}</span>
+                    <span className="hidden sm:inline">{cardTitle}</span>
+                  </>
+                ) : (
+                  cardTitle
+                )}
               </h2>
-              <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-semibold">
+              <span className={`px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-semibold shrink-0 ${isTheater ? 'hidden sm:inline-block' : ''}`}>
                 OpenMAIC
               </span>
-              <span className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${statusMeta.text}`}>
+              <span className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap shrink-0 ${statusMeta.text}`}>
                 <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
-                <span>{statusMeta.label}</span>
+                <span className={isTheater ? 'hidden sm:inline' : ''}>{statusMeta.label}</span>
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0 flex-wrap">
+          <div className={`flex items-center gap-1 shrink-0 ${isTheater ? 'flex-nowrap' : 'flex-wrap'}`}>
             {hasBoundClassroom && isExpanded && (
               <>
                 <button
@@ -1171,7 +1190,9 @@ export default function OpenMaicClassroomCard({
                   type="button"
                   onClick={handleStartGenerate}
                   disabled={isStartingGen || Boolean(activeJobId)}
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer disabled:opacity-40"
+                  className={`items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer disabled:opacity-40 ${
+                    isTheater ? 'hidden sm:inline-flex' : 'inline-flex'
+                  }`}
                   title="用最新语音模型重新生成本节课堂"
                 >
                   <span className="material-symbols-outlined text-[16px]">autorenew</span>
@@ -1211,7 +1232,9 @@ export default function OpenMaicClassroomCard({
             <button
               type="button"
               onClick={() => setIsSettingsOpen((prev) => !prev)}
-              className={`inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer ${
+              className={`items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer ${
+                isTheater ? 'hidden sm:inline-flex' : 'inline-flex'
+              } ${
                 isSettingsOpen
                   ? 'bg-primary/15 text-primary'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10'
@@ -1228,12 +1251,19 @@ export default function OpenMaicClassroomCard({
                 if (isTheater) setIsTheater(false);
                 else setIsExpanded((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold bg-primary hover:bg-primary-hover text-on-primary transition-colors cursor-pointer shadow-2xs"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11.5px] font-semibold bg-primary hover:bg-primary-hover text-on-primary transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
             >
               <span className="material-symbols-outlined text-[15px]">
                 {isTheater ? 'close_fullscreen' : isExpanded ? 'unfold_less' : 'smart_display'}
               </span>
-              <span>{isTheater ? '退出全屏' : isExpanded ? '收起' : hasBoundClassroom || hasOfflineHtml ? '播放' : '打开'}</span>
+              <span>
+                {isTheater ? (
+                  <>
+                    <span className="sm:hidden">退出</span>
+                    <span className="hidden sm:inline">退出全屏</span>
+                  </>
+                ) : isExpanded ? '收起' : hasBoundClassroom || hasOfflineHtml ? '播放' : '打开'}
+              </span>
             </button>
           </div>
         </div>
