@@ -271,7 +271,7 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
 
           {/* 备战战绩统计看板 */}
           <div className="flex flex-col gap-1.5 pt-1">
-            <span className="text-[11px] font-medium text-stone-600">我的备考战绩统计：</span>
+            <span className="text-[11px] font-medium text-on-surface-variant">我的备考战绩统计：</span>
             <div className="grid grid-cols-3 gap-2.5">
               <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col items-center">
                 <span className="text-[10px] text-on-surface-variant">智能组卷库</span>
@@ -306,7 +306,7 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
 
         {/* 底部按钮栏与版本号 */}
         <div className="px-5 py-3 bg-surface-container-low/90 border-t border-outline-variant/30 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 font-mono text-[11px] text-stone-500">
+          <div className="flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant">
             <span className="material-symbols-outlined text-[14px] text-primary">verified</span>
             <span>{APP_VERSION}</span>
             <span className="hidden sm:inline text-outline/60">· {APP_RELEASE_NAME}</span>
@@ -317,7 +317,7 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="px-3.5 py-1.5 rounded-xl border border-outline-variant/60 text-[12px] font-medium text-stone-700 hover:bg-surface-container transition cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl border border-outline-variant/60 text-[12px] font-medium text-on-surface hover:bg-surface-container transition cursor-pointer"
             >
               取消
             </button>

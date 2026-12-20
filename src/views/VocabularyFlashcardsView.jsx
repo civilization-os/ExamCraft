@@ -232,7 +232,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       "translation": "整句精准考研级中文译文"
     },
     "morphologyMnemonic": {
-      "title": "DeepSeek 构词与联想记忆",
+      "title": "构词与联想记忆",
       "analysis": "词根剖析与记忆法联想"
     },
     "synonymsComparison": {
@@ -260,42 +260,18 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         } else {
           extractedWords = JSON.parse(content);
         }
+        if (!Array.isArray(extractedWords)) extractedWords = [];
       } catch {
-        // Fallback fallback word
-        extractedWords = [{
-          word: 'deteriorate',
-          phoneticUk: "/dɪˈtɪə.ri.ə.reɪt/",
-          phoneticUs: "/dɪˈtɪr.i.ə.reɪt/",
-          pos: 'v.',
-          definition: '恶化，变坏，衰退',
-          examFrequency: 4,
-          examFrequencyCount: 6,
-          examSource: '2023真题分析',
-          contextSlice: {
-            source: '真题精炼切片',
-            difficulty: 3,
-            sentence: aiInputText.slice(0, 150),
-            highlightWord: 'deteriorate',
-            translation: '经济与生态环境指标若无有效干预将持续呈现显著恶化趋势。'
-          },
-          morphologyMnemonic: {
-            title: 'DeepSeek 构词与联想记忆',
-            analysis: 'de- (向下、变差) + terior (比较级后缀) + -ate (动词) → 变得更坏更下坠 → 恶化。'
-          },
-          synonymsComparison: {
-            title: '考研同义替换高频辨析',
-            items: ['worsen: 最口语化通用的变坏', 'degenerate: 道德品质或生理机能的退化', 'decline: 指数量、经济或强度的衰退']
-          }
-        }];
+        extractedWords = [];
       }
 
       if (extractedWords.length > 0) {
         addWords(extractedWords, activeFolderId);
-        showToast(`已通过 AI 智能提取并入库 ${extractedWords.length} 个考研高频生词`);
+        showToast(`已提取并入库 ${extractedWords.length} 个核心生词`);
         setIsAiModalOpen(false);
         setAiInputText('');
       } else {
-        showToast('未能提取到有效生词，请检查输入文本内容');
+        showToast(data?.error || 'AI 返回格式异常，未能提取到有效生词，请检查模型配置或重试');
       }
     } catch (err) {
       console.error(err);
@@ -815,10 +791,10 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
             const secs = elapsedSec % 60;
 
             const ratingMeta = {
-              1: { label: '完全忘记', next: '1天后复现', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
-              2: { label: '模糊犹豫', next: '3天后巩固', badge: 'bg-amber-100 text-amber-800 border-amber-200' },
-              3: { label: '基本掌握', next: '7天后检验', badge: 'bg-blue-100 text-blue-800 border-blue-200' },
-              4: { label: '轻松秒杀', next: '14天后归档', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' }
+              1: { label: '完全忘记', next: '1天后复现', badge: 'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/50 dark:text-rose-200 dark:border-rose-800/60' },
+              2: { label: '模糊犹豫', next: '3天后巩固', badge: 'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800/60' },
+              3: { label: '基本掌握', next: '7天后检验', badge: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/50 dark:text-blue-200 dark:border-blue-800/60' },
+              4: { label: '轻松秒杀', next: '14天后归档', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-200 dark:border-emerald-800/60' }
             };
 
             return (
@@ -910,19 +886,19 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-left">
-                      <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-rose-800">
+                      <div className="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 text-rose-800 dark:bg-rose-950/40 dark:border-rose-800/60 dark:text-rose-200">
                         <div className="text-[11px] font-medium">完全忘记 · 1天后复现</div>
                         <div className="text-xl font-bold font-mono mt-1">{count1} 词</div>
                       </div>
-                      <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-800">
+                      <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 text-amber-800 dark:bg-amber-950/40 dark:border-amber-800/60 dark:text-amber-200">
                         <div className="text-[11px] font-medium">模糊犹豫 · 3天后巩固</div>
                         <div className="text-xl font-bold font-mono mt-1">{count2} 词</div>
                       </div>
-                      <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 text-blue-800">
+                      <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 text-blue-800 dark:bg-blue-950/40 dark:border-blue-800/60 dark:text-blue-200">
                         <div className="text-[11px] font-medium">基本掌握 · 7天后检验</div>
                         <div className="text-xl font-bold font-mono mt-1">{count3} 词</div>
                       </div>
-                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-800">
+                      <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800/60 dark:text-emerald-200">
                         <div className="text-[11px] font-medium">轻松秒杀 · 14天后归档</div>
                         <div className="text-xl font-bold font-mono mt-1">{count4} 词</div>
                       </div>
@@ -1207,11 +1183,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 1);
                       showToast('已标记：完全忘记（1天后复现）');
                     }}
-                    className="p-3 rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="p-3 rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
                   >
                     <span className="text-xs font-bold flex items-center gap-1">
                       完全忘记
-                      <kbd className="px-1.5 py-0.2 rounded bg-rose-200/70 text-[10px] font-mono">1</kbd>
+                      <kbd className="px-1.5 py-0.2 rounded bg-rose-200/70 dark:bg-rose-800/60 text-[10px] font-mono">1</kbd>
                     </span>
                     <span className="text-[11px] opacity-85">1天后复现 (重置)</span>
                   </button>
@@ -1223,11 +1199,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 2);
                       showToast('已标记：模糊犹豫（3天后巩固）');
                     }}
-                    className="p-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="p-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
                   >
                     <span className="text-xs font-bold flex items-center gap-1">
                       模糊犹豫
-                      <kbd className="px-1.5 py-0.2 rounded bg-amber-200/70 text-[10px] font-mono">2</kbd>
+                      <kbd className="px-1.5 py-0.2 rounded bg-amber-200/70 dark:bg-amber-800/60 text-[10px] font-mono">2</kbd>
                     </span>
                     <span className="text-[11px] opacity-85">3天后巩固</span>
                   </button>
@@ -1239,11 +1215,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 3);
                       showToast('已标记：基本掌握（7天后检验）');
                     }}
-                    className="p-3 rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="p-3 rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 dark:text-blue-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
                   >
                     <span className="text-xs font-bold flex items-center gap-1">
                       基本掌握
-                      <kbd className="px-1.5 py-0.2 rounded bg-blue-200/70 text-[10px] font-mono">3</kbd>
+                      <kbd className="px-1.5 py-0.2 rounded bg-blue-200/70 dark:bg-blue-800/60 text-[10px] font-mono">3</kbd>
                     </span>
                     <span className="text-[11px] opacity-85">7天后检验</span>
                   </button>
@@ -1255,11 +1231,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 4);
                       showToast('已标记：轻松秒杀（14天后归档）');
                     }}
-                    className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
                   >
                     <span className="text-xs font-bold flex items-center gap-1">
                       轻松秒杀
-                      <kbd className="px-1.5 py-0.2 rounded bg-emerald-200/70 text-[10px] font-mono">4</kbd>
+                      <kbd className="px-1.5 py-0.2 rounded bg-emerald-200/70 dark:bg-emerald-800/60 text-[10px] font-mono">4</kbd>
                     </span>
                     <span className="text-[11px] opacity-85">14天后归档</span>
                   </button>

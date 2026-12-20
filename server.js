@@ -6,6 +6,13 @@ import { initCloudStorage, flushCloudStorage } from './cloudrun-storage.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+// Node 22 原生加载 .env.local（不覆盖已存在的系统/容器环境变量）
+try {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(path.join(__dirname, '.env.local'));
+  }
+} catch {}
+
 async function bootstrap() {
   // 先初始化持久层（未配置 PostgreSQL 时自动保留 Docker/本地 JSON 文件模式）
   await initCloudStorage();

@@ -1,35 +1,4 @@
 services:
-  examcraft:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    image: ghcr.io/civilization-os/examcraft:latest
-    container_name: examcraft-workbench
-    restart: unless-stopped
-    ports:
-      # 默认映射宿主机 3001 端口到容器内 3000（避免与宿主机常用 3000 端口冲突），可通过 EXAMCRAFT_PORT 变量覆盖
-      - "${EXAMCRAFT_PORT:-3001}:3000"
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - HOST=0.0.0.0
-      # PostgreSQL 持久化连接（留空该变量则退化为纯本地 JSON 文件模式）
-      - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
-      # 支持通过环境变量直接注入模型密钥与端点配置（可覆盖配置文件）
-      # - MODEL_API_KEY=sk-your-api-key-here
-      # - MODEL_NAME=deepseek-chat
-      # - MODEL_BASE_URL=https://api.deepseek.com/v1
-      # - MODEL_PROTOCOL=openai-compatible
-    depends_on:
-      postgres:
-        condition: service_healthy
-    volumes:
-      # 持久化挂载配置文件（在 Web 界面中调整模型配置后可实时落盘持久化）
-      # 建议启动前先准备好文件: cp examcraft-config.example.json examcraft-config.json
-      - ./examcraft-config.json:/app/examcraft-config.json
-      # 持久化挂载多用户数据目录（账号密码哈希、用户私有试卷库、考试答卷记录与错题本）
-      - ./data:/app/data
-
   postgres:
     image: postgres:16-alpine
     container_name: examcraft-postgres
@@ -46,5 +15,57 @@ services:
       timeout: 5s
       retries: 5
 
+  openmaic:
+    build:
+      context: ./services/openmaic
+      dockerfile: Dockerfile
+    container_name: examcraft-openmaic
+    restart: unless-stopped
+    ports:
+      - "${OPENMAIC_PORT:-3001}:3000"
+    environment:
+      - NODE_ENV=production
+      - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
+      - ALLOWED_FRAME_ANCESTORS=${OPENMAIC_FRAME_ANCESTORS:-http://127.0.0.1:3000 http://localhost:3000 http://127.0.0.1:3002 http://localhost:3002}
+      - OWNER_SINGLE_USER=${OPENMAIC_SINGLE_USER:-true}
+      # 复用模型密钥（与 ExamCraft 共用或单独提供）
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      - TTS_DEEPSEEK_API_KEY=${TTS_DEEPSEEK_API_KEY:-${DEEPSEEK_API_KEY:-}}
+      - TTS_DEEPSEEK_BASE_URL=${TTS_DEEPSEEK_BASE_URL:-https://api.deepseek.com/v1}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - openmaic-data:/app/data
+
+  examcraft:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ghcr.io/civilization-os/examcraft:latest
+    container_name: examcraft-workbench
+    restart: unless-stopped
+    ports:
+      # 映射宿主机 3000 端口到容器内 3000，可通过 EXAMCRAFT_PORT 覆盖
+      - "${EXAMCRAFT_PORT:-3000}:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - HOST=0.0.0.0
+      # 与 OpenMAIC 共用同一个 PostgreSQL 16 实例（ExamCraft 使用 ec_kv_store 表，零表名冲突）
+      - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
+      # 内部容器网络直连 OpenMAIC
+      - OPENMAIC_BASE_URL=http://openmaic:3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      openmaic:
+        condition: service_started
+    volumes:
+      - ./examcraft-config.json:/app/examcraft-config.json
+      - ./data:/app/data
+
 volumes:
   examcraft-pgdata:
+  openmaic-data:

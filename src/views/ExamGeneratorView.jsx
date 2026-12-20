@@ -2020,7 +2020,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
 
       {/* Toast Notification for Saved Paper */}
       {saveToast && (
-        <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-6 sm:left-auto sm:right-6 z-50 min-w-0 bg-inverse-surface text-inverse-on-surface px-3 sm:px-4 py-3 rounded-xl shadow-xl border border-outline-variant/30 flex items-center gap-2 sm:gap-3 animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] left-3 right-3 sm:bottom-6 sm:left-auto sm:right-6 z-50 min-w-0 bg-inverse-surface text-inverse-on-surface px-3 sm:px-4 py-3 rounded-xl shadow-xl border border-outline-variant/30 flex items-center gap-2 sm:gap-3 animate-in fade-in slide-in-from-bottom-5 duration-200">
           <span className="material-symbols-outlined text-secondary text-[22px]">check_circle</span>
           <div className="min-w-0 flex-1 text-body-sm">
             <span className="font-semibold block max-w-xs truncate">{saveToast.title}</span>
@@ -2033,12 +2033,12 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
           >
             去试卷库查看
           </button>
-          <button
-            type="button"
-            aria-label="关闭保存提示"
-            onClick={() => setSaveToast(null)}
-            className="shrink-0 text-on-surface-variant hover:text-on-surface cursor-pointer p-1 ml-0.5 rounded"
-          >
+            <button
+              type="button"
+              aria-label="关闭保存提示"
+              onClick={() => setSaveToast(null)}
+              className="shrink-0 text-inverse-on-surface/75 hover:text-inverse-on-surface cursor-pointer p-1 ml-0.5 rounded transition-colors"
+            >
             <span className="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
           </button>
         </div>

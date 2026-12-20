@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import MathMarkdown from '../MathMarkdown';
+import SelectMenu from '../SelectMenu';
 import { inferPaperSubject } from '../../utils/paperSubject';
 import { isPseudoPassage } from '../../utils/questionTypes';
 
@@ -95,28 +96,30 @@ export default function PrintPaperModal({
           </button>
 
           {/* Answer placement */}
-          <select
-            aria-label="答案排版方式"
+          <SelectMenu
+            ariaLabel="答案排版方式"
             value={answerMode}
-            onChange={(e) => setAnswerMode(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface font-medium cursor-pointer"
-          >
-            <option value="separate">答案分离至末页（推荐）</option>
-            <option value="none">仅印纯试卷（不含答案）</option>
-            <option value="inline">每题下方紧跟答案</option>
-          </select>
+            onChange={setAnswerMode}
+            options={[
+              { value: 'separate', label: '答案分离至末页（推荐）' },
+              { value: 'none', label: '仅印纯试卷（不含答案）' },
+              { value: 'inline', label: '每题下方紧跟答案' }
+            ]}
+            buttonClassName="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface font-medium cursor-pointer hover:border-primary/50"
+          />
 
           {/* Subjective space */}
-          <select
-            aria-label="解答题留白空间"
+          <SelectMenu
+            ariaLabel="解答题留白空间"
             value={subjectiveSpace}
-            onChange={(e) => setSubjectiveSpace(e.target.value)}
-            className="px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface font-medium cursor-pointer"
-          >
-            <option value="compact">留白：紧凑省纸</option>
-            <option value="standard">留白：标准作答区</option>
-            <option value="spacious">留白：宽裕演算区</option>
-          </select>
+            onChange={setSubjectiveSpace}
+            options={[
+              { value: 'compact', label: '留白：紧凑省纸' },
+              { value: 'standard', label: '留白：标准作答区' },
+              { value: 'spacious', label: '留白：宽裕演算区' }
+            ]}
+            buttonClassName="inline-flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low text-on-surface font-medium cursor-pointer hover:border-primary/50"
+          />
 
           <button
             type="button"

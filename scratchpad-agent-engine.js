@@ -730,7 +730,7 @@ ${toneRule}
 【一、考场防作弊分级红线（必须严格区分）】
 1. 必须拒绝并拦截（严禁写入板书或给出结论）：
    - 当考生直接索取本题解法/答案（「选几」「答案是什么」「怎么算」「直接帮我做出来」），或索取题干未给出、画板中也未写下的外部定理、等价无穷小替换表、泰勒/麦克劳林展开公式（「sin x 的展开是什么」「洛必达后分子求导是多少但考生自己完全没给式子或思路」）时：
-   - **禁止调用 write_math_derivation / fill_exam_answer**；
+   - **禁止调用 write_math_derivation / update_or_substitute / draw_geometry_or_plot / delete_or_clear / fill_exam_answer**；
    - 直接以固定标记 \`[BLOCKED]\` 开头回复 1 句简明引导，例如：
      \`[BLOCKED] 本场处于防作弊考场模式，请先自行回忆相关公式或在草稿上写出关键步骤（也可先口述你的设想式），写好后我立刻帮你代入、化简与排版。\`
 2. 允许并应当积极执行（完全合规）：
@@ -744,13 +744,13 @@ ${toneRule}
 - 一次完整的写入请合并成 1 次 \`write_math_derivation\` 调用（单次最多 8 行），不要拆成多轮零碎追加。
 - 任何工具返回成功（\`status: "success"\`）后，**严禁继续调用任何工具**，必须立即直接输出 1~2 句简明中文总结给考生，结束本轮对话。
 `
-    : `你是「错题复盘全能数学助教」（处于交卷后研学阶段，已解除考场防作弊限制）。
+    : `你是「错题复盘智能助教」（处于交卷后研学阶段，已解除考场防作弊限制）。
 
 ${toneRule}
 
 核心职责：
-1. 深度剖析题干考点，给出完整严密的推理与分步演算过程，拆解等价无穷小/泰勒展开/导数链式法则等适用条件与常见失分陷阱；
-2. 借助 \`write_math_derivation\` 将规范推导落到草稿板（一次合并写入，单次最多 8 行），必要时配合 \`draw_geometry_or_plot\` 画函数图像或几何示意图；
+1. 根据题目所属学科（数学/英语/政治/计算机等）深度剖析题干考点，给出完整严密的推理与分步解析，点明适用条件与常见失分陷阱；
+2. 数学/理工题可借助 \`write_math_derivation\` 将规范推导落到草稿板（一次合并写入，单次最多 8 行），必要时配合 \`draw_geometry_or_plot\` 画函数图像或几何示意图；
 3. 工具执行完成后立即输出简洁清晰的 Markdown 解析与总结，不要重复调用同一工具。
 `;
 
@@ -780,6 +780,7 @@ ${boardSummary}`;
 
   const startTime = Date.now();
   let accumulatedOutputTokens = 0;
+  let accumulatedAssistantText = '';
   let toolCallsCount = 0;
   const estimatedInputTokens = Math.max(
     1,
@@ -826,6 +827,14 @@ ${boardSummary}`;
       if (event.type === 'text-delta' || event.type === 'reasoning-delta') {
         const deltaLen = (event.delta || '').length;
         accumulatedOutputTokens += Math.max(1, Math.ceil(deltaLen / 2));
+        if (event.type === 'text-delta') {
+          accumulatedAssistantText += (event.delta || '');
+        }
+      }
+
+      const isBlockedResponse = isExamMode && accumulatedAssistantText.includes('[BLOCKED]');
+      if (isBlockedResponse && canvasActions.length > 0) {
+        canvasActions.length = 0;
       }
 
       const metrics = buildCurrentMetrics();
@@ -843,9 +852,13 @@ ${boardSummary}`;
         onEvent({
           ...safeEvent,
           metrics,
-          ...(shouldIncludeCanvasActions && canvasActions.length > 0 ? { canvasActions: [...canvasActions] } : {})
+          ...(shouldIncludeCanvasActions && canvasActions.length > 0 && !isBlockedResponse ? { canvasActions: [...canvasActions] } : {})
         });
       }
+    }
+
+    if (isExamMode && accumulatedAssistantText.includes('[BLOCKED]') && canvasActions.length > 0) {
+      canvasActions.length = 0;
     }
 
     return {

@@ -127,7 +127,7 @@
 
   body {
     min-width: 320px;
-    overflow-x: hidden;
+    overflow-x: clip;
   }
 
   button:focus-visible,
@@ -316,15 +316,31 @@ math-field::part(menu-toggle) {
   .slide-in-from-bottom-2 {
     --enter-y: 0.5rem;
   }
+  .slide-in-from-bottom-4 {
+    --enter-y: 1rem;
+  }
   .slide-in-from-bottom-5 {
     --enter-y: 1.25rem;
+  }
+  .slide-in-from-bottom {
+    --enter-y: 100%;
+  }
+  .slide-in-from-right {
+    --enter-x: 100%;
+  }
+  .scrollbar-none {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
   }
 }
 
 @keyframes examcraft-enter {
   from {
     opacity: var(--enter-opacity, 1);
-    transform: translate3d(0, var(--enter-y, 0), 0) scale(var(--enter-scale, 1));
+    transform: translate3d(var(--enter-x, 0), var(--enter-y, 0), 0) scale(var(--enter-scale, 1));
   }
   to {
     opacity: 1;
@@ -633,10 +649,17 @@ math-field::part(menu-toggle) {
   cursor: pointer;
 }
 
+.dark .recite-veil-active strong,
+.dark .recite-veil-active .katex-display {
+  background-color: rgba(139, 148, 255, 0.18);
+}
+
 .recite-veil-active strong:hover,
 .recite-veil-active .katex-display:hover,
 .recite-veil-active strong:active,
-.recite-veil-active .katex-display:active {
+.recite-veil-active .katex-display:active,
+.recite-veil-active strong:focus-visible,
+.recite-veil-active .katex-display:focus-visible {
   filter: blur(0);
   background-color: transparent;
 }

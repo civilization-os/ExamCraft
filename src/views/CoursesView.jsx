@@ -61,7 +61,7 @@ async function requestAiCourseOutline({ subject, title, referenceTextbook, targe
   return payload;
 }
 
-async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle }) {
+async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle, videoContext = '' }) {
   const res = await authFetch('/api/model/explain-course-topic', {
     method: 'POST',
     body: {
@@ -69,7 +69,8 @@ async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, ch
       bookTitle,
       referenceTextbook,
       chapterTitle,
-      topicTitle
+      topicTitle,
+      videoContext
     }
   });
   const payload = await res.json().catch(() => ({}));
@@ -623,7 +624,8 @@ export default function CoursesView({
         bookTitle: targetBook.title,
         referenceTextbook: targetBook.referenceTextbook || '',
         chapterTitle: chapter?.title || '',
-        topicTitle: targetTopic.title
+        topicTitle: targetTopic.title,
+        videoContext: options?.videoContext || ''
       });
       const explained = payload.data;
       // 使用函数式更新合并到最新 books，避免快速切节并发请求互相覆盖
@@ -640,6 +642,10 @@ export default function CoursesView({
                       ...tp,
                       focusPoint: explained.focusPoint || tp.focusPoint,
                       commonPitfall: explained.commonPitfall || tp.commonPitfall,
+                      videoStudyGuide: explained.videoStudyGuide || tp.videoStudyGuide || '',
+                      memoryHook: explained.memoryHook || tp.memoryHook || '',
+                      comparisonTable: explained.comparisonTable || tp.comparisonTable || null,
+                      videoAlignedClassroomId: options?.videoAlignedClassroomId || tp.videoAlignedClassroomId || '',
                       plainIntuition: explained.plainIntuition || tp.plainIntuition,
                       definition: explained.definition || tp.definition,
                       whyNeeded: explained.whyNeeded || tp.whyNeeded,

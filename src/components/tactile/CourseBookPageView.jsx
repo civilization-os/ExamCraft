@@ -7,6 +7,11 @@ import { useNotebookStore } from '../../stores/useNotebookStore';
 import { showAppToast } from '../../utils/toast';
 import MathMarkdown from '../MathMarkdown';
 import { ConceptVisualFigure, ConceptDerivationStepper } from './ConceptInteractiveLab';
+import OpenMaicClassroomCard, {
+  extractSceneDigest,
+  formatScenesToMarkdown,
+  formatSingleSceneToMarkdown
+} from './OpenMaicClassroomCard';
 
 function findMatchingPrereqLesson(flatSequence, currentFlatIndex, prereqText) {
   if (!Array.isArray(flatSequence) || currentFlatIndex <= 0 || !prereqText) return null;
@@ -239,6 +244,12 @@ export default function CourseBookPageView({
   const [savedQuickCheckIds, setSavedQuickCheckIds] = useState({});
 
   // 右侧 AI 助教与课堂笔记增强状态
+  const [openMaicMeta, setOpenMaicMeta] = useState(null);
+  const [openMaicScenesData, setOpenMaicScenesData] = useState({ classroomId: '', scenes: [], loading: false });
+  const [openMaicTargetScene, setOpenMaicTargetScene] = useState(null);
+  const [notesSubTab, setNotesSubTab] = useState('mine'); // 'mine' | 'transcript'
+  const [expandedSpeechSceneIds, setExpandedSpeechSceneIds] = useState({});
+  const [excerptedSceneIds, setExcerptedSceneIds] = useState({});
   const [tutorQuestion, setTutorQuestion] = useState('');
   const [tutorThreadByTopic, setTutorThreadByTopic] = useState({});
   const [isTutorThinking, setIsTutorThinking] = useState(false);
@@ -572,6 +583,133 @@ export default function CourseBookPageView({
     }
   };
 
+  const sceneDigests = useMemo(
+    () =>
+      (Array.isArray(openMaicScenesData?.scenes) ? openMaicScenesData.scenes : []).map((raw, idx) => ({
+        raw,
+        digest: extractSceneDigest(raw, idx)
+      })),
+    [openMaicScenesData?.scenes]
+  );
+
+  const formatShortPrereqLabel = (raw) => {
+    const cleaned = String(raw || '')
+      .replace(/（[^）]*）|\([^)]*\)/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (cleaned.length <= 16) return cleaned || String(raw || '').trim();
+    return `${cleaned.slice(0, 15)}…`;
+  };
+
+  const buildVideoContextSummary = () => {
+    if (!sceneDigests.length) return '';
+    return sceneDigests
+      .map(({ digest }) => {
+        const parts = [`第${digest.order}幕《${digest.title}》（${digest.typeLabel}）`];
+        if (digest.boardPoints.length > 0) {
+          parts.push(`板书：${digest.boardPoints.slice(0, 5).join('；')}`);
+        }
+        if (digest.formulas.length > 0) {
+          parts.push(`公式：${digest.formulas.slice(0, 2).join(' | ')}`);
+        }
+        if (digest.questions.length > 0) {
+          parts.push(
+            `测验：${digest.questions
+              .slice(0, 2)
+              .map((q) => `${q.stem.slice(0, 60)}（答案:${q.answer.join(',')}）`)
+              .join('；')}`
+          );
+        }
+        if (digest.speeches.length > 0) {
+          parts.push(`讲解要点：${digest.speeches[0].text.slice(0, 90)}`);
+        }
+        return parts.join('\n  ');
+      })
+      .join('\n');
+  };
+
+  const isVideoAlignedCurrent = Boolean(
+    activeTopic?.videoAlignedClassroomId &&
+      openMaicScenesData?.classroomId &&
+      activeTopic.videoAlignedClassroomId === openMaicScenesData.classroomId
+  );
+
+  const handleRegenerateTopicAligned = async () => {
+    if (!onAiExplainTopic || !activeTopic || isExplainingCurrent) return;
+    setExplainErrorByTopic((prev) => {
+      const next = { ...prev };
+      delete next[activeTopic.id];
+      return next;
+    });
+    const videoContext = buildVideoContextSummary();
+    const res = await onAiExplainTopic(book, safeChapterIndex, activeTopic, {
+      videoContext,
+      videoAlignedClassroomId: videoContext ? openMaicScenesData.classroomId : ''
+    });
+    if (res && res.ok === false) {
+      setExplainErrorByTopic((prev) => ({
+        ...prev,
+        [activeTopic.id]: res.error || '请求失败'
+      }));
+    } else if (videoContext) {
+      showAppToast({
+        type: 'success',
+        title: '已与互动视频口径对齐',
+        message: '已融合本节视频板书、比喻与测验要点重写精讲。'
+      });
+    }
+  };
+
+  const handleJumpToOpenMaicScene = (sceneId, title) => {
+    if (!sceneId) return;
+    setOpenMaicTargetScene({ sceneId, nonce: Date.now() });
+    showAppToast({
+      type: 'info',
+      title: '已切换课堂画面',
+      message: title ? `正在跳转至「${title}」` : '已跳转至对应幕次。'
+    });
+  };
+
+  const handleExcerptSceneToNotes = (raw, digest, idx) => {
+    const md = formatSingleSceneToMarkdown(raw, idx);
+    const currentText = (activeTopic?.notes || '').trim();
+    const block = `> 出处：第 ${digest.order} 幕《${digest.title}》\n\n${md}`;
+    handleTopicNotesChange(currentText ? `${currentText}\n\n---\n\n${block}` : block);
+    setExcerptedSceneIds((prev) => ({ ...prev, [digest.id]: true }));
+    showAppToast({
+      type: 'success',
+      title: '已摘录至我的笔记',
+      message: `第 ${digest.order} 幕《${digest.title}》已加入「我的笔记」。`
+    });
+    window.setTimeout(() => {
+      setExcerptedSceneIds((prev) => {
+        if (!prev[digest.id]) return prev;
+        const next = { ...prev };
+        delete next[digest.id];
+        return next;
+      });
+    }, 2000);
+  };
+
+  const handleWriteAllScenesToNotes = () => {
+    const scenes = Array.isArray(openMaicScenesData?.scenes) ? openMaicScenesData.scenes : [];
+    if (scenes.length === 0) return;
+    const md = formatScenesToMarkdown(activeTopic?.title, { scenes });
+    const currentText = (activeTopic?.notes || '').trim();
+    handleTopicNotesChange(currentText ? `${currentText}\n\n---\n\n${md}` : md);
+    setNotesSubTab('mine');
+    setNotesViewMode('preview');
+    showAppToast({
+      type: 'success',
+      title: '已写入完整课堂讲稿与板书',
+      message: `共整合 ${scenes.length} 幕要点、公式与测验解析。`
+    });
+  };
+
+  const toggleSpeechExpanded = (sceneId) => {
+    setExpandedSpeechSceneIds((prev) => ({ ...prev, [sceneId]: !prev[sceneId] }));
+  };
+
   // 向笔记光标处插入 Markdown / 公式 / 引用片段
   const insertSnippetToNotes = (snippet, wrapSelection = false) => {
     const currentText = activeTopic?.notes || '';
@@ -740,7 +878,7 @@ export default function CourseBookPageView({
           }`}
         >
           <span className="material-symbols-outlined text-[12px]">{qz.copiedToLibraryPaperId ? 'check' : 'content_copy'}</span>
-          <span>{qz.copiedToLibraryPaperId ? '已COPY至试卷库' : 'COPY到试卷库'}</span>
+          <span>{qz.copiedToLibraryPaperId ? '已复制到试卷库' : '复制到试卷库'}</span>
         </button>
         <button type="button" onClick={() => handleDeleteBookQuiz(qz.id)} className="ml-auto text-slate-400 hover:text-rose-600 p-0.5 cursor-pointer" title="移除">
           <span className="material-symbols-outlined text-[14px]">delete_outline</span>
@@ -1548,68 +1686,139 @@ export default function CourseBookPageView({
                   </div>
                 )}
 
-                <h1 className="font-headline-sm text-2xl sm:text-[29px] font-bold text-slate-900 dark:text-white leading-snug tracking-tight [text-wrap:balance]">
-                  <MathMarkdown content={activeTopic.title} />
-                </h1>
-
-                {prereqs.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    <span className="shrink-0 font-mono text-[11px] text-amber-800/70 dark:text-slate-400">
-                      前置衔接 →
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                  <h1 className="font-headline-sm text-2xl sm:text-[29px] font-bold text-slate-900 dark:text-white leading-snug tracking-tight [text-wrap:balance]">
+                    <MathMarkdown content={activeTopic.title} />
+                  </h1>
+                  {isVideoAlignedCurrent && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 text-[10.5px] font-semibold shrink-0">
+                      <span className="material-symbols-outlined text-[12px]">verified</span>
+                      <span>已对齐视频</span>
                     </span>
-                    {prereqs.map((pre, pIdx) => {
-                      const matched = findMatchingPrereqLesson(flatSequence, currentFlatIndex, pre);
-                      return (
-                        <React.Fragment key={pIdx}>
-                          {pIdx > 0 && (
-                            <span className="text-amber-900/25 dark:text-slate-700" aria-hidden="true">·</span>
-                          )}
-                          {matched ? (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-950/[0.04] dark:bg-slate-800/80 px-2 py-0.5 border border-amber-900/10 dark:border-slate-700/80">
-                              <button
-                                type="button"
-                                title={`直接跳转回顾本书前序小节「${matched.topic.title}」`}
-                                onClick={() => navigateToLesson(matched.cIdx, matched.tIdx)}
-                                className="inline-flex items-center gap-1 hover:text-primary font-medium text-slate-700 dark:text-slate-200 transition-colors text-left cursor-pointer"
-                              >
-                                <span className="text-[10px] font-mono text-primary">↗</span>
-                                <MathMarkdown content={pre} />
-                              </button>
-                              <button
-                                type="button"
-                                title={`请 AI 助教讲解「${pre}」`}
-                                onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
-                                className="text-slate-400 hover:text-primary transition-colors cursor-pointer pl-0.5"
-                                aria-label={`请助教讲解${pre}`}
-                              >
-                                <span className="material-symbols-outlined text-[13px] block">chat_bubble_outline</span>
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              title="点击在右侧 AI 助教中回顾该先修知识"
-                              onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
-                              className="hover:text-primary underline decoration-amber-900/20 hover:decoration-primary underline-offset-4 transition-colors text-left cursor-pointer"
-                            >
-                              <MathMarkdown content={pre} />
-                            </button>
-                          )}
-                        </React.Fragment>
-                      );
-                    })}
-                  </div>
-                )}
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  {prereqs.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] text-slate-500 dark:text-slate-400 min-w-0">
+                      <span className="shrink-0 font-mono text-[10.5px] text-amber-800/70 dark:text-slate-400">
+                        前置：
+                      </span>
+                      {prereqs.map((pre, pIdx) => {
+                        const matched = findMatchingPrereqLesson(flatSequence, currentFlatIndex, pre);
+                        const shortLabel = formatShortPrereqLabel(pre);
+                        return matched ? (
+                          <button
+                            key={pIdx}
+                            type="button"
+                            title={`前置：${pre}（点击跳转回顾「${matched.topic.title}」）`}
+                            onClick={() => navigateToLesson(matched.cIdx, matched.tIdx)}
+                            className="inline-flex items-center gap-0.5 rounded-md bg-amber-950/[0.04] dark:bg-slate-800/80 px-2 py-0.5 border border-amber-900/10 dark:border-slate-700/80 text-slate-700 dark:text-slate-200 hover:border-primary/35 hover:text-primary transition-colors cursor-pointer max-w-[180px] truncate"
+                          >
+                            <span className="text-[10px] font-mono text-primary shrink-0">↗</span>
+                            <span className="truncate">{shortLabel}</span>
+                          </button>
+                        ) : (
+                          <button
+                            key={pIdx}
+                            type="button"
+                            title={`前置：${pre}（点击请 AI 助教简要回顾）`}
+                            onClick={() => handleAskTutor(`请简要回顾先修概念「${pre}」，并说明它在「${activeTopic.title}」中的作用。`)}
+                            className="rounded-md bg-amber-950/[0.035] dark:bg-slate-800/60 px-2 py-0.5 border border-amber-900/8 dark:border-slate-700/60 hover:border-primary/35 hover:text-primary transition-colors cursor-pointer max-w-[180px] truncate"
+                          >
+                            {shortLabel}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <span />
+                  )}
+
+                  {modelConfig?.hasApiKey && hasRichLesson && (
+                    <button
+                      type="button"
+                      disabled={isExplainingCurrent}
+                      onClick={handleRegenerateTopicAligned}
+                      title={
+                        sceneDigests.length > 0
+                          ? '结合本节已绑定的互动视频讲稿、板书与测验，重写本节精讲并统一符号口径'
+                          : '按最新教研模板重写本节精讲（含导学条、记忆口诀与对比速查表）'
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-medium bg-[#f5efe1] dark:bg-slate-800 border border-amber-900/12 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-primary/40 hover:text-primary transition-colors cursor-pointer disabled:opacity-45 shrink-0"
+                    >
+                      <span className={`material-symbols-outlined text-[13px] ${isExplainingCurrent ? 'animate-spin' : ''}`}>
+                        {isExplainingCurrent ? 'progress_activity' : 'sync'}
+                      </span>
+                      <span>
+                        {isExplainingCurrent
+                          ? '重写中…'
+                          : sceneDigests.length > 0
+                            ? isVideoAlignedCurrent
+                              ? '重新对齐视频'
+                              : '按视频口径重写'
+                            : '按新版重写'}
+                      </span>
+                    </button>
+                  )}
+                </div>
 
                 {isExplainingCurrent && (
-                  <div className="pt-2 flex items-center gap-2 text-xs text-primary">
+                  <div className="pt-1 flex items-center gap-2 text-xs text-primary">
                     <span className="material-symbols-outlined text-[15px] animate-spin">progress_activity</span>
-                    <span>正在整理本节教材内容与例题...</span>
+                    <span>
+                      {sceneDigests.length > 0
+                        ? '正在结合互动视频 6 幕内容重写本节精讲并统一公式口径…'
+                        : '正在整理本节精讲、对比速查表与例题…'}
+                    </span>
                   </div>
                 )}
               </header>
 
-              {/* Editorial Margin Notes Pair: 核心要点 + 易错辨析 */}
+              {/* 1. Embedded Interactive Video Classroom Slot (OpenMAIC — Video First!) */}
+              <OpenMaicClassroomCard
+                bookId={book?.id}
+                subject={book?.subject}
+                bookTitle={book?.title}
+                chapterTitle={activeChapter?.title}
+                topic={activeTopic}
+                targetScene={openMaicTargetScene}
+                onMetaChange={setOpenMaicMeta}
+                onScenesLoaded={setOpenMaicScenesData}
+                onSyncNotes={(md) => {
+                  const currentText = (activeTopic?.notes || '').trim();
+                  handleTopicNotesChange(currentText ? `${currentText}\n\n---\n\n${md}` : md);
+                  setRightPanel('notes');
+                  setNotesSubTab('mine');
+                  setNotesViewMode('preview');
+                }}
+              />
+
+              {/* 2. Video-Companion Study Guide & One-Line Memory Hook */}
+              {(activeTopic.videoStudyGuide || activeTopic.memoryHook) && (
+                <section className="flex flex-col sm:flex-row gap-2.5 items-stretch">
+                  {activeTopic.videoStudyGuide && (
+                    <div className="flex-1 rounded-lg bg-[#f4f7fb] dark:bg-primary/10 border border-primary/15 px-3.5 py-2.5 flex items-start gap-2 text-[12.5px] leading-relaxed text-slate-700 dark:text-slate-200">
+                      <span className="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" aria-hidden="true">play_lesson</span>
+                      <div>
+                        <span className="font-semibold text-primary mr-1.5">配合视频精学</span>
+                        <MathMarkdown content={cleanText(activeTopic.videoStudyGuide)} className="inline [&_p]:inline" />
+                      </div>
+                    </div>
+                  )}
+                  {activeTopic.memoryHook && (
+                    <div className="sm:max-w-[44%] rounded-lg bg-amber-50/90 dark:bg-amber-950/30 border border-amber-500/30 px-3.5 py-2.5 flex items-start gap-2 text-[12.5px] leading-relaxed text-amber-950 dark:text-amber-200">
+                      <span className="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden="true">tips_and_updates</span>
+                      <div>
+                        <span className="font-semibold text-amber-800 dark:text-amber-300 mr-1.5">秒记心法</span>
+                        <span className="font-medium">{cleanText(activeTopic.memoryHook)}</span>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              )}
+
+              {/* 3. Editorial Margin Notes Pair: 核心要点 + 易错辨析 */}
               {(activeTopic.focusPoint || activeTopic.commonPitfall) && (
                 <section className="grid grid-cols-1 md:grid-cols-2 items-stretch gap-4">
                   {activeTopic.focusPoint && (
@@ -1638,20 +1847,85 @@ export default function CourseBookPageView({
                 </section>
               )}
 
-              {/* 01 · Why Needed (Clean Editorial Prose) */}
-              {activeTopic.whyNeeded && (
-                <section className="space-y-2">
+              {/* 4. Intuition & Conflict Hook (Merged cleanly, non-repetitive) */}
+              {(activeTopic.plainIntuition || activeTopic.whyNeeded) && (
+                <section className="rounded-xl bg-[#fcf9f2] dark:bg-slate-800/40 border border-amber-900/10 dark:border-slate-700/70 px-4 sm:px-5 py-3.5 space-y-2">
                   <div className="flex items-center gap-2">
                     <span className="text-[11px] font-mono tracking-wider text-amber-800/65 dark:text-slate-400">01</span>
-                    <h2 className="text-[13px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
-                      引入背景
+                    <h2 className="text-[13px] font-semibold tracking-wide text-slate-600 dark:text-slate-300">
+                      为什么需要它 · 直观冲突
                     </h2>
                   </div>
-                  <div className="text-[15px] leading-[1.85] text-slate-700 dark:text-slate-300 [text-wrap:pretty]">
-                    <MathMarkdown content={cleanText(activeTopic.whyNeeded)} />
-                  </div>
+                  {activeTopic.whyNeeded && (
+                    <div className="text-[14.5px] leading-[1.8] text-slate-700 dark:text-slate-300 [text-wrap:pretty]">
+                      <MathMarkdown content={cleanText(activeTopic.whyNeeded)} />
+                    </div>
+                  )}
+                  {activeTopic.plainIntuition && (
+                    <div className={`text-[14px] leading-[1.8] text-slate-600 dark:text-slate-300 [text-wrap:pretty] ${activeTopic.whyNeeded ? 'pt-2 border-t border-dashed border-amber-900/10 dark:border-slate-700/70' : ''}`}>
+                      <MathMarkdown content={cleanText(activeTopic.plainIntuition)} />
+                    </div>
+                  )}
                 </section>
               )}
+
+              {/* 5. High-Density Comparison Table (Promoted right before Formal Definition) */}
+              {activeTopic.comparisonTable &&
+                Array.isArray(activeTopic.comparisonTable.headers) &&
+                activeTopic.comparisonTable.headers.length >= 2 &&
+                Array.isArray(activeTopic.comparisonTable.rows) &&
+                activeTopic.comparisonTable.rows.length > 0 && (
+                  <section className="rounded-xl bg-[#fbf8ef] dark:bg-slate-800/55 border border-amber-900/15 dark:border-slate-700/80 overflow-hidden shadow-2xs">
+                    <div className="px-4 sm:px-5 py-2.5 bg-[#f4efe1]/85 dark:bg-slate-800/90 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-1.5 h-4 rounded-full bg-primary" aria-hidden="true" />
+                        <h2 className="text-[14.5px] font-bold tracking-tight text-slate-900 dark:text-white">
+                          {activeTopic.comparisonTable.caption || '一眼对比速查表'}
+                        </h2>
+                      </div>
+                      <span className="text-[10px] font-mono tracking-widest text-amber-900/55 dark:text-slate-400 uppercase">
+                        Compare
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-[13.5px]">
+                        <thead>
+                          <tr className="bg-primary/[0.06] dark:bg-primary/15 border-b border-amber-900/10 dark:border-slate-700">
+                            {activeTopic.comparisonTable.headers.map((header, hIdx) => (
+                              <th
+                                key={hIdx}
+                                className="px-4 py-2.5 font-semibold text-primary dark:text-primary-light whitespace-nowrap"
+                              >
+                                <MathMarkdown content={cleanText(header)} className="[&_p]:inline" />
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-amber-900/10 dark:divide-slate-700/70">
+                          {activeTopic.comparisonTable.rows.map((row, rIdx) => (
+                            <tr
+                              key={rIdx}
+                              className={rIdx % 2 === 1 ? 'bg-amber-900/[0.025] dark:bg-slate-900/30' : ''}
+                            >
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className={`px-4 py-2.5 leading-relaxed align-top ${
+                                    cIdx === 0
+                                      ? 'font-semibold text-slate-800 dark:text-slate-200 whitespace-nowrap'
+                                      : 'text-slate-700 dark:text-slate-300'
+                                  }`}
+                                >
+                                  <MathMarkdown content={cleanText(cell)} className="[&_p]:inline" />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                )}
 
               {/* 02 · Academic Definition Plate with Active-Recall Veil Mode */}
               {(activeTopic.definition || activeTopic.keyPoints) && (
@@ -1741,21 +2015,7 @@ export default function CourseBookPageView({
                 </div>
               )}
 
-              {/* 03 · Intuition + Embedded Interactive Figure */}
-              {activeTopic.plainIntuition && (
-                <section className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[11px] font-mono tracking-wider text-amber-800/65 dark:text-slate-400">03</span>
-                    <h2 className="text-[13px] font-semibold tracking-wide text-slate-500 dark:text-slate-400">
-                      直观理解
-                    </h2>
-                  </div>
-                  <div className="text-[15px] leading-[1.85] text-slate-700 dark:text-slate-300 [text-wrap:pretty]">
-                    <MathMarkdown content={cleanText(activeTopic.plainIntuition)} />
-                  </div>
-                </section>
-              )}
-
+              {/* 6. Interactive Figure */}
               <ConceptVisualFigure book={book} topic={activeTopic} />
 
               {/* Textbook Flow: 4. Step-by-Step Derivation */}
@@ -2232,6 +2492,7 @@ export default function CourseBookPageView({
                         </p>
                         <div className="flex flex-wrap items-center gap-1.5">
                           {[
+                            { icon: '🎭', label: '多角色互动讲解', q: '请用「主讲老师 + 提问同学 + 助教点评」三个角色，以简短课堂对话形式讲透本节核心难点并给 1 道互动小问' },
                             { icon: '💡', label: '生活类比解释', q: '换一个直观的生活或几何例子解释这个核心概念' },
                             { icon: '❓', label: '条件顺序为何不能反', q: '定义里的条件顺序或前提为什么不能反过来？' },
                             { icon: '🎯', label: '高频考法与串联', q: '这一节最常怎么结合后面的知识考查？' }
@@ -2382,10 +2643,58 @@ export default function CourseBookPageView({
                 </div>
               )}
 
-              {/* Tab 2: Docked Class Notebook with Toolbar, Templates & Export */}
+              {/* Tab 2: Docked Class Notebook (我的笔记 | 课堂讲稿) */}
               {rightPanel === 'notes' && (
                 <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 px-4 py-3 gap-2.5 bg-[#fdfbf6] dark:bg-slate-900">
-                  {/* Notes Mode Switcher (Rendered Preview vs Markdown Edit) & Micro-Toolbar */}
+                  {/* Top Dual-View Switcher: 我的笔记 | 课堂讲稿 */}
+                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-amber-900/10 dark:border-slate-700/80 shrink-0">
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-[#f3eee2] dark:bg-slate-800 text-[11.5px]">
+                      <button
+                        type="button"
+                        onClick={() => setNotesSubTab('mine')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                          notesSubTab === 'mine'
+                            ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[14px]">edit_note</span>
+                        <span>我的笔记</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setNotesSubTab('transcript')}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                          notesSubTab === 'transcript'
+                            ? 'bg-white dark:bg-slate-700 text-primary shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                        }`}
+                      >
+                        <span className="material-symbols-outlined text-[14px]">menu_book</span>
+                        <span>课堂讲稿</span>
+                        {sceneDigests.length > 0 && (
+                          <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-primary/10 text-primary text-[10px] font-mono">
+                            {sceneDigests.length}
+                          </span>
+                        )}
+                      </button>
+                    </div>
+                    {notesSubTab === 'transcript' && sceneDigests.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleWriteAllScenesToNotes}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-primary/[0.08] text-primary hover:bg-primary/14 transition-colors cursor-pointer shrink-0"
+                        title="把所有幕次的板书、公式、测验解析与讲解摘录写入「我的笔记」"
+                      >
+                        <span className="material-symbols-outlined text-[13px]">note_add</span>
+                        <span>全部写入</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {notesSubTab === 'mine' && (
+                    <>
+                      {/* Notes Mode Switcher (Rendered Preview vs Markdown Edit) & Micro-Toolbar */}
                   <div className="flex items-center justify-between gap-1.5 pb-1">
                     <div className="flex items-center gap-1 min-w-0">
                       <div className="inline-flex items-center p-0.5 rounded-lg bg-[#f3eee2] dark:bg-slate-800 text-[11px] shrink-0">
@@ -2547,6 +2856,23 @@ export default function CourseBookPageView({
                             ✨ {q.label}
                           </button>
                         ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const classroomRef = openMaicMeta?.hasOfflineHtml
+                              ? `离线互动课件：${openMaicMeta.offlineName || 'HTML'}`
+                              : openMaicMeta?.serverStatus === 'online'
+                                ? `OpenMAIC 实时课堂：${openMaicMeta.effectiveLiveUrl}`
+                                : 'OpenMAIC 课堂（待连接/导入课件）';
+                            insertSnippetToNotes(
+                              `\n## 互动课堂笔记 · ${activeTopic.title}\n- 课堂来源：${classroomRef}\n- 核心要点：${activeTopic.focusPoint || '（待补充）'}\n- 易错提醒：${activeTopic.commonPitfall || '（待补充）'}\n- 关键板书/疑惑：\n`
+                            );
+                            setNotesViewMode('edit');
+                          }}
+                          className="px-2 py-0.5 rounded bg-primary/10 border border-primary/25 text-[10px] text-primary font-medium hover:bg-primary/15 transition-colors cursor-pointer"
+                        >
+                          🎬 插入课堂锚点
+                        </button>
                       </div>
                     )}
 
@@ -2613,27 +2939,288 @@ export default function CourseBookPageView({
                     )}
                   </div>
 
-                  {/* Subtle Footer: Word Count & Markdown Export */}
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 px-0.5 shrink-0">
-                    <span className="font-mono">{(activeTopic.notes || '').length} 字</span>
-                    <button
-                      type="button"
-                      onClick={handleExportNotesMarkdown}
-                      className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-                      title="导出为 Markdown 文件"
-                    >
-                      <span className="material-symbols-outlined text-[14px]">download</span>
-                      <span>导出 Markdown</span>
-                    </button>
-                  </div>
+                      {/* Subtle Footer: Word Count & Markdown Export */}
+                      <div className="flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500 px-0.5 shrink-0">
+                        <span className="font-mono">{(activeTopic.notes || '').length} 字</span>
+                        <button
+                          type="button"
+                          onClick={handleExportNotesMarkdown}
+                          className="inline-flex items-center gap-1 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
+                          title="导出为 Markdown 文件"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">download</span>
+                          <span>导出 Markdown</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {notesSubTab === 'transcript' && (
+                    <div className="flex-1 min-h-0 overflow-y-auto drawer-thin-scrollbar pr-0.5 space-y-3">
+                      {openMaicScenesData?.loading ? (
+                        <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="material-symbols-outlined text-[22px] text-primary animate-spin">progress_activity</span>
+                          <span>正在同步互动课堂讲稿与板书…</span>
+                        </div>
+                      ) : sceneDigests.length === 0 ? (
+                        <div className="rounded-xl bg-[#fffdf8] dark:bg-slate-800/60 border border-dashed border-amber-900/20 dark:border-slate-700 px-4 py-8 text-center space-y-2">
+                          <span className="material-symbols-outlined text-[28px] text-amber-700/50 dark:text-slate-500">
+                            smart_display
+                          </span>
+                          <p className="text-[12.5px] font-medium text-slate-700 dark:text-slate-200">
+                            当前小节尚未绑定互动课堂
+                          </p>
+                          <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                            在正文区「互动视频课堂」中点击生成或绑定课堂后，各幕板书、公式、老师讲稿与随堂测验解析会自动出现在这里。
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="relative pl-4 space-y-3 before:content-[''] before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-[1.5px] before:bg-amber-900/12 dark:before:bg-slate-700">
+                          {sceneDigests.map(({ raw, digest }, idx) => {
+                            const isQuiz = digest.type === 'quiz';
+                            const isSpeechOpen = Boolean(expandedSpeechSceneIds[digest.id]);
+                            const isExcerpted = Boolean(excerptedSceneIds[digest.id]);
+                            return (
+                              <article
+                                key={digest.id}
+                                className="relative rounded-xl bg-[#fffdf8] dark:bg-slate-800/65 border border-amber-900/12 dark:border-slate-700/90 p-3 space-y-2.5 shadow-2xs"
+                              >
+                                {/* Timeline node dot */}
+                                <span
+                                  aria-hidden="true"
+                                  className={`absolute -left-[15px] top-3.5 w-2.5 h-2.5 rounded-full border-2 border-[#fdfbf6] dark:border-slate-900 ${
+                                    isQuiz ? 'bg-amber-500' : 'bg-primary'
+                                  }`}
+                                />
+
+                                {/* Scene header */}
+                                <div className="space-y-1.5">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <h3 className="text-[12.5px] font-bold text-slate-900 dark:text-slate-100 leading-snug">
+                                      <span className="font-mono text-amber-800/70 dark:text-slate-400 mr-1">
+                                        {String(digest.order).padStart(2, '0')}
+                                      </span>
+                                      {digest.title}
+                                    </h3>
+                                  </div>
+                                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <span
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                          isQuiz
+                                            ? 'bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                                            : 'bg-primary/10 text-primary'
+                                        }`}
+                                      >
+                                        {digest.typeLabel}
+                                      </span>
+                                      {digest.voicedCount > 0 && (
+                                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium">
+                                          <span className="material-symbols-outlined text-[11px]">volume_up</span>
+                                          <span>{digest.voicedCount} 句讲解</span>
+                                        </span>
+                                      )}
+                                    </div>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleJumpToOpenMaicScene(digest.id, digest.title)}
+                                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium text-primary hover:bg-primary/10 transition-colors cursor-pointer"
+                                        title="在上方互动课堂播放器中跳转至这一幕"
+                                      >
+                                        <span className="material-symbols-outlined text-[12px]">play_circle</span>
+                                        <span>跳至此幕</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleExcerptSceneToNotes(raw, digest, idx)}
+                                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10.5px] font-medium transition-colors cursor-pointer ${
+                                          isExcerpted
+                                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                            : 'bg-amber-900/[0.06] dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-primary/12 hover:text-primary'
+                                        }`}
+                                        title="将本幕板书与讲解摘录至「我的笔记」"
+                                      >
+                                        <span className="material-symbols-outlined text-[12px]">
+                                          {isExcerpted ? 'check' : 'add'}
+                                        </span>
+                                        <span>{isExcerpted ? '已摘录' : '摘录'}</span>
+                                      </button>
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {/* Board points */}
+                                {digest.boardPoints.length > 0 && (
+                                  <div className="rounded-lg bg-[#f7f2e6]/80 dark:bg-slate-900/50 border border-amber-900/8 dark:border-slate-700/70 px-2.5 py-2 space-y-1">
+                                    <div className="text-[10px] font-semibold text-amber-900/65 dark:text-slate-400">
+                                      板书要点
+                                    </div>
+                                    <ul className="space-y-1 text-[11.5px] leading-relaxed text-slate-700 dark:text-slate-200 list-disc pl-3.5">
+                                      {digest.boardPoints.slice(0, 6).map((pt, pIdx) => (
+                                        <li key={pIdx}>{pt}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+
+                                {/* Formulas */}
+                                {digest.formulas.length > 0 && (
+                                  <div className="space-y-1.5 overflow-x-auto">
+                                    {digest.formulas.map((fm, fIdx) => (
+                                      <div
+                                        key={fIdx}
+                                        className="rounded-lg bg-primary/[0.04] dark:bg-primary/10 border border-primary/15 px-2.5 py-1.5 text-[12px]"
+                                      >
+                                        <MathMarkdown content={`$$\n${fm}\n$$`} />
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* Tables */}
+                                {digest.tables.length > 0 &&
+                                  digest.tables.map((tbl, tIdx) => (
+                                    <div
+                                      key={tIdx}
+                                      className="overflow-x-auto rounded-lg border border-amber-900/10 dark:border-slate-700"
+                                    >
+                                      <table className="w-full text-left border-collapse text-[11px]">
+                                        <thead>
+                                          <tr className="bg-primary/[0.06] dark:bg-primary/15">
+                                            {tbl.headers.map((h, hIdx) => (
+                                              <th key={hIdx} className="px-2 py-1 font-semibold text-primary whitespace-nowrap">
+                                                {h}
+                                              </th>
+                                            ))}
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-amber-900/8 dark:divide-slate-700/70">
+                                          {tbl.rows.map((row, rIdx) => (
+                                            <tr key={rIdx}>
+                                              {row.map((cell, cIdx) => (
+                                                <td key={cIdx} className="px-2 py-1 text-slate-700 dark:text-slate-200 align-top">
+                                                  {cell}
+                                                </td>
+                                              ))}
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  ))}
+
+                                {/* Quiz questions */}
+                                {digest.questions.length > 0 && (
+                                  <div className="space-y-2">
+                                    {digest.questions.map((q, qIdx) => (
+                                      <div
+                                        key={q.id}
+                                        className="rounded-lg bg-amber-50/75 dark:bg-amber-950/20 border border-amber-500/20 px-2.5 py-2 space-y-1.5 text-[11.5px]"
+                                      >
+                                        <div className="font-semibold text-slate-800 dark:text-slate-100 leading-snug">
+                                          Q{qIdx + 1}. {q.stem || '随堂测验题'}
+                                        </div>
+                                        {q.options.length > 0 && (
+                                          <ul className="space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                                            {q.options.map((opt) => {
+                                              const isCorrect = q.answer.includes(opt.value);
+                                              return (
+                                                <li
+                                                  key={opt.value}
+                                                  className={`px-1.5 py-0.5 rounded ${
+                                                    isCorrect
+                                                      ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                                      : ''
+                                                  }`}
+                                                >
+                                                  {opt.value}. {opt.label}
+                                                  {isCorrect ? ' ✓' : ''}
+                                                </li>
+                                              );
+                                            })}
+                                          </ul>
+                                        )}
+                                        {q.answer.length > 0 && (
+                                          <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                            正确答案：{q.answer.join('、')}
+                                          </div>
+                                        )}
+                                        {q.analysis && (
+                                          <div className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 pt-1 border-t border-amber-500/15">
+                                            <span className="font-semibold text-amber-900 dark:text-amber-300">解析：</span>
+                                            {q.analysis}
+                                          </div>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {/* Collapsible teacher speeches */}
+                                {digest.speeches.length > 0 && (
+                                  <div className="pt-0.5 border-t border-amber-900/8 dark:border-slate-700/70">
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleSpeechExpanded(digest.id)}
+                                      className="w-full flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-primary py-0.5 cursor-pointer"
+                                    >
+                                      <span className="inline-flex items-center gap-1">
+                                        <span className="material-symbols-outlined text-[13px]">record_voice_over</span>
+                                        <span>{isSpeechOpen ? '收起讲解逐字稿' : `展开讲解逐字稿（${digest.speeches.length} 句）`}</span>
+                                      </span>
+                                      <span className="material-symbols-outlined text-[15px]">
+                                        {isSpeechOpen ? 'expand_less' : 'expand_more'}
+                                      </span>
+                                    </button>
+                                    {!isSpeechOpen ? (
+                                      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 line-clamp-2 mt-0.5">
+                                        {digest.speeches[0].text}
+                                      </p>
+                                    ) : (
+                                      <div className="mt-1.5 space-y-1.5 max-h-60 overflow-y-auto drawer-thin-scrollbar pr-1">
+                                        {digest.speeches.map((sp, sIdx) => (
+                                          <div
+                                            key={sIdx}
+                                            className="flex items-start gap-1.5 text-[11.5px] leading-relaxed text-slate-700 dark:text-slate-200 bg-slate-50/70 dark:bg-slate-900/40 rounded-md px-2 py-1.5"
+                                          >
+                                            <span className="font-mono text-[10px] text-slate-400 shrink-0 mt-0.5">
+                                              {sIdx + 1}.
+                                            </span>
+                                            <span className="flex-1">{sp.text}</span>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </article>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
               {/* Tab 3: Book-Mounted Quizzes & Exams (节测 / 章测 / 期中 / 期末 — Isolated from Standard Paper Library) */}
               {rightPanel === 'quizzes' && (
                 <div className="flex-1 flex flex-col min-h-[380px] lg:min-h-0 px-4 py-3 gap-3 bg-[#fdfbf6] dark:bg-slate-900 overflow-y-auto drawer-thin-scrollbar">
-                  <div className="rounded-lg bg-amber-50/75 dark:bg-amber-950/25 border border-amber-900/12 dark:border-amber-900/40 px-3 py-2 text-[11px] leading-5 text-amber-900/85 dark:text-amber-200">
-                    本面板中的<strong>节测、章测、期中与期末卷</strong>全部挂载在《{book.title}》内部，不混入「标准试卷库」；可将任意卷子点击「复制到试卷库」。
+                  <div className="rounded-lg bg-amber-50/75 dark:bg-amber-950/25 border border-amber-900/12 dark:border-amber-900/40 px-3 py-2 text-[11px] leading-5 text-amber-900/85 dark:text-amber-200 space-y-1">
+                    <div>
+                      本面板中的<strong>节测、章测、期中与期末卷</strong>全部挂载在《{book.title}》内部，不混入「标准试卷库」；可将任意卷子点击「复制到试卷库」。
+                    </div>
+                    <div className="flex items-center gap-1.5 text-[10.5px] opacity-90">
+                      <span className={`w-1.5 h-1.5 rounded-full ${openMaicMeta?.serverStatus === 'online' || openMaicMeta?.hasOfflineHtml ? 'bg-emerald-500' : 'bg-amber-500/70'}`} />
+                      <span>
+                        {openMaicMeta?.hasOfflineHtml
+                          ? '已挂载本节离线互动课件，可在课堂内完成随堂互动并在此归档正式测验。'
+                          : openMaicMeta?.serverStatus === 'online'
+                            ? 'OpenMAIC 实时课堂已连接，后续可直接同步课堂内 Quiz 场景至本测验区。'
+                            : '连接 OpenMAIC 后可联动导入课堂随堂 Quiz，当前可先使用 AI 命题生成节测。'}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Scope 1: Topic Quiz (节测) */}

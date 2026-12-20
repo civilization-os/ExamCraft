@@ -73,7 +73,7 @@ export const INITIAL_WORDS = [
       translation: '数字平台上的名声已变得出了名地转瞬即逝，今日被算法青睐的宠儿在下周的流行热潮中就可能被彻底遗忘。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: epi- (在...之上/只持续) + hemer- (日、天，如 hemerocallis 萱草花/一日百合) + -al (形容词后缀) → 字面含义“只存活一天的” → 引申为短暂的。'
     },
     synonymsComparison: {
@@ -109,7 +109,7 @@ export const INITIAL_WORDS = [
       translation: '看起来自相矛盾的是：高度互联原本许诺让远程工作者获得解放，结果反而固化了一种时刻待命的严苛预期。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: para- (相反、偏离) + dox (观点、思想，同 orthodox 正统的) + -ical → 偏离常理但蕴含深意的主张 → 自相矛盾的。'
     },
     synonymsComparison: {
@@ -145,7 +145,7 @@ export const INITIAL_WORDS = [
       translation: '日益老化的基础设施让大都市的交通网络在极端气象灾害面前显得格外脆弱脆弱。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: vulner- (伤口，来自拉丁语 vulnus) + -able (能够被...的) → 容易被砍伤打伤的 → 脆弱易损的。'
     },
     synonymsComparison: {
@@ -181,7 +181,7 @@ export const INITIAL_WORDS = [
       translation: '立法层面上蓄意的模棱两可，使监管机构有裁量空间来制定因时制宜的精细政策，而无需频繁修改法律条文。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: ambi- (两边，同 ambidextrous 双手灵巧的) + agere (驱动、引申为含义流向) + -ity (名词后缀) → 指向两边的歧义 → 模棱两可。'
     },
     synonymsComparison: {
@@ -217,7 +217,7 @@ export const INITIAL_WORDS = [
       translation: '科学先驱者往往在纯粹的理论优美性与工程可行性之间达成务实的妥协。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: pragma (希腊语行为、做事实践，同 practice) + -atic → 关注实际操作结果的 → 实用主义的、务实的。'
     },
     synonymsComparison: {
@@ -253,7 +253,7 @@ export const INITIAL_WORDS = [
       translation: '微塑料已演变为一种无所不在的污染物，从北极冰川到万米深海海沟均检测出其踪迹。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根剖析: ubi (拉丁语何处、到处) + -que (每一个) + -ous (形容词后缀) → 到处都有的 → 无所不在的。'
     },
     synonymsComparison: {
@@ -289,7 +289,7 @@ export const INITIAL_WORDS = [
       translation: '城市绿化走廊有助于缓解热岛效应，同时提升居民的心理韧性。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: '词根 miti-（温和、柔软，同 mild）+ -gate（动词后缀）→ 使变得温和 → 缓和，减轻。'
     },
     synonymsComparison: {
@@ -321,7 +321,7 @@ export const INITIAL_WORDS = [
       translation: '不受约束的算法信息茧房会加剧代际鸿沟之间的社会极化。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'ex-（加强）+ acerb（尖锐、酸苦，同 acrid）+ -ate → 使更加尖锐苦涩 → 使恶化。'
     },
     synonymsComparison: {
@@ -353,7 +353,7 @@ export const INITIAL_WORDS = [
       translation: '监管机构誓言将在更严格的隐私框架下仔细审查跨境数据传输。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'scrut-（拉丁语“翻找垃圾堆”）+ -ize → 像翻找细节一样去查 → 仔细审查。'
     },
     synonymsComparison: {
@@ -385,7 +385,7 @@ export const INITIAL_WORDS = [
       translation: '如果没有明确的财政激励，中小企业很少会在绿色转型上投入重金。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'in-（进入）+ cent（唱、激发，同 chant）+ -ive → 唱起战歌激励士气 → 激励，动机。'
     },
     synonymsComparison: {
@@ -417,7 +417,7 @@ export const INITIAL_WORDS = [
       translation: '在面对突发的地缘政治冲击时，多元化的供应链表现出了更强的韧性。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 're-（向回）+ sil（跳，同 salient）+ -ient → 压下去还能跳回来 → 有弹性的、有韧性的。'
     },
     synonymsComparison: {
@@ -449,7 +449,7 @@ export const INITIAL_WORDS = [
       translation: '持续的虚假信息传播会悄然动摇公众对科学共识的信任。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'under-（在下面）+ mine（挖矿、挖地道）→ 在城墙下面挖地道 → 暗中破坏、动摇根基。'
     },
     synonymsComparison: {
@@ -481,7 +481,7 @@ export const INITIAL_WORDS = [
       translation: '许多城市规划师提倡设立纯步行区，以重振历史悠久的市中心街区。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'ad-（去）+ voc（声音、喊，同 vocal）+ -ate → 站出来为之发声 → 提倡，拥护。'
     },
     synonymsComparison: {
@@ -513,7 +513,7 @@ export const INITIAL_WORDS = [
       translation: '经济学家对仅靠短期补贴就能解决结构性劳动力短缺仍持怀疑态度。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'skept-（观察、审视，同 scope）+ -ical → 凡事都要审视一番才信 → 怀疑的。'
     },
     synonymsComparison: {
@@ -545,7 +545,7 @@ export const INITIAL_WORDS = [
       translation: '委员会对延误给出了一个看似合理的解释，但批评者要求查看原始审计日志。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'plaus（鼓掌，同 applaud）+ -ible → 让人想鼓掌叫好的 → 貌似合理、说得通的。'
     },
     synonymsComparison: {
@@ -577,7 +577,7 @@ export const INITIAL_WORDS = [
       translation: '在全球转向混合办公期间，远程协作工具迎来了史无前例的普及。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'un-（没有）+ pre-（在前面）+ ced（走）+ -ent + -ed → 前面没人走过的 → 史无前例的。'
     },
     synonymsComparison: {
@@ -609,7 +609,7 @@ export const INITIAL_WORDS = [
       translation: '尽管在实施细节上存在激烈争论，但围绕人工智能安全标准已形成广泛共识。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'con-（共同）+ sens（感觉、想法，同 sense）+ -us → 大家的想法一致 → 共识。'
     },
     synonymsComparison: {
@@ -641,7 +641,7 @@ export const INITIAL_WORDS = [
       translation: '审计人员指出了申报排放量与卫星传感器读数之间存在明显不符。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'dis-（分开）+ crep（发出声音、裂响）+ -ancy → 声音不和谐、各唱各的调 → 差异，不符。'
     },
     synonymsComparison: {
@@ -673,7 +673,7 @@ export const INITIAL_WORDS = [
       translation: '云原生工具的飞速发展使许多传统的桌面工作流变得过时。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'ob-（离开）+ sol（习惯使用）+ -ete → 离开日常使用习惯 → 过时的，淘汰的。'
     },
     synonymsComparison: {
@@ -705,7 +705,7 @@ export const INITIAL_WORDS = [
       translation: '带有偏见的训练数据集可能会打着客观的幌子，使历史上的不平等长期延续下去。'
     },
     morphologyMnemonic: {
-      title: 'DeepSeek 构词与联想记忆',
+      title: '构词与联想记忆',
       analysis: 'per-（贯穿到底）+ pet（追求、前往）+ -uate → 一直延续到底 → 使永久化。'
     },
     synonymsComparison: {
@@ -948,7 +948,7 @@ export const useVocabularyStore = create((set, get) => ({
           translation: item.translation || ''
         },
         morphologyMnemonic: item.morphologyMnemonic || {
-          title: 'DeepSeek 构词与联想记忆',
+          title: '构词与联想记忆',
           analysis: item.mnemonic || '词根构词分析与自然联想拓展。'
         },
         synonymsComparison: item.synonymsComparison || {

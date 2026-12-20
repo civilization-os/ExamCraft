@@ -154,7 +154,12 @@ export async function prepareHandwritingUploadFiles(fileList, { enhance = true }
       pdfjsLib.GlobalWorkerOptions.workerSrc = workerModule.default;
 
       const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
-      const limit = Math.min(pdf.numPages, Math.max(1, MAX_OCR_PAGES - pages.length));
+      const remainingSlots = MAX_OCR_PAGES - pages.length;
+      if (remainingSlots <= 0) {
+        notices.push(`已达单次上传上限（${MAX_OCR_PAGES} 页），已跳过 PDF「${file.name}」`);
+        continue;
+      }
+      const limit = Math.min(pdf.numPages, remainingSlots);
       if (pdf.numPages > limit) {
         notices.push(`PDF「${file.name}」共 ${pdf.numPages} 页，已自动选取前 ${limit} 页进行识图`);
       }
@@ -185,10 +190,8 @@ export async function prepareHandwritingUploadFiles(fileList, { enhance = true }
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         await page.render({ canvasContext: ctx, viewport }).promise;
 
-        const rawDataUrl = canvas.toDataURL('image/jpeg', 0.92);
-        const processedDataUrl = enhance
-          ? await renderHandwritingCanvasUrl(rawDataUrl, { rotationDeg: 0, enhance: true })
-          : rawDataUrl;
+        const rawDataUrl = canvas.toDataURL('image/png');
+        const processedDataUrl = rawDataUrl;
 
         pages.push({
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,

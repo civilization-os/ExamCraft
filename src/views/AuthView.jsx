@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import MathMarkdown from '../components/MathMarkdown';
 import {
   apiLogin,
   apiRegister,
@@ -343,7 +344,7 @@ export default function AuthView({
                 ExamCraft AI Workbench
               </span>
             </div>
-            <div className="hidden sm:flex items-center gap-2 text-surface-variant text-[12px] font-medium">
+            <div className="hidden sm:flex items-center gap-2 text-slate-300 text-[12px] font-medium">
               <span className="material-symbols-outlined text-[16px] text-secondary-fixed">auto_fix_high</span>
               <span>双入口智能组卷 · 原卷解析 · 在线考练</span>
             </div>
@@ -360,12 +361,12 @@ export default function AuthView({
               <div className="space-y-2.5 mb-5 sm:mb-6">
                 <div className="inline-flex items-center gap-2 text-primary-fixed-dim font-mono text-[11px]">
                   <span className="px-2 py-0.5 rounded bg-primary-container/40 font-semibold">{activeSlideData.num}</span>
-                  <span className="text-surface-dim text-[12px]">{activeSlideData.category}</span>
+                  <span className="text-slate-300 text-[12px]">{activeSlideData.category}</span>
                 </div>
                 <h2 className="text-2xl sm:text-3xl lg:text-[34px] xl:text-[38px] font-semibold text-inverse-on-surface tracking-tight leading-tight">
                   {activeSlideData.title}
                 </h2>
-                <p className="text-sm sm:text-base xl:text-lg text-surface-dim max-w-3xl leading-relaxed">
+                <p className="text-sm sm:text-base xl:text-lg text-slate-300 max-w-3xl leading-relaxed">
                   {activeSlideData.desc}
                 </p>
               </div>
@@ -378,7 +379,7 @@ export default function AuthView({
                     <span className="material-symbols-outlined text-primary-fixed text-[22px] shrink-0">
                       picture_as_pdf
                     </span>
-                    <span className="font-mono text-xs sm:text-sm text-surface-bright font-medium truncate max-w-[280px] sm:max-w-xl">
+                    <span className="font-mono text-xs sm:text-sm text-slate-100 font-medium truncate max-w-[280px] sm:max-w-xl">
                       {activeSlideData.filename}
                     </span>
                   </div>
@@ -390,16 +391,16 @@ export default function AuthView({
 
                 {/* Formula / Interactive Simulation Block */}
                 <div className="rounded-xl bg-inverse-surface/90 p-4 space-y-2.5 border border-white/5 shadow-inner">
-                  <div className="flex items-center justify-between text-surface-dim font-mono text-[11px]">
+                  <div className="flex items-center justify-between text-slate-300 font-mono text-[11px]">
                     <span className="truncate pr-2 font-medium">{activeSlideData.nodeLabel}</span>
                     <span className="text-secondary-fixed font-mono shrink-0">{activeSlideData.confidence}</span>
                   </div>
 
-                  <div className="font-mono text-xs sm:text-sm xl:text-base text-inverse-primary bg-surface-container-highest/10 p-3.5 rounded-lg overflow-x-auto leading-relaxed border border-white/5">
-                    {activeSlideData.formula}
+                  <div className="text-xs sm:text-sm xl:text-base text-slate-100 bg-white/5 p-3.5 rounded-lg overflow-x-auto leading-relaxed border border-white/10">
+                    <MathMarkdown content={activeSlideData.formula} className="[&_.katex]:text-slate-100" />
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-surface-variant text-[11px] sm:text-xs pt-1">
+                  <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-slate-300 text-[11px] sm:text-xs pt-1">
                     {activeSlideData.metaItems.map((item, idx) => (
                       <span key={idx}>
                         {item.label}: <strong className={item.valueClass}>{item.value}</strong>
@@ -424,7 +425,7 @@ export default function AuthView({
                             {h.title}
                           </span>
                         </div>
-                        <p className="text-[11px] text-surface-dim leading-snug line-clamp-2">
+                        <p className="text-[11px] text-slate-300 leading-snug line-clamp-2">
                           {h.desc}
                         </p>
                       </div>
@@ -440,7 +441,7 @@ export default function AuthView({
                       className={`px-2.5 py-1 rounded-full font-mono text-[10px] sm:text-[11px] ${
                         idx === activeSlideData.tags.length - 1
                           ? 'bg-primary-container/40 text-primary-fixed font-medium'
-                          : 'bg-surface-container-highest/20 text-surface-bright'
+                          : 'bg-white/10 text-slate-100'
                       }`}
                     >
                       {tag}
@@ -492,7 +493,7 @@ export default function AuthView({
                       className={`px-3.5 py-1.5 rounded-full text-left font-mono text-[11px] transition-all duration-200 cursor-pointer ${
                         isActive
                           ? 'bg-primary-container text-on-primary font-medium shadow-sm'
-                          : 'bg-surface-container-highest/20 text-surface-variant hover:text-inverse-on-surface'
+                          : 'bg-white/10 text-slate-200 hover:text-white'
                       }`}
                     >
                       {label}
@@ -620,7 +621,7 @@ export default function AuthView({
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
-                  账号登录 (Sign In)
+                  账号登录
                 </button>
                 <button
                   type="button"
@@ -635,7 +636,7 @@ export default function AuthView({
                       : 'text-on-surface-variant hover:text-on-surface'
                   }`}
                 >
-                  新用户注册 (Sign Up)
+                  新用户注册
                 </button>
               </div>
             )}

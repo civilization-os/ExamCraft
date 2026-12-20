@@ -148,7 +148,7 @@ export function sliceMarkdownIntoChunks(mdText) {
       } else if (mCnNum) {
         isQHeader = true;
         qNum = parseInt(mCnNum[1], 10);
-      } else if (mNum && !line.includes('%') && !line.match(/^\d+[\.．]\d+/)) {
+      } else if (mNum && !/^\d+[\.．]\d+%?/.test(line.trim()) && !/^\s*\d+%/.test(line.trim())) {
         const candidateNum = parseInt(mNum[1], 10);
         const lastNum = questionBlocks.length ? (questionBlocks[questionBlocks.length - 1].qNum || 0) : 0;
         if (candidateNum >= 1 && candidateNum <= 150) {
@@ -261,7 +261,7 @@ export function sliceMarkdownIntoChunks(mdText) {
   let currentPassageRef = null;
 
   for (const block of questionBlocks) {
-    const isSamePassage = block.passage === currentPassageRef;
+    const isSamePassage = Boolean(block.passage) && block.passage === currentPassageRef && block.section === currentGroup[0]?.section;
     const isFull = currentGroup.length >= (block.passage ? 5 : 4);
 
     if (currentGroup.length > 0 && (!isSamePassage || isFull)) {

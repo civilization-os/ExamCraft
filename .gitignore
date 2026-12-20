@@ -18,3 +18,15 @@ examcraft-model-usage-daily.json
 *.njsproj
 *.sln
 *.sw?
+
+# OpenMAIC sub-service runtime artifacts (source is tracked in services/openmaic)
+services/openmaic/node_modules
+services/openmaic/.next
+services/openmaic/data
+services/openmaic/.env.local
+services/openmaic/openmaic.yml
+services/openmaic/packages/**/node_modules
+services/openmaic/packages/**/dist
+services/openmaic/render-service/node_modules
+services/openmaic/render-service/dist
+services/openmaic/assets

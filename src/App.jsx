@@ -53,7 +53,7 @@ function getPathFromLocation() {
   if (!getStoredUser() && localStorage.getItem('examcraft_guest_mode') !== 'true') {
     return 'login';
   }
-  return 'exam-generator';
+  return 'dashboard';
 }
 
 function readStoredObject(key) {
@@ -496,7 +496,6 @@ export default function App() {
       }
     } catch {}
     setPapers([]);
-    setSubmissions([]);
     setActivePaper(null);
     setActiveSubmission(null);
     setCurrentPath('login');
@@ -805,7 +804,7 @@ export default function App() {
         <Header
           currentPath={currentPath}
           setCurrentPath={setCurrentPath}
-          onOpenExam={() => handleStartExam(papers[0])}
+          onOpenExam={() => handleStartExam(activePaper || papers[0])}
           currentUser={currentUser}
           onOpenAuth={() => setCurrentPath('login')}
           onLogout={handleLogout}
@@ -992,6 +991,7 @@ export default function App() {
             activePaper={activePaper}
             questions={questions}
             onExit={() => setCurrentPath(activePaper?.isCourseQuiz ? 'courses' : 'paper-library')}
+            onGoToGenerator={() => setCurrentPath('exam-generator')}
             onOpenMistakes={() => setCurrentPath('question-bank')}
             onSubmitExam={handleSubmitExam}
             onUpdatePaper={handleSavePaper}
@@ -1023,7 +1023,7 @@ export default function App() {
             { path: 'dashboard', activePaths: ['dashboard'], label: '书桌', icon: 'desk' },
             { path: 'courses', activePaths: ['courses', 'vocabulary', 'question-bank'], label: '自习室', icon: 'menu_book' },
             { path: 'paper-library', activePaths: ['paper-library', 'exam-generator'], label: '档案室', icon: 'shelves' },
-            { path: 'exam-room', activePaths: ['exam-room', 'exam-result'], label: '考场', icon: 'terminal', isExam: true },
+            { path: 'exam-room', activePaths: ['exam-room', 'exam-result'], label: '考场', icon: 'edit_document', isExam: true },
             { path: 'settings', activePaths: ['settings', 'admin'], label: '设置', icon: 'tune' }
           ].map((item) => {
             const active = item.activePaths.includes(currentPath);
@@ -1031,7 +1031,7 @@ export default function App() {
               <button
                 key={item.path}
                 type="button"
-                onClick={() => (item.isExam ? handleStartExam(activePaper) : setCurrentPath(item.path))}
+                onClick={() => (item.isExam ? handleStartExam(activePaper || papers[0]) : setCurrentPath(item.path))}
                 aria-current={active ? 'page' : undefined}
                 className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition-colors ${active ? 'text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
               >

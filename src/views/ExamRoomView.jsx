@@ -68,6 +68,7 @@ export default function ExamRoomView({
   activePaper,
   questions,
   onExit,
+  onGoToGenerator,
   onOpenMistakes,
   onSubmitExam,
   onUpdatePaper
@@ -832,12 +833,15 @@ export default function ExamRoomView({
 
   // Unified Exam Toast State
   const [examToast, setExamToast] = useState({ show: false, message: '', type: 'info' });
-  const showExamToast = (message, type = 'info') => {
+  const examToastTimerRef = useRef(null);
+  const showExamToast = useCallback((message, type = 'info') => {
+    if (examToastTimerRef.current) clearTimeout(examToastTimerRef.current);
     setExamToast({ show: true, message, type });
-    setTimeout(() => {
+    examToastTimerRef.current = setTimeout(() => {
       setExamToast((prev) => ({ ...prev, show: false }));
     }, 3200);
-  };
+  }, []);
+  useEffect(() => () => { if (examToastTimerRef.current) clearTimeout(examToastTimerRef.current); }, []);
 
   // 每一题都有自己独立的草稿纸 Key，并且独立持久化
   const currentQKey = currentQ?.id || `q_${currentQ?.num || currentQIndex}`;
@@ -1253,12 +1257,15 @@ export default function ExamRoomView({
   // 全局考场作答键盘快捷键支持 (上一题/下一题/选项填涂/标记复查/草稿纸)
   useEffect(() => {
     const handleKeyDown = (e) => {
-      // 1. 若有弹窗处于打开状态，仅响应 Esc 关闭辅助窗口
+      // 1. 若有弹窗或抽屉处于打开状态，仅响应 Esc 关闭窗口，避免键盘穿透修改答案
       if (
         isSubmitModalOpen ||
         isResetExamModalOpen ||
         isPassageModalOpen ||
         isClearCurrentAnswerModalOpen ||
+        isShortcutsHelpOpen ||
+        isMobileAnswerDrawerOpen ||
+        vocabDrawerOpen ||
         reminderModalState.isOpen ||
         isSealed
       ) {
@@ -1266,6 +1273,10 @@ export default function ExamRoomView({
           setIsPassageModalOpen(false);
           setIsMobileAnswerDrawerOpen(false);
           setIsShortcutsHelpOpen(false);
+          setVocabDrawerOpen(false);
+          setIsSubmitModalOpen(false);
+          setIsResetExamModalOpen(false);
+          setIsClearCurrentAnswerModalOpen(false);
         }
         return;
       }
@@ -2338,7 +2349,7 @@ export default function ExamRoomView({
           <div className="flex flex-col sm:flex-row gap-3 w-full">
             <button
               type="button"
-              onClick={onExit}
+              onClick={onGoToGenerator || onExit}
               className="flex-1 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-md font-semibold transition-all cursor-pointer shadow-xs flex items-center justify-center gap-2"
             >
               <span className="material-symbols-outlined text-[18px]">auto_fix_high</span>
@@ -2976,7 +2987,7 @@ export default function ExamRoomView({
               <span className={`shrink-0 rounded-md border px-2 py-1 text-label-sm font-medium ${getQuestionTypeClass(currentQ.type)}`}>{currentQ.type} · 满分 {currentQ.score} 分</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button type="button" onClick={toggleCurrentQuestionMark} aria-pressed={isCurrentQuestionMarked} className={`inline-flex items-center gap-1 px-2 py-1 text-label-sm rounded hover:bg-surface-container-low transition cursor-pointer ${isCurrentQuestionMarked ? 'text-amber-700' : 'text-on-surface-variant hover:text-primary'}`}>
+              <button type="button" onClick={toggleCurrentQuestionMark} aria-pressed={isCurrentQuestionMarked} className={`inline-flex items-center gap-1 px-2 py-1 text-label-sm rounded hover:bg-surface-container-low transition cursor-pointer ${isCurrentQuestionMarked ? 'text-amber-700 dark:text-amber-300' : 'text-on-surface-variant hover:text-primary'}`}>
                 <span className="material-symbols-outlined text-[16px]">{isCurrentQuestionMarked ? 'bookmark_added' : 'bookmark_add'}</span>
                 <span>{isCurrentQuestionMarked ? '已标记复查' : '标记复查'}</span>
               </button>
@@ -3046,11 +3057,11 @@ export default function ExamRoomView({
               </div>
             </div>
           ) : isClozeQuestion ? (
-            <div className="p-3 sm:p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="p-3 sm:p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
-                <span className="material-symbols-outlined text-amber-600 text-[22px] shrink-0">warning</span>
+                <span className="material-symbols-outlined text-amber-600 dark:text-amber-400 text-[22px] shrink-0">warning</span>
                 <div className="text-[13px] leading-relaxed">
-                  <div className="font-bold text-amber-900">完形填空需结合上下文篇章短文作答</div>
+                  <div className="font-bold text-amber-900 dark:text-amber-200">完形填空需结合上下文篇章短文作答</div>
                   <div className="text-on-surface-variant text-[12px]">当前题组未绑定短文材料，考生无法对照上下文挖空选词。您可以直接在此一键补录短文。</div>
                 </div>
               </div>
@@ -3665,17 +3676,17 @@ export default function ExamRoomView({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-space-lg">
-                  {/* QR Sync Box */}
+                  {/* Photo Upload Tip Box */}
                   <div className="flex flex-col items-center justify-center p-space-xl bg-surface-container-low rounded-xl border border-dashed border-outline-variant text-center space-y-space-md">
-                    <div className="w-28 h-28 bg-surface-container-lowest p-2 rounded-lg border border-outline-variant flex items-center justify-center shadow-sm">
-                      <span className="material-symbols-outlined text-[72px] text-on-surface">qr_code_2</span>
+                    <div className="w-20 h-20 bg-surface-container-lowest p-2 rounded-2xl border border-outline-variant/60 flex items-center justify-center shadow-sm text-primary">
+                      <span className="material-symbols-outlined text-[42px]" aria-hidden="true">photo_camera</span>
                     </div>
                     <div className="space-y-1">
                       <div className="font-label-md text-label-md text-on-surface font-semibold">
-                        微信/浏览器扫码拍照
+                        手机拍照后上传识图
                       </div>
-                      <div className="font-body-sm text-body-sm text-on-surface-variant">
-                        手机拍好后传到电脑，可在右侧直接拖拽或 Ctrl+V 粘贴识图
+                      <div className="font-body-sm text-body-sm text-on-surface-variant leading-relaxed">
+                        用手机拍好作答纸传到电脑后，直接在右侧点击上传、拖拽文件或按 <kbd className="px-1.5 py-0.5 rounded bg-surface-container font-mono text-[11px]">Ctrl+V</kbd> 粘贴截图即可识别
                       </div>
                     </div>
                   </div>
@@ -4271,7 +4282,7 @@ export default function ExamRoomView({
       )}
 
       {/* Exam Sealed / Paused Formal Overlay Modal */}
-      {(isSealed || (!isTimerRunning && !isSubmitting && !isSubmitModalOpen)) && (
+      {!isSubmitModalOpen && !isSubmitting && (isSealed || !isTimerRunning) && (
         <div className="fixed inset-0 z-50 bg-on-background/70 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
           <div
             role="dialog"

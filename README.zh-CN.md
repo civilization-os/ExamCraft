@@ -24,7 +24,14 @@
 
 ## 🌟 核心功能特色
 
-### 0.0014 填空题作答区视觉精修：答题纸风格输入面板与一体化符号工具栏 (v1.13.4) 🆕
+### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v1.13.5) 🆕
+- **内嵌核心互动视频课堂（`services/openmaic` · MIT）**：直接引入 [THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)（`v1.7.0` / `e381647`）源码并保留原始许可证，作为伴随服务与 ExamCraft 共用同一个 **PostgreSQL 16** 数据库（`ec_kv_store` + OpenMAIC 原生表），通过 `/api/openmaic/*` 服务端代理与绑定同步彻底告别纯浏览器缓存。
+- **纯净内嵌播放器与 DeepSeek TTS 语音**：仅嵌入核心课堂路由 `/classroom/:id?embed=1`，支持 Portal 页内全屏（`Esc` 退出）并移除所有易误触的返回首页按钮与左下角 dev 浮标；复用 DeepSeek API Key 开启 `deepseek-tts`（`stella` / `tide` 音色）多角色有声讲解。
+- **右栏「我的笔记 | 课堂讲稿」双视图与深链跳幕（`OpenMaicClassroomCard.jsx` / `CourseBookPageView.jsx`）**：升级场景提取引擎，直接解析各幕板书要点、原生 LaTeX 公式、对比表格、随堂测验（题干/选项/答案/解析）及老师讲解逐字稿；支持 **`跳至此幕`**（`?scene=<id>&embed=1` 直达并自动展开播放器）、单幕带出处 **`摘录`** 与 **`全部写入`**。
+- **「视频先行」正文动线与公式口径对齐（`api-router.js` / `CourseBookPageView.jsx` / `CoursesView.jsx`）**：重排课程页为「标题 + 精简前置短标签 + `按视频口径重写` → 互动视频 → 配合视频精学 & 秒记心法 → 核心要点 & 易错辨析 → 直观冲突 → 对比速查表 → 正式定义 → 互动图解 / 推导 / 题型 / 例题 / 随堂检验」；重写时自动注入视频各幕摘要，统一 408 / 理科公式下标口径（如 `LOC(a_i)=LOC(a_1)+(i-1)L` 并标注 C 数组 `a[i-1]` 换算），彻底消除复读与口径冲突。
+- **全站 UI 与 Prompt 审计修复**：完成考场、草稿纸、错题本、单词本、组卷页、鉴权弹窗、Tailwind 自定义 token 与 `api-router.js` / `scratchpad-agent-engine.js` 的 P0/P1/P2 问题修复。
+
+### 0.0014 填空题作答区视觉精修：答题纸风格输入面板与一体化符号工具栏 (v1.13.4)
 - **融掉 MathLive 默认外观（`index.css` / `ExamRoomView.jsx`）**：覆盖 MathLive 自带的系统白色背景、细边框与焦点 outline，文字颜色与光标颜色统一跟随学院墨蓝主题 token，深浅色模式均协调。
 - **重做作答区视觉层次**：标题栏增加图标与圆点状态徽章，输入区改为柔和内嵌的答题纸面板（聚焦时主色描边 + 柔光环）；移除 MathLive 中文占位符，改用 HTML 轻量占位提示（「输入答案 · 例如 x > 2」）。
 - **符号条与辅助入口精致化**：常用符号改为无边框轻量按键并把分式做成 a/b 分式小图形，「屏幕公式键盘」与输入提示并入底部工具条右侧；「用文字描述」改为虚线轻量入口卡，展开面板统一主色浅底风格。
@@ -408,6 +415,15 @@ ExamCraft 支持多种主流大模型提供商，在前端「系统设置」中�
 
 ---
 
-## 📄 开源许可证
+## 📄 开源许可证与致谢
 
 本项目基于 [MIT License](LICENSE) 协议开源。
+
+### 第三方项目致谢
+- 课程页内置的「互动视频课堂」核心引擎集成自 **[THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)**（固定版本：`v1.7.0` / `e381647`，MIT License，`Copyright (c) 2026 THU-MAIC`），源码保存在本仓 `services/openmaic/` 并保留其原始 [LICENSE](services/openmaic/LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+- 本地与 Docker Compose 部署下，**ExamCraft**（`3000`）与 **OpenMAIC**（`3001`）共用同一个 **PostgreSQL 16** 数据库实例：ExamCraft 使用 `ec_kv_store` 表存储用户、试卷、错题与课堂绑定（不再依赖浏览器缓存），OpenMAIC 使用其原生表结构，表名互不冲突。
+- **一键容器部署**：
+  ```bash
+  docker compose up -d --build
+  ```
+- **Windows 本地联调**：运行根目录 `./start-local.ps1` 即可依次拉起 WSL PostgreSQL、OpenMAIC（`3001`）与 ExamCraft（`3000`）。

@@ -15,6 +15,84 @@ export default function ExamResultReportView({
   onOpenNotebook,
   onOpenVocabulary
 }) {
+  const {
+    id,
+    paperId,
+    paperTitle = '未命名试卷',
+    submitTime = '未记录',
+    durationSpent = 0,
+    score = 0,
+    accuracy = 0,
+    questions = [],
+    totalScore = (submission?.questions || []).reduce((sum, q) => sum + (Number(q.score) || 0), 0),
+    aiOverallReview = null,
+    aiGradingUsage = null
+  } = submission || {};
+
+  // Read real notebook collections from localStorage
+  const readNotebookCollections = () => {
+    try {
+      const raw = localStorage.getItem('examcraft_notebook_data');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed?.collections) && parsed.collections.length > 0) {
+          return parsed.collections;
+        }
+      }
+    } catch {}
+    return [{ id: 'col-default', title: '默认错题集', count: 0 }];
+  };
+
+  // Question filter: 'all' | 'wrong' | 'correct' | 'unanswered'
+  const [filterMode, setFilterMode] = useState('all');
+  const [copiedJustNow, setCopiedJustNow] = useState(alreadyCopiedToLibrary);
+  const [notebookCollections, setNotebookCollections] = useState(readNotebookCollections);
+
+  // Modal for exporting to notebook / question bank
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [selectedQIds, setSelectedQIds] = useState(() => {
+    // Default: pre-select all wrong questions
+    return questions.filter(q => q.isCorrect === false && q.userAnswer?.trim()).map(q => q.id);
+  });
+  const [targetCollectionMode, setTargetCollectionMode] = useState('new'); // 'new' | 'existing'
+  const [existingColId, setExistingColId] = useState(() => readNotebookCollections()[0]?.id || 'col-default');
+  const [newCollectionName, setNewCollectionName] = useState(`${paperTitle} · 错题与精选集`);
+  const [exportSuccessMessage, setExportSuccessMessage] = useState('');
+  const [isRetryingDiagnosis, setIsRetryingDiagnosis] = useState(false);
+  const [diagnosisRetryMessage, setDiagnosisRetryMessage] = useState('');
+  const [isActionPlanExpanded, setIsActionPlanExpanded] = useState(false);
+
+  // Vocabulary sync state
+  const markedVocabList = submission?.markedVocabList || [];
+  const [isVocabModalOpen, setIsVocabModalOpen] = useState(false);
+  const [selectedWordIds, setSelectedWordIds] = useState(() => markedVocabList.map(w => w.id));
+  const [targetVocabFolderMode, setTargetVocabFolderMode] = useState('existing'); // 'existing' | 'new'
+  const vocabFolders = useVocabularyStore((s) => s.folders) || [];
+  const [existingVocabFolderId, setExistingVocabFolderId] = useState(() => {
+    return vocabFolders[0]?.id || 'folder-default';
+  });
+  const [newVocabFolderName, setNewVocabFolderName] = useState(`${paperTitle} 考场生词`);
+  const [enableAiEnrichVocab, setEnableAiEnrichVocab] = useState(true);
+  const [isEnrichingVocab, setIsEnrichingVocab] = useState(false);
+  const [vocabSyncSuccessMessage, setVocabSyncSuccessMessage] = useState('');
+
+  // Expand / collapse all analyses toggle
+  const [expandedAll, setExpandedAll] = useState(false);
+  const [expandedMap, setExpandedMap] = useState({});
+  const [expandedScratchpadMap, setExpandedScratchpadMap] = useState({});
+  const [generatingAiAnalysisMap, setGeneratingAiAnalysisMap] = useState({});
+  const [showOfficialMap, setShowOfficialMap] = useState({});
+
+  useEffect(() => {
+    const syncCollections = () => {
+      const cols = readNotebookCollections();
+      setNotebookCollections(cols);
+      setExistingColId((prev) => (cols.some((c) => c.id === prev) ? prev : (cols[0]?.id || 'col-default')));
+    };
+    window.addEventListener('examcraft-notebook-updated', syncCollections);
+    return () => window.removeEventListener('examcraft-notebook-updated', syncCollections);
+  }, []);
+
   if (!submission) {
     return (
       <div className="w-full flex-1 flex flex-col items-center justify-center p-12 text-center">
@@ -31,52 +109,6 @@ export default function ExamResultReportView({
       </div>
     );
   }
-
-  const {
-    id,
-    paperId,
-    paperTitle = '未命名试卷',
-    submitTime = '未记录',
-    durationSpent = 0,
-    score = 0,
-    accuracy = 0,
-    questions = [],
-    totalScore = questions.reduce((sum, q) => sum + (Number(q.score) || 0), 0),
-    aiOverallReview = null,
-    aiGradingUsage = null
-  } = submission;
-
-  // Question filter: 'all' | 'wrong' | 'correct' | 'unanswered'
-  const [filterMode, setFilterMode] = useState('all');
-  const [copiedJustNow, setCopiedJustNow] = useState(alreadyCopiedToLibrary);
-
-  // Modal for exporting to notebook / question bank
-  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [selectedQIds, setSelectedQIds] = useState(() => {
-    // Default: pre-select all wrong questions
-    return questions.filter(q => q.isCorrect === false && q.userAnswer?.trim()).map(q => q.id);
-  });
-  const [targetCollectionMode, setTargetCollectionMode] = useState('new'); // 'new' | 'existing'
-  const [existingColId, setExistingColId] = useState('col-2');
-  const [newCollectionName, setNewCollectionName] = useState(`${paperTitle} · 错题与精选集`);
-  const [exportSuccessMessage, setExportSuccessMessage] = useState('');
-  const [isRetryingDiagnosis, setIsRetryingDiagnosis] = useState(false);
-  const [diagnosisRetryMessage, setDiagnosisRetryMessage] = useState('');
-  const [isActionPlanExpanded, setIsActionPlanExpanded] = useState(false);
-
-  // Vocabulary sync state
-  const markedVocabList = submission.markedVocabList || [];
-  const [isVocabModalOpen, setIsVocabModalOpen] = useState(false);
-  const [selectedWordIds, setSelectedWordIds] = useState(() => markedVocabList.map(w => w.id));
-  const [targetVocabFolderMode, setTargetVocabFolderMode] = useState('existing'); // 'existing' | 'new'
-  const vocabFolders = useVocabularyStore((s) => s.folders) || [];
-  const [existingVocabFolderId, setExistingVocabFolderId] = useState(() => {
-    return vocabFolders[0]?.id || 'folder-default';
-  });
-  const [newVocabFolderName, setNewVocabFolderName] = useState(`${paperTitle} 考场生词`);
-  const [enableAiEnrichVocab, setEnableAiEnrichVocab] = useState(true);
-  const [isEnrichingVocab, setIsEnrichingVocab] = useState(false);
-  const [vocabSyncSuccessMessage, setVocabSyncSuccessMessage] = useState('');
 
   const handleToggleSelectAllWords = () => {
     if (selectedWordIds.length === markedVocabList.length) {
@@ -141,13 +173,6 @@ export default function ExamResultReportView({
     }
   };
 
-  // Expand / collapse all analyses toggle
-  const [expandedAll, setExpandedAll] = useState(false);
-  const [expandedMap, setExpandedMap] = useState({});
-  const [expandedScratchpadMap, setExpandedScratchpadMap] = useState({});
-  const [generatingAiAnalysisMap, setGeneratingAiAnalysisMap] = useState({});
-  const [showOfficialMap, setShowOfficialMap] = useState({});
-
   const toggleExpand = (qId) => {
     setExpandedMap(prev => ({ ...prev, [qId]: !prev[qId] }));
   };
@@ -179,9 +204,12 @@ export default function ExamResultReportView({
         );
         const updatedSubmission = { ...submission, questions: updatedQuestions };
         onUpdateSubmission?.(updatedSubmission);
+      } else {
+        showAppToast({ type: 'error', title: '解析生成失败', message: data?.error || '未能生成 AI 深度解析，请检查模型配置后重试。' });
       }
     } catch (e) {
       console.warn('Generate AI analysis failed:', e);
+      showAppToast({ type: 'error', title: '解析生成失败', message: e?.message || '网络异常，请稍后重试。' });
     } finally {
       setGeneratingAiAnalysisMap((prev) => ({ ...prev, [q.id]: false }));
     }
@@ -498,6 +526,7 @@ export default function ExamResultReportView({
           )}
           <button
             type="button"
+            aria-label="结果转题集"
             onClick={() => setIsExportModalOpen(true)}
             className="inline-flex items-center space-x-1 sm:space-x-1.5 px-2.5 sm:px-3.5 py-1.5 bg-primary hover:bg-primary-container text-on-primary text-[11px] sm:font-label-md sm:text-label-md rounded-lg shadow-sm transition-all active:scale-95 cursor-pointer font-medium"
           >
@@ -534,9 +563,11 @@ export default function ExamResultReportView({
           )}
           <button
             type="button"
+            aria-label={submission?.isCourseQuiz ? '返回课本' : '返回试卷库'}
             onClick={onBackToLibrary}
             className="inline-flex items-center space-x-1 px-2 sm:px-3 py-1.5 bg-surface-container-low hover:bg-surface-container text-on-surface-variant text-[11px] sm:font-label-md sm:text-label-md rounded-lg border border-outline-variant/30 transition-colors cursor-pointer"
           >
+            <span className="material-symbols-outlined text-[16px] min-[420px]:hidden" aria-hidden="true">arrow_back</span>
             <span className="hidden min-[420px]:inline">{submission?.isCourseQuiz ? '返回课本' : '返回试卷库'}</span>
           </button>
         </div>
@@ -551,7 +582,7 @@ export default function ExamResultReportView({
           <div className="lg:w-80 shrink-0 flex flex-col justify-between p-3 sm:p-space-lg bg-surface-container-low rounded-xl border border-outline-variant/30 space-y-space-md">
             <div>
               <div className="flex items-center justify-between text-on-surface-variant font-label-mono text-label-mono mb-1">
-                  <span>AUTO-CHECKED SCORE</span>
+                  <span>自动核对得分</span>
                 <span className="px-2 py-0.5 rounded-full bg-secondary-container/40 text-secondary font-semibold text-[11px]">
                   本次得分
                 </span>
@@ -1127,11 +1158,7 @@ export default function ExamResultReportView({
                                 手绘涂鸦与矢量图形:
                               </span>
                               <div
-                                className="w-full max-h-72 overflow-auto rounded-xl border border-outline-variant/30 flex items-center justify-center p-3 bg-white dark:bg-slate-900 shadow-inner"
-                                style={{
-                                  backgroundImage: 'radial-gradient(circle, #cbd5e1 1px, transparent 1px)',
-                                  backgroundSize: '16px 16px'
-                                }}
+                                className="w-full max-h-72 overflow-auto rounded-xl border border-outline-variant/30 flex items-center justify-center p-3 scratchpad-grid-paper shadow-inner"
                               >
                                 <img
                                   src={q.scratchpad.canvasDataUrl}
@@ -1249,22 +1276,31 @@ export default function ExamResultReportView({
 
       {/* 6. Modal: Export Questions to Notebook / Question Bank */}
       {isExportModalOpen && (
-        <div className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]">
+        <div
+          className="fixed inset-0 z-50 bg-on-background/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onMouseDown={(e) => { if (e.target === e.currentTarget) setIsExportModalOpen(false); }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="export-notebook-modal-title"
+            className="bg-surface-container-lowest rounded-2xl max-w-2xl w-full p-space-xl shadow-2xl border border-outline-variant/40 space-y-space-md animate-in zoom-in-95 duration-200 flex flex-col max-h-[90vh]"
+          >
             {/* Modal Header */}
             <div className="flex items-start justify-between pb-space-xs border-b border-surface-container shrink-0">
               <div className="flex items-center space-x-2">
-                <span className="material-symbols-outlined text-[24px] text-primary">bookmark_add</span>
-                <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
+                <span className="material-symbols-outlined text-[24px] text-primary" aria-hidden="true">bookmark_add</span>
+                <h3 id="export-notebook-modal-title" className="font-headline-sm text-headline-sm font-semibold text-on-surface">
                   结果转题集 (自由组合对题+错题)
                 </h3>
               </div>
               <button
                 type="button"
+                aria-label="关闭结果转题集弹窗"
                 onClick={() => setIsExportModalOpen(false)}
                 className="text-outline hover:text-on-surface p-1 rounded hover:bg-surface-container cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[20px]">close</span>
+                <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
               </button>
             </div>
 
@@ -1310,10 +1346,10 @@ export default function ExamResultReportView({
             <div className="flex-1 overflow-y-auto min-h-[220px] max-h-[300px] border border-outline-variant/30 rounded-xl p-space-sm space-y-1.5 bg-surface-container-low/30">
               {questions.map((q, idx) => {
                 const isSelected = selectedQIds.includes(q.id);
+                const hasAnswer = Boolean(q.userAnswer && String(q.userAnswer).trim());
                 return (
-                  <div
+                  <label
                     key={`modal_q_${q.id ?? 'item'}_${idx}`}
-                    onClick={() => toggleSelectQuestion(q.id)}
                     className={`flex items-center space-x-3 p-2 rounded-lg transition-colors cursor-pointer border ${
                       isSelected
                         ? 'bg-primary-fixed/20 border-primary text-on-surface'
@@ -1323,28 +1359,36 @@ export default function ExamResultReportView({
                     <input
                       type="checkbox"
                       checked={isSelected}
-                      onChange={() => {}} // handled by parent onClick
-                      className="w-4 h-4 text-primary rounded border-outline-variant cursor-pointer"
+                      onChange={() => toggleSelectQuestion(q.id)}
+                      className="w-4 h-4 text-primary rounded border-outline-variant cursor-pointer shrink-0"
                     />
                     <span className="font-mono font-bold text-[12px] w-12 shrink-0">
                       第 {q.num} 题
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] font-label-mono bg-surface-container shrink-0">
-                      <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${getQuestionTypeClass(q.type)}`}>{q.type}</span>
+                    <span className={`px-2 py-0.5 rounded border text-[11px] font-semibold shrink-0 ${getQuestionTypeClass(q.type)}`}>
+                      {q.type}
                     </span>
-                    {q.isCorrect ? (
+                    {!hasAnswer ? (
+                      <span className="text-on-surface-variant font-mono text-[11px] font-semibold shrink-0">
+                        未作答
+                      </span>
+                    ) : q.gradingStatus === 'manual-review' ? (
+                      <span className="text-amber-700 dark:text-amber-300 font-mono text-[11px] font-semibold shrink-0">
+                        待复核
+                      </span>
+                    ) : q.isCorrect ? (
                       <span className="text-secondary font-mono text-[11px] font-semibold shrink-0">
-                        ✅ 做对
+                        正确
                       </span>
                     ) : (
                       <span className="text-error font-mono text-[11px] font-semibold shrink-0">
-                        ❌ 做错
+                        做错
                       </span>
                     )}
-                    <span className="text-body-sm truncate flex-1 font-sans">
-                      {q.prompt || '题目详情'}
-                    </span>
-                  </div>
+                    <div className="text-body-sm truncate flex-1 min-w-0 font-sans">
+                      <MathMarkdown content={String(q.prompt || '题目详情').slice(0, 120)} className="truncate" />
+                    </div>
+                  </label>
                 );
               })}
             </div>
@@ -1391,12 +1435,10 @@ export default function ExamResultReportView({
                   ariaLabel="选择目标题集"
                   value={existingColId}
                   onChange={setExistingColId}
-                  options={[
-                    { value: 'col-2', label: '高等数学期末易错集 (35 题)' },
-                    { value: 'col-1', label: '考研数学核心压轴 (28 题)' },
-                    { value: 'col-3', label: '线性代数特征值与矩阵 (19 题)' },
-                    { value: 'col-4', label: '概率论大数定律与极限 (12 题)' }
-                  ]}
+                  options={notebookCollections.map((col) => ({
+                    value: col.id,
+                    label: typeof col.count === 'number' ? `${col.title} (${col.count} 题)` : col.title
+                  }))}
                   className="w-full"
                   buttonClassName="inline-flex w-full items-center justify-between gap-3 rounded-lg border border-outline-variant/40 bg-surface-container-low px-3 py-2 text-left text-body-md text-on-surface hover:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 />

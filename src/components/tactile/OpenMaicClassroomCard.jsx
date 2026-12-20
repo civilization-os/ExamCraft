@@ -1,0 +1,1260 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { motion, AnimatePresence } from 'motion/react';
+import { showAppToast } from '../../utils/toast';
+
+const GLOBAL_CONFIG_KEY = 'examcraft_openmaic_config_v1';
+const TOPIC_BINDINGS_KEY = 'examcraft_openmaic_bindings_v1';
+const DEFAULT_BASE_URL = 'http://127.0.0.1:3001';
+
+const STEP_LABELS = {
+  queued: '已加入生成队列…',
+  initializing: '正在准备本节教材上下文…',
+  researching: '正在梳理知识脉络与重点…',
+  generating_outlines: '正在规划分幕教学大纲…',
+  generating_scenes: '正在生成多角色讲解、语音与板书…',
+  generating_media: '正在合成语音与课堂资源…',
+  completed: '互动课堂已生成！',
+  failed: '生成失败'
+};
+
+function readJson(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function normalizeBaseUrl(raw) {
+  const val = String(raw || '').trim().replace(/\/+$/, '');
+  if (!val) return DEFAULT_BASE_URL;
+  if (/^https?:\/\//i.test(val)) return val;
+  return `http://${val}`;
+}
+
+export function buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic }) {
+  const title = topic?.title || '本节知识点';
+  const focus = topic?.focusPoint ? `\n核心要点：${topic.focusPoint}` : '';
+  const pitfall = topic?.commonPitfall ? `\n易错辨析：${topic.commonPitfall}` : '';
+  const why = topic?.whyNeeded ? `\n引入背景：${topic.whyNeeded}` : '';
+  return [
+    `请为「${subject || '综合学科'} · ${bookTitle || '课程'} · ${chapterTitle || ''}」中的小节【${title}】生成一节结构清晰、适合自学的互动视频课堂。`,
+    '要求：',
+    '1. 使用「主讲老师 + 提问同学 + 点评助教」多角色互动讲解，配合动态板书、公式推导与图解；',
+    '2. 先用生活中的直观问题引入，再给出严谨定义与关键公式/机制；',
+    '3. 重点剖析常见易错点，并穿插 2~3 道随堂互动选择题与即时点评；',
+    '4. 语言简洁清晰，适合备考复习二刷，控制为 4~6 幕紧凑精讲。',
+    why,
+    focus,
+    pitfall
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function extractClassroomId(rawInput) {
+  const text = String(rawInput || '').trim();
+  if (!text) return '';
+  const match = text.match(/\/classroom\/([a-zA-Z0-9_-]+)/);
+  if (match) return match[1];
+  if (/^[a-zA-Z0-9_-]{4,}$/.test(text) && !text.includes('://') && !text.includes('/')) return text;
+  return '';
+}
+
+function stripHtml(raw) {
+  if (!raw) return '';
+  return String(raw)
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\r/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
+function getSceneTypeLabel(type) {
+  if (type === 'slide') return '幻灯片';
+  if (type === 'quiz') return '随堂测验';
+  if (type === 'interactive' || type === 'simulation') return '互动演示';
+  return type ? String(type) : '课堂';
+}
+
+function normalizeLatexBlock(raw) {
+  const cleaned = String(raw || '').trim().replace(/^\$\$|\$\$$/g, '').trim();
+  return cleaned;
+}
+
+function extractTableFromElement(el) {
+  const rows = Array.isArray(el?.data) ? el.data : [];
+  if (rows.length < 2) return null;
+  const parsed = rows
+    .map((row) =>
+      Array.isArray(row)
+        ? row.map((cell) => stripHtml(cell?.text || cell?.content || '').replace(/\n+/g, ' '))
+        : []
+    )
+    .filter((row) => row.some(Boolean));
+  if (parsed.length < 2) return null;
+  return { headers: parsed[0], rows: parsed.slice(1) };
+}
+
+export function extractSceneDigest(scene, idx = 0) {
+  const title = stripHtml(scene?.title || scene?.name || '') || `第 ${idx + 1} 幕`;
+  const type = String(scene?.type || 'slide');
+  const typeLabel = getSceneTypeLabel(type);
+  const id = String(scene?.id || `scene-${idx}`);
+  const order = Number(scene?.order) || idx + 1;
+
+  const actions = Array.isArray(scene?.actions) ? scene.actions : [];
+  const speeches = actions
+    .filter((a) => a?.type === 'speech' && typeof a.text === 'string' && a.text.trim())
+    .map((a) => ({
+      text: a.text.trim(),
+      voiced: Boolean(a.audioId)
+    }));
+
+  const elements = Array.isArray(scene?.content?.canvas?.elements) ? scene.content.canvas.elements : [];
+  const boardPoints = [];
+  const seenPoints = new Set();
+  const normTitle = title.replace(/\s+/g, '').toLowerCase();
+
+  const formulas = [];
+  const seenFormulas = new Set();
+  const tables = [];
+
+  elements.forEach((el) => {
+    if (!el) return;
+    if (el.type === 'text' && el.content) {
+      const lines = stripHtml(el.content).split('\n');
+      lines.forEach((line) => {
+        const cleaned = line.replace(/^[•·\-*]\s*/, '').replace(/\s+/g, ' ').trim();
+        if (!cleaned || cleaned.length < 2) return;
+        const norm = cleaned.replace(/\s+/g, '').toLowerCase();
+        if (norm === normTitle || norm.startsWith(normTitle) && cleaned.length <= title.length + 24 && /^[a-z0-9\s\-_·]+$/i.test(cleaned.slice(title.length).trim())) {
+          return;
+        }
+        if (seenPoints.has(norm)) return;
+        seenPoints.add(norm);
+        boardPoints.push(cleaned);
+      });
+    } else if (el.type === 'latex' && el.latex) {
+      const formula = normalizeLatexBlock(el.latex);
+      if (formula && !seenFormulas.has(formula)) {
+        seenFormulas.add(formula);
+        formulas.push(formula);
+      }
+    } else if (el.type === 'table') {
+      const tbl = extractTableFromElement(el);
+      if (tbl) tables.push(tbl);
+    }
+  });
+
+  const rawQuestions = Array.isArray(scene?.content?.questions) ? scene.content.questions : [];
+  const questions = rawQuestions.map((q, qIdx) => {
+    const stem = stripHtml(q?.question || q?.prompt || q?.title || '');
+    const options = Array.isArray(q?.options)
+      ? q.options.map((opt) => ({
+          value: String(opt?.value ?? ''),
+          label: stripHtml(opt?.label || opt?.text || '')
+        }))
+      : [];
+    const answerArr = Array.isArray(q?.answer)
+      ? q.answer.map(String)
+      : q?.answer
+        ? [String(q.answer)]
+        : [];
+    const analysis = stripHtml(q?.analysis || q?.explanation || '');
+    return {
+      id: String(q?.id || `q-${qIdx}`),
+      type: String(q?.type || 'single'),
+      stem,
+      options,
+      answer: answerArr,
+      analysis,
+      points: Number(q?.points) || 0
+    };
+  });
+
+  return {
+    id,
+    order,
+    title,
+    type,
+    typeLabel,
+    speeches,
+    voicedCount: speeches.filter((s) => s.voiced).length,
+    boardPoints: boardPoints.slice(0, 12),
+    formulas: formulas.slice(0, 6),
+    tables: tables.slice(0, 2),
+    questions
+  };
+}
+
+export function formatSingleSceneToMarkdown(scene, idx = 0) {
+  const d = extractSceneDigest(scene, idx);
+  const lines = [`### ${d.order}. ${d.title}（${d.typeLabel}）`];
+
+  if (d.boardPoints.length > 0) {
+    lines.push('**板书要点**');
+    d.boardPoints.slice(0, 8).forEach((pt) => {
+      lines.push(`- ${pt}`);
+    });
+  }
+
+  if (d.formulas.length > 0) {
+    d.formulas.forEach((fm) => {
+      lines.push(`$$\n${fm}\n$$`);
+    });
+  }
+
+  d.tables.forEach((tbl) => {
+    const headerLine = `| ${tbl.headers.join(' | ')} |`;
+    const sepLine = `| ${tbl.headers.map(() => '---').join(' | ')} |`;
+    const bodyLines = tbl.rows.map((r) => `| ${r.join(' | ')} |`);
+    lines.push(['', headerLine, sepLine, ...bodyLines, ''].join('\n'));
+  });
+
+  if (d.questions.length > 0) {
+    lines.push('**随堂互动测验**');
+    d.questions.forEach((q, qIdx) => {
+      lines.push(`${qIdx + 1}. **${q.stem || '随堂练习题'}**`);
+      if (q.options.length > 0) {
+        q.options.forEach((opt) => {
+          lines.push(`   - ${opt.value}. ${opt.label}`);
+        });
+      }
+      if (q.answer.length > 0) {
+        lines.push(`   - **答案**：${q.answer.join('、')}`);
+      }
+      if (q.analysis) {
+        lines.push(`   - **解析**：${q.analysis}`);
+      }
+    });
+  }
+
+  if (d.speeches.length > 0) {
+    const first = d.speeches[0].text;
+    const last = d.speeches.length > 1 ? d.speeches[d.speeches.length - 1].text : '';
+    const snippet = first.length > 140 ? `${first.slice(0, 140)}…` : first;
+    lines.push(`> **讲解摘录**：${snippet}`);
+    if (last && last !== first) {
+      const lastSnippet = last.length > 140 ? `${last.slice(0, 140)}…` : last;
+      lines.push(`> **本幕收束**：${lastSnippet}`);
+    }
+  }
+
+  if (lines.length === 1) {
+    lines.push('- （本幕为可视化演示画面，可点击「跳至此幕」回看）');
+  }
+
+  return lines.join('\n');
+}
+
+export function formatScenesToMarkdown(topicTitle, scenesPayload) {
+  const scenes = Array.isArray(scenesPayload?.scenes)
+    ? scenesPayload.scenes
+    : Array.isArray(scenesPayload)
+      ? scenesPayload
+      : [];
+  const lines = [`## 互动课堂讲稿与板书 · ${topicTitle || '本节内容'}`];
+  if (scenes.length === 0) {
+    lines.push('- （已同步课堂链接，可在上方课堂中回看各幕详细板书）');
+    return lines.join('\n');
+  }
+  scenes.forEach((scene, idx) => {
+    lines.push('');
+    lines.push(formatSingleSceneToMarkdown(scene, idx));
+  });
+  return lines.join('\n');
+}
+
+async function pushBindingToServer(topicKey, binding) {
+  try {
+    await fetch('/api/openmaic/bindings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        topicKey,
+        binding: binding
+          ? {
+              classroomId: binding.classroomId || '',
+              url: binding.url || '',
+              classroomTitle: binding.classroomTitle || '',
+              scenesCount: binding.scenesCount || 0,
+              pendingJobId: binding.pendingJobId || ''
+            }
+          : null
+      })
+    });
+  } catch {
+    // 后端暂不可用时静默降级为本地持久化
+  }
+}
+
+export default function OpenMaicClassroomCard({
+  bookId,
+  subject,
+  bookTitle,
+  chapterTitle,
+  topic,
+  targetScene = null,
+  onMetaChange,
+  onScenesLoaded,
+  onSyncNotes
+}) {
+  const topicKey = `${bookId || 'book'}::${topic?.id || topic?.title || 'topic'}`;
+
+  const [baseUrl, setBaseUrl] = useState(() => normalizeBaseUrl(readJson(GLOBAL_CONFIG_KEY, {}).baseUrl));
+  const [draftBaseUrl, setDraftBaseUrl] = useState(baseUrl);
+  const [bindings, setBindings] = useState(() => readJson(TOPIC_BINDINGS_KEY, {}));
+
+  const currentBinding = bindings[topicKey] || {};
+  const [draftTopicUrl, setDraftTopicUrl] = useState(currentBinding.classroomId || currentBinding.url || '');
+
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
+  const [isTheater, setIsTheater] = useState(false);
+  const [serverStatus, setServerStatus] = useState('idle');
+  const [existingStages, setExistingStages] = useState([]);
+  const [isLoadingStages, setIsLoadingStages] = useState(false);
+  const [isStartingGen, setIsStartingGen] = useState(false);
+  const [isSyncingNotes, setIsSyncingNotes] = useState(false);
+  const [jobState, setJobState] = useState(null);
+  const [genError, setGenError] = useState('');
+  const [htmlObjectUrl, setHtmlObjectUrl] = useState('');
+  const [activeSource, setActiveSource] = useState('auto');
+  const [iframeReloadKey, setIframeReloadKey] = useState(0);
+  const [jumpSceneId, setJumpSceneId] = useState('');
+  const [cachedScenes, setCachedScenes] = useState({ classroomId: '', scenes: [] });
+
+  const fileInputRef = useRef(null);
+  const pollTimerRef = useRef(null);
+  const cardSectionRef = useRef(null);
+  const loadedScenesClassroomRef = useRef('');
+
+  // 初始化时拉取后端持久化绑定，并把本地已有绑定回写后端，实现跨浏览器同步
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/openmaic/bindings', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (cancelled || !payload?.success || !payload?.bindings) return;
+        const serverBindings = payload.bindings;
+        setBindings((localPrev) => {
+          const merged = { ...serverBindings };
+          for (const [key, localVal] of Object.entries(localPrev)) {
+            const serverVal = serverBindings[key];
+            if (!serverVal && localVal?.classroomId) {
+              merged[key] = localVal;
+              pushBindingToServer(key, localVal);
+            } else if (serverVal && localVal?.htmlContent) {
+              merged[key] = { ...serverVal, htmlContent: localVal.htmlContent, htmlName: localVal.htmlName };
+            }
+          }
+          try {
+            localStorage.setItem(TOPIC_BINDINGS_KEY, JSON.stringify(merged));
+          } catch {}
+          return merged;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 按 Esc 退出页内全屏
+  useEffect(() => {
+    if (!isTheater) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsTheater(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isTheater]);
+
+  const classroomId = useMemo(
+    () => currentBinding.classroomId || extractClassroomId(currentBinding.url || ''),
+    [currentBinding.classroomId, currentBinding.url]
+  );
+
+  // 仅嵌入具体核心课堂 /classroom/<id>，绝不默认嵌套 OpenMAIC 首页
+  const effectiveClassroomUrl = useMemo(() => {
+    const rawUrl = String(currentBinding.url || '').trim();
+    if (classroomId) return `${baseUrl}/classroom/${classroomId}`;
+    if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
+      const cleaned = rawUrl.replace(/\/+$/, '');
+      if (cleaned !== baseUrl) return cleaned;
+    }
+    return '';
+  }, [baseUrl, classroomId, currentBinding.url]);
+
+  const embeddedClassroomUrl = useMemo(() => {
+    if (!effectiveClassroomUrl) return '';
+    const params = [];
+    if (jumpSceneId) params.push(`scene=${encodeURIComponent(jumpSceneId)}`);
+    params.push('embed=1');
+    const sep = effectiveClassroomUrl.includes('?') ? '&' : '?';
+    return `${effectiveClassroomUrl}${sep}${params.join('&')}`;
+  }, [effectiveClassroomUrl, jumpSceneId]);
+
+  const hasBoundClassroom = Boolean(effectiveClassroomUrl);
+  const hasOfflineHtml = Boolean(currentBinding.htmlContent && htmlObjectUrl);
+  const activeJobId = currentBinding.pendingJobId || '';
+
+  const resolvedMode =
+    activeSource === 'html' && hasOfflineHtml
+      ? 'html'
+      : activeSource === 'live'
+        ? 'live'
+        : hasBoundClassroom
+          ? 'live'
+          : hasOfflineHtml
+            ? 'html'
+            : 'live';
+
+  const generatedPrompt = useMemo(
+    () => buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic }),
+    [subject, bookTitle, chapterTitle, topic]
+  );
+
+  const updateCurrentBinding = useCallback(
+    (patch, { removeKeys = [], syncServer = true } = {}) => {
+      setBindings((prev) => {
+        const nextItem = { ...(prev[topicKey] || {}), ...patch, updatedAt: Date.now() };
+        removeKeys.forEach((k) => {
+          delete nextItem[k];
+        });
+        const next = { ...prev, [topicKey]: nextItem };
+        try {
+          localStorage.setItem(TOPIC_BINDINGS_KEY, JSON.stringify(next));
+        } catch {
+          if (patch.htmlContent) {
+            showAppToast({
+              type: 'warning',
+              title: '本地存储空间不足',
+              message: '该离线课件体积较大，本次会话仍可正常播放。'
+            });
+          }
+        }
+        if (syncServer) {
+          const hasRemoteMeta = Boolean(nextItem.classroomId || nextItem.url || nextItem.pendingJobId);
+          pushBindingToServer(topicKey, hasRemoteMeta ? nextItem : null);
+        }
+        return next;
+      });
+    },
+    [topicKey]
+  );
+
+  useEffect(() => {
+    setDraftTopicUrl(bindings[topicKey]?.classroomId || bindings[topicKey]?.url || '');
+    setActiveSource('auto');
+    setGenError('');
+    setJobState(null);
+    setIsPickerOpen(false);
+    setJumpSceneId('');
+  }, [topicKey]);
+
+  // 切换绑定课堂时清除跳转幕锚点
+  useEffect(() => {
+    setJumpSceneId('');
+  }, [classroomId]);
+
+  // 接收右侧「课堂讲稿」面板发来的跳幕指令
+  useEffect(() => {
+    if (!targetScene?.sceneId) return;
+    setIsExpanded(true);
+    setActiveSource('live');
+    setJumpSceneId(targetScene.sceneId);
+    setIframeReloadKey((k) => k + 1);
+    requestAnimationFrame(() => {
+      cardSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [targetScene?.sceneId, targetScene?.nonce]);
+
+  // 静默拉取当前绑定课堂的全部场景（板书、讲解语音、随堂测验），供「课堂讲稿」与「板书入笔记」复用
+  useEffect(() => {
+    if (!classroomId) {
+      loadedScenesClassroomRef.current = '';
+      setCachedScenes({ classroomId: '', scenes: [] });
+      if (typeof onScenesLoaded === 'function') {
+        onScenesLoaded({ classroomId: '', scenes: [], loading: false });
+      }
+      return undefined;
+    }
+    const cacheKey = `${baseUrl}::${classroomId}`;
+    if (loadedScenesClassroomRef.current === cacheKey) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    if (typeof onScenesLoaded === 'function') {
+      onScenesLoaded({ classroomId, scenes: [], loading: true });
+    }
+    fetch(`/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes?baseUrl=${encodeURIComponent(baseUrl)}`, {
+      cache: 'no-store',
+      signal: controller.signal
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload) => {
+        if (cancelled) return;
+        const scenes = Array.isArray(payload?.data?.scenes)
+          ? payload.data.scenes
+          : Array.isArray(payload?.data)
+            ? payload.data
+            : [];
+        loadedScenesClassroomRef.current = cacheKey;
+        setCachedScenes({ classroomId, scenes });
+        if (typeof onScenesLoaded === 'function') {
+          onScenesLoaded({ classroomId, scenes, loading: false });
+        }
+      })
+      .catch((err) => {
+        if (cancelled || err?.name === 'AbortError') return;
+        loadedScenesClassroomRef.current = '';
+        if (typeof onScenesLoaded === 'function') {
+          onScenesLoaded({ classroomId, scenes: [], loading: false });
+        }
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [classroomId, baseUrl, onScenesLoaded]);
+
+  // 离线 .html Blob URL
+  useEffect(() => {
+    const htmlContent = currentBinding.htmlContent || '';
+    if (!htmlContent) {
+      setHtmlObjectUrl('');
+      return undefined;
+    }
+    const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    setHtmlObjectUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [currentBinding.htmlContent]);
+
+  const checkServer = useCallback(
+    async (targetUrl = baseUrl) => {
+      setServerStatus('checking');
+      try {
+        const res = await fetch(`/api/openmaic/health?baseUrl=${encodeURIComponent(normalizeBaseUrl(targetUrl))}`, {
+          cache: 'no-store'
+        });
+        const payload = await res.json().catch(() => ({}));
+        const isOnline = Boolean(res.ok && payload?.online);
+        setServerStatus(isOnline ? 'online' : 'offline');
+        return isOnline;
+      } catch {
+        setServerStatus('offline');
+        return false;
+      }
+    },
+    [baseUrl]
+  );
+
+  useEffect(() => {
+    if (isExpanded && serverStatus === 'idle') {
+      checkServer(baseUrl);
+    }
+  }, [isExpanded, serverStatus, baseUrl, checkServer]);
+
+  // 轮询后台生成任务，完成后自动直嵌 /classroom/<id>
+  useEffect(() => {
+    if (pollTimerRef.current) {
+      clearTimeout(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+    if (!activeJobId) return undefined;
+
+    let cancelled = false;
+    const pollOnce = async () => {
+      try {
+        const res = await fetch(
+          `/api/openmaic/jobs/${encodeURIComponent(activeJobId)}?baseUrl=${encodeURIComponent(baseUrl)}`,
+          { cache: 'no-store' }
+        );
+        const payload = await res.json().catch(() => ({}));
+        if (cancelled) return;
+
+        if (!res.ok || !payload?.success || !payload?.data) {
+          setGenError(payload?.error || '查询课堂生成进度失败');
+          updateCurrentBinding({ pendingJobId: '' });
+          return;
+        }
+        const job = payload.data;
+        setJobState(job);
+        setServerStatus('online');
+
+        if (job.status === 'succeeded' && job.result?.classroomId) {
+          updateCurrentBinding({
+            classroomId: job.result.classroomId,
+            url: `${baseUrl}/classroom/${job.result.classroomId}`,
+            scenesCount: job.result.scenesCount || 0,
+            pendingJobId: ''
+          });
+          setDraftTopicUrl(job.result.classroomId);
+          setActiveSource('live');
+          setIsExpanded(true);
+          setIframeReloadKey((k) => k + 1);
+          showAppToast({
+            type: 'success',
+            title: '本节有声互动课堂已生成！',
+            message: `共 ${job.result.scenesCount || '多'} 幕内容，已自动切入核心课堂播放器。`
+          });
+          return;
+        }
+
+        if (job.status === 'failed' || job.done) {
+          setGenError(job.error || '课堂生成失败，请重试');
+          updateCurrentBinding({ pendingJobId: '' });
+          return;
+        }
+
+        pollTimerRef.current = setTimeout(pollOnce, Math.min(4000, Math.max(2000, Number(job.pollIntervalMs) || 3000)));
+      } catch {
+        if (!cancelled) pollTimerRef.current = setTimeout(pollOnce, 4000);
+      }
+    };
+
+    pollOnce();
+    return () => {
+      cancelled = true;
+      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
+    };
+  }, [activeJobId, baseUrl, updateCurrentBinding]);
+
+  // 同步元数据给右栏三件套
+  useEffect(() => {
+    if (typeof onMetaChange === 'function') {
+      onMetaChange({
+        topicKey,
+        baseUrl,
+        classroomId,
+        effectiveLiveUrl: effectiveClassroomUrl,
+        serverStatus,
+        hasOfflineHtml,
+        offlineName: currentBinding.htmlName || '',
+        hasBoundUrl: hasBoundClassroom,
+        isGenerating: Boolean(activeJobId)
+      });
+    }
+  }, [topicKey, baseUrl, classroomId, effectiveClassroomUrl, serverStatus, hasOfflineHtml, currentBinding.htmlName, hasBoundClassroom, activeJobId, onMetaChange]);
+
+  const handleStartGenerate = async () => {
+    setGenError('');
+    setIsExpanded(true);
+    setIsStartingGen(true);
+    try {
+      const res = await fetch('/api/openmaic/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ baseUrl, requirement: generatedPrompt })
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success || !payload?.data?.jobId) {
+        throw new Error(payload?.error || `提交生成任务失败 (${res.status})`);
+      }
+      setJobState(payload.data);
+      setServerStatus('online');
+      updateCurrentBinding({ pendingJobId: payload.data.jobId });
+      showAppToast({
+        type: 'info',
+        title: '已启动 OpenMAIC 有声课堂生成',
+        message: '已启用 DeepSeek TTS 语音讲解，完成后将自动播放。'
+      });
+    } catch (err) {
+      setGenError(err?.message || '无法启动课堂生成');
+      showAppToast({ type: 'error', title: '课堂生成失败', message: err?.message || '请检查 OpenMAIC 服务状态。' });
+    } finally {
+      setIsStartingGen(false);
+    }
+  };
+
+  const handleLoadExistingStages = async () => {
+    setIsPickerOpen((prev) => !prev);
+    if (isPickerOpen) return;
+    setIsLoadingStages(true);
+    try {
+      const res = await fetch(`/api/openmaic/stages?baseUrl=${encodeURIComponent(baseUrl)}`, { cache: 'no-store' });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success) {
+        throw new Error(payload?.error || '读取已有课堂列表失败');
+      }
+      setServerStatus('online');
+      setExistingStages(Array.isArray(payload.stages) ? payload.stages : []);
+    } catch (err) {
+      showAppToast({ type: 'warning', title: '读取失败', message: err?.message || '请确认 OpenMAIC 服务正在运行。' });
+    } finally {
+      setIsLoadingStages(false);
+    }
+  };
+
+  const handleBindStage = (stage) => {
+    const id = stage?.id || stage?.stageId;
+    if (!id) return;
+    updateCurrentBinding({
+      classroomId: id,
+      url: `${baseUrl}/classroom/${id}`,
+      classroomTitle: stage?.name || stage?.title || '',
+      pendingJobId: ''
+    });
+    setDraftTopicUrl(id);
+    setActiveSource('live');
+    setIsPickerOpen(false);
+    setIsExpanded(true);
+    setIframeReloadKey((k) => k + 1);
+    showAppToast({ type: 'success', title: '已绑定本节核心课堂', message: stage?.name || stage?.title || id });
+  };
+
+  const handleUnbindClassroom = () => {
+    updateCurrentBinding({}, { removeKeys: ['classroomId', 'url', 'classroomTitle', 'pendingJobId', 'scenesCount'] });
+    setDraftTopicUrl('');
+    setJobState(null);
+    setGenError('');
+    showAppToast({ type: 'info', title: '已解绑本节课堂' });
+  };
+
+  const handleSyncBoardToNotes = async () => {
+    if (!classroomId) {
+      showAppToast({ type: 'info', title: '请先绑定或生成本节课堂' });
+      return;
+    }
+    setIsSyncingNotes(true);
+    try {
+      let scenes = cachedScenes.classroomId === classroomId ? cachedScenes.scenes : [];
+      if (!scenes.length) {
+        const res = await fetch(
+          `/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes?baseUrl=${encodeURIComponent(baseUrl)}`,
+          { cache: 'no-store' }
+        );
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || !payload?.success) {
+          throw new Error(payload?.error || '读取课堂场景失败');
+        }
+        scenes = Array.isArray(payload?.data?.scenes)
+          ? payload.data.scenes
+          : Array.isArray(payload?.data)
+            ? payload.data
+            : [];
+        setCachedScenes({ classroomId, scenes });
+        if (typeof onScenesLoaded === 'function') {
+          onScenesLoaded({ classroomId, scenes, loading: false });
+        }
+      }
+      const md = formatScenesToMarkdown(topic?.title, { scenes });
+      if (typeof onSyncNotes === 'function') onSyncNotes(md);
+      else await navigator.clipboard.writeText(md);
+      showAppToast({
+        type: 'success',
+        title: '已同步课堂讲稿与板书',
+        message: onSyncNotes ? '已提取板书要点、公式与测验解析写入右侧笔记。' : '已复制到剪贴板。'
+      });
+    } catch (err) {
+      showAppToast({ type: 'error', title: '同步失败', message: err?.message || '请稍后重试。' });
+    } finally {
+      setIsSyncingNotes(false);
+    }
+  };
+
+  const handleSaveConfig = () => {
+    const normalized = normalizeBaseUrl(draftBaseUrl);
+    setBaseUrl(normalized);
+    setDraftBaseUrl(normalized);
+    try {
+      localStorage.setItem(GLOBAL_CONFIG_KEY, JSON.stringify({ baseUrl: normalized }));
+    } catch {}
+    const trimmed = draftTopicUrl.trim();
+    const extracted = extractClassroomId(trimmed);
+    updateCurrentBinding({
+      classroomId: extracted || '',
+      url: extracted ? `${normalized}/classroom/${extracted}` : trimmed
+    });
+    setIsSettingsOpen(false);
+    setIframeReloadKey((k) => k + 1);
+    setServerStatus('idle');
+    showAppToast({ type: 'success', title: '已保存课堂连接配置', message: `服务地址：${normalized}` });
+    if (isExpanded) checkServer(normalized);
+  };
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedPrompt);
+      showAppToast({ type: 'success', title: '已复制本节课堂生成提示词' });
+    } catch {
+      showAppToast({ type: 'warning', title: '复制失败', message: '请检查剪贴板权限。' });
+    }
+  };
+
+  const handleUploadHtml = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/\.html?$/i.test(file.name)) {
+      showAppToast({ type: 'warning', title: '文件格式不支持', message: '请选择 OpenMAIC 导出的单文件 .html 课件。' });
+      return;
+    }
+    if (file.size > 4.5 * 1024 * 1024) {
+      showAppToast({ type: 'warning', title: '文件过大', message: '建议导入 4.5MB 以内的单文件 HTML 课件。' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const content = typeof reader.result === 'string' ? reader.result : '';
+      if (!content) return;
+      updateCurrentBinding({ htmlContent: content, htmlName: file.name }, { syncServer: false });
+      setActiveSource('html');
+      setIsExpanded(true);
+      showAppToast({ type: 'success', title: '已嵌入离线互动课件', message: file.name });
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  const handleClearHtml = () => {
+    updateCurrentBinding({}, { removeKeys: ['htmlContent', 'htmlName'], syncServer: false });
+    setActiveSource('live');
+    showAppToast({ type: 'info', title: '已移除本节离线课件' });
+  };
+
+  const progressPct = Math.max(0, Math.min(100, Number(jobState?.progress) || (isStartingGen ? 4 : 0)));
+  const statusMeta = activeJobId || isStartingGen
+    ? { label: `生成中 ${progressPct}%`, dot: 'bg-amber-500 animate-pulse', text: 'text-amber-700 dark:text-amber-300' }
+    : hasBoundClassroom && resolvedMode === 'live'
+      ? { label: '已就绪', dot: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300' }
+      : hasOfflineHtml && resolvedMode === 'html'
+        ? { label: '离线课件', dot: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300' }
+        : serverStatus === 'offline'
+          ? { label: '服务未启动', dot: 'bg-rose-400', text: 'text-rose-700 dark:text-rose-300' }
+          : { label: '待生成', dot: 'bg-primary/60', text: 'text-slate-500 dark:text-slate-400' };
+
+  const cardNode = (
+    <>
+      {isTheater && (
+        <div
+          className="fixed inset-0 z-[115] bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
+          onClick={() => setIsTheater(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      <section
+        ref={cardSectionRef}
+        aria-label="OpenMAIC 互动视频课堂"
+        className={`rounded-xl bg-[#fbf8ef] dark:bg-slate-800/60 border border-amber-900/15 dark:border-slate-700/80 shadow-2xs overflow-hidden transition-all ${
+          isTheater ? 'fixed inset-3 sm:inset-5 z-[120] flex flex-col shadow-2xl border-white/20' : ''
+        }`}
+      >
+        <input ref={fileInputRef} type="file" accept=".html,.htm" className="hidden" onChange={handleUploadHtml} />
+
+        {/* Single-line clean editorial header bar */}
+        <div className="px-3.5 sm:px-4 py-2.5 bg-[#f4efe1]/90 dark:bg-slate-800/95 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (isTheater) setIsTheater(false);
+                else setIsExpanded((prev) => !prev);
+              }}
+              className="w-8 h-8 rounded-lg bg-primary text-on-primary flex items-center justify-center shadow-2xs hover:bg-primary-hover transition-colors cursor-pointer shrink-0"
+              aria-label={isExpanded ? '收起互动视频课堂' : '播放互动视频课堂'}
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                {isExpanded ? 'pause' : 'play_arrow'}
+              </span>
+            </button>
+            <div className="min-w-0 flex items-center gap-2 flex-wrap">
+              <h2 className="text-[13.5px] font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                互动视频课堂
+              </h2>
+              <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono text-[10px] font-semibold">
+                OpenMAIC
+              </span>
+              <span className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${statusMeta.text}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${statusMeta.dot}`} />
+                <span>{statusMeta.label}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0 flex-wrap">
+            {hasBoundClassroom && isExpanded && (
+              <>
+                <button
+                  type="button"
+                  disabled={isSyncingNotes}
+                  onClick={handleSyncBoardToNotes}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer disabled:opacity-50"
+                  title="把本节互动课堂各幕摘要写入右侧课堂笔记"
+                >
+                  <span className="material-symbols-outlined text-[15px]">edit_note</span>
+                  <span className="hidden md:inline">{isSyncingNotes ? '同步中' : '板书入笔记'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleStartGenerate}
+                  disabled={isStartingGen || Boolean(activeJobId)}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer disabled:opacity-40"
+                  title="用最新语音模型重新生成本节课堂"
+                >
+                  <span className="material-symbols-outlined text-[16px]">autorenew</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIframeReloadKey((k) => k + 1)}
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                  title="刷新播放器"
+                >
+                  <span className="material-symbols-outlined text-[16px]">refresh</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsTheater((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors ${
+                    isTheater
+                      ? 'bg-primary text-on-primary'
+                      : 'text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10'
+                  }`}
+                  title={isTheater ? '退出页内全屏 (Esc)' : '页内全屏播放'}
+                >
+                  <span className="material-symbols-outlined text-[16px]">
+                    {isTheater ? 'fullscreen_exit' : 'fullscreen'}
+                  </span>
+                  {isTheater && <span>退出 (Esc)</span>}
+                </button>
+                <a
+                  href={effectiveClassroomUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10"
+                  title="在新标签页打开"
+                >
+                  <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                </a>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen((prev) => !prev)}
+              className={`inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer ${
+                isSettingsOpen
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10'
+              }`}
+              aria-label="课堂连接设置"
+              title="服务地址 / 手动绑定课堂 ID / 离线课件"
+            >
+              <span className="material-symbols-outlined text-[16px]">tune</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (isTheater) setIsTheater(false);
+                else setIsExpanded((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11.5px] font-semibold bg-primary hover:bg-primary-hover text-on-primary transition-colors cursor-pointer shadow-2xs"
+            >
+              <span className="material-symbols-outlined text-[15px]">
+                {isTheater ? 'close_fullscreen' : isExpanded ? 'unfold_less' : 'smart_display'}
+              </span>
+              <span>{isTheater ? '退出全屏' : isExpanded ? '收起' : hasBoundClassroom || hasOfflineHtml ? '播放' : '打开'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Settings panel */}
+        <AnimatePresence initial={false}>
+          {isSettingsOpen && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="overflow-hidden border-b border-amber-900/10 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60 shrink-0"
+            >
+              <div className="p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700 dark:text-slate-200 block">OpenMAIC 服务地址</span>
+                  <input
+                    type="url"
+                    value={draftBaseUrl}
+                    onChange={(e) => setDraftBaseUrl(e.target.value)}
+                    placeholder="http://127.0.0.1:3001"
+                    className="w-full px-3 py-1.5 rounded-lg border border-outline-variant/50 bg-white dark:bg-slate-800 text-on-surface font-mono text-[12px] focus:outline-none focus:border-primary"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-medium text-slate-700 dark:text-slate-200 block">本节专属课堂 ID / 链接</span>
+                  <input
+                    type="text"
+                    value={draftTopicUrl}
+                    onChange={(e) => setDraftTopicUrl(e.target.value)}
+                    placeholder="粘贴 classroom/<id> 或课堂 ID"
+                    className="w-full px-3 py-1.5 rounded-lg border border-outline-variant/50 bg-white dark:bg-slate-800 text-on-surface font-mono text-[12px] focus:outline-none focus:border-primary"
+                  />
+                </label>
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleCopyPrompt}
+                      className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-slate-600 dark:text-slate-300 hover:bg-surface-container cursor-pointer"
+                    >
+                      复制提示词
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-slate-600 dark:text-slate-300 hover:bg-surface-container cursor-pointer"
+                    >
+                      导入 .html
+                    </button>
+                    {hasOfflineHtml && (
+                      <button
+                        type="button"
+                        onClick={handleClearHtml}
+                        className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        移除离线课件
+                      </button>
+                    )}
+                    {hasBoundClassroom && (
+                      <button
+                        type="button"
+                        onClick={handleUnbindClassroom}
+                        className="px-2.5 py-1 rounded-md text-[11.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        解绑课堂
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsSettingsOpen(false)}
+                      className="px-3 py-1 rounded-lg border border-outline-variant/40 text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveConfig}
+                      className="px-3.5 py-1 rounded-lg bg-primary text-on-primary font-semibold hover:bg-primary-hover cursor-pointer"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Expandable content area — no fixed aspect-video clipping on cover! */}
+        {isExpanded && (
+          <div className={isTheater ? 'flex-1 flex flex-col min-h-0' : 'w-full'}>
+            {/* Optional switcher only when BOTH offline html & live classroom exist */}
+            {hasOfflineHtml && hasBoundClassroom && (
+              <div className="px-3.5 py-1.5 bg-[#f8f4ea] dark:bg-slate-900/60 border-b border-amber-900/10 dark:border-slate-700 flex items-center gap-1.5 text-[11px] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveSource('live')}
+                  className={`px-2 py-0.5 rounded font-medium cursor-pointer ${
+                    resolvedMode === 'live' ? 'bg-primary text-on-primary' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  实时核心课堂
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveSource('html')}
+                  className={`px-2 py-0.5 rounded font-medium cursor-pointer ${
+                    resolvedMode === 'html' ? 'bg-primary text-on-primary' : 'text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  离线课件
+                </button>
+              </div>
+            )}
+
+            {resolvedMode === 'html' && hasOfflineHtml && !activeJobId ? (
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white'}>
+                <iframe
+                  title={`OpenMAIC 离线互动课件 - ${topic?.title || ''}`}
+                  src={htmlObjectUrl}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-downloads"
+                  allow="autoplay; microphone; fullscreen"
+                  className="w-full h-full border-0 bg-white block"
+                />
+              </div>
+            ) : activeJobId || isStartingGen ? (
+              <div className={`w-full px-6 flex flex-col items-center justify-center text-center bg-gradient-to-b from-[#172038] to-[#0f1626] text-slate-100 ${isTheater ? 'flex-1 min-h-0' : 'py-12'}`}>
+                <div className="w-12 h-12 rounded-2xl bg-primary/30 border border-primary/40 flex items-center justify-center text-white mb-4">
+                  <span className="material-symbols-outlined text-[26px] animate-spin">progress_activity</span>
+                </div>
+                <h3 className="text-[15.5px] font-semibold">
+                  正在为「{topic?.title || '本节'}」生成有声互动课堂
+                </h3>
+                <p className="text-[12.5px] text-slate-300 mt-2">
+                  {STEP_LABELS[jobState?.step] || '正在连接 OpenMAIC 编排引擎…'}
+                  {jobState?.totalScenes > 0 ? `（${jobState.scenesGenerated || 0} / ${jobState.totalScenes} 幕）` : ''}
+                </p>
+                <div className="w-full max-w-md h-2 rounded-full bg-white/10 overflow-hidden mt-5">
+                  <div
+                    className="h-full bg-gradient-to-r from-blue-400 to-indigo-400 rounded-full transition-all duration-500"
+                    style={{ width: `${Math.max(5, progressPct)}%` }}
+                  />
+                </div>
+                <p className="text-[11px] font-mono text-slate-400 mt-2.5">
+                  进度 {progressPct}% · 完成后自动进入核心课堂（已开启 DeepSeek TTS 语音）
+                </p>
+                <button
+                  type="button"
+                  onClick={handleUnbindClassroom}
+                  className="mt-4 px-3 py-1 rounded-lg text-[11.5px] text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  取消等待
+                </button>
+              </div>
+            ) : hasBoundClassroom && resolvedMode === 'live' ? (
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white'}>
+                <iframe
+                  key={`${embeddedClassroomUrl}-${iframeReloadKey}`}
+                  title={`OpenMAIC 核心互动课堂 - ${topic?.title || ''}`}
+                  src={embeddedClassroomUrl}
+                  allow="autoplay; microphone; clipboard-write; fullscreen"
+                  className="w-full h-full border-0 bg-white block"
+                />
+              </div>
+            ) : (
+              <div className={`w-full px-6 flex flex-col items-center justify-center text-center bg-gradient-to-b from-[#17223b] via-[#131b30] to-[#0e1526] text-slate-100 ${isTheater ? 'flex-1 min-h-0 overflow-y-auto' : 'py-9'}`}>
+                <div className="w-12 h-12 rounded-2xl bg-primary/25 border border-primary/40 flex items-center justify-center text-white mb-3.5 shadow-lg">
+                  <span className="material-symbols-outlined text-[26px]">smart_display</span>
+                </div>
+                <h3 className="text-[16px] font-semibold tracking-tight">
+                  {topic?.title || '本节'} · 互动视频课堂
+                </h3>
+                <p className="text-[12.5px] text-slate-300 max-w-md mt-2 leading-relaxed">
+                  根据本节教材自动生成多角色语音讲解、动态板书与随堂互动，生成后<strong>直接嵌入核心课堂播放器</strong>。
+                </p>
+
+                {genError && (
+                  <div className="mt-3 px-3.5 py-2 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 text-[12px] max-w-lg">
+                    {genError}
+                  </div>
+                )}
+
+                <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={isStartingGen}
+                    onClick={handleStartGenerate}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-[12.5px] font-semibold shadow-md cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <span className="material-symbols-outlined text-[17px]">auto_awesome</span>
+                    <span>{isStartingGen ? '正在启动…' : '一键生成有声课堂'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleLoadExistingStages}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-100 border border-white/15 text-[12px] font-medium cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">playlist_play</span>
+                    <span>绑定已有课堂</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-slate-100 border border-white/15 text-[12px] font-medium cursor-pointer transition-colors"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">upload_file</span>
+                    <span>导入 .html</span>
+                  </button>
+                </div>
+
+                {isPickerOpen && (
+                  <div className="mt-4 w-full max-w-md rounded-xl bg-slate-900/95 border border-white/15 p-2.5 text-left shadow-xl max-h-44 overflow-y-auto">
+                    {isLoadingStages ? (
+                      <div className="text-[12px] text-slate-400 text-center py-3">正在读取 OpenMAIC 已有课堂…</div>
+                    ) : existingStages.length === 0 ? (
+                      <div className="text-[12px] text-slate-400 text-center py-3">
+                        暂无已生成课堂，点上方「一键生成有声课堂」即可创建。
+                      </div>
+                    ) : (
+                      <div className="space-y-1">
+                        {existingStages.map((st) => {
+                          const stId = st?.id || st?.stageId;
+                          return (
+                            <button
+                              key={stId}
+                              type="button"
+                              onClick={() => handleBindStage(st)}
+                              className="w-full px-3 py-2 rounded-lg hover:bg-white/10 flex items-center justify-between gap-2 text-[12px] text-slate-100 cursor-pointer transition-colors"
+                            >
+                              <span className="truncate font-medium">{st?.name || st?.title || stId}</span>
+                              <span className="text-[11px] font-mono text-blue-300 shrink-0">嵌入 →</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {serverStatus === 'offline' && (
+                  <p className="mt-3 text-[11px] text-amber-300/90">
+                    当前未检测到 {baseUrl} 上的 OpenMAIC 服务，请确认已启动后重试。
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </>
+  );
+
+  // 页内全屏时通过 Portal 挂载到 document.body，彻底规避祖先 transform/z-index 层叠上下文遮挡
+  if (isTheater && typeof document !== 'undefined') {
+    return (
+      <>
+        <div className="rounded-xl border border-dashed border-primary/30 bg-primary/5 px-4 py-3 text-[12px] text-primary flex items-center justify-between">
+          <span>正在页内全屏播放「{topic?.title || '本节互动课堂'}」…</span>
+          <button
+            type="button"
+            onClick={() => setIsTheater(false)}
+            className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-semibold cursor-pointer"
+          >
+            退出全屏
+          </button>
+        </div>
+        {createPortal(cardNode, document.body)}
+      </>
+    );
+  }
+
+  return cardNode;
+}

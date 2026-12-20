@@ -18,6 +18,7 @@ export default {
         "on-primary-fixed": "rgb(var(--ec-on-primary-fixed) / <alpha-value>)",
         "on-primary-fixed-variant": "rgb(var(--ec-on-primary-fixed-variant) / <alpha-value>)",
         "inverse-primary": "rgb(var(--ec-inverse-primary) / <alpha-value>)",
+        "primary-light": "rgb(var(--ec-inverse-primary) / <alpha-value>)",
 
         "secondary": "rgb(var(--ec-secondary) / <alpha-value>)",
         "secondary-container": "rgb(var(--ec-secondary-container) / <alpha-value>)",
@@ -75,6 +76,7 @@ export default {
       },
       spacing: {
         "0.2": "0.0625rem",
+        "7.5": "1.875rem",
         "18": "4.5rem",
         "margin-tablet": "1.5rem",
         "margin-desktop": "2rem",
@@ -86,6 +88,16 @@ export default {
         "space-lg": "1rem",
         "space-xl": "1.5rem",
         "space-2xl": "2rem",
+      },
+      opacity: {
+        "8": "0.08",
+        "12": "0.12",
+        "14": "0.14",
+        "92": "0.92",
+        "98": "0.98",
+      },
+      scale: {
+        "98": "0.98",
       },
       zIndex: {
         "45": "45",
@@ -142,6 +154,10 @@ export default {
         "body-lg": ["15px", { lineHeight: "24px", letterSpacing: "-0.005em", fontWeight: "400" }],
         "body-md": ["13px", { lineHeight: "20px", letterSpacing: "0em", fontWeight: "400" }],
         "body-sm": ["12px", { lineHeight: "18px", letterSpacing: "0em", fontWeight: "400" }],
+        "body-xs": ["11px", { lineHeight: "16px", letterSpacing: "0em", fontWeight: "400" }],
+        "title-lg": ["20px", { lineHeight: "28px", letterSpacing: "-0.015em", fontWeight: "600" }],
+        "title-md": ["16px", { lineHeight: "24px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "title-sm": ["14px", { lineHeight: "20px", letterSpacing: "-0.005em", fontWeight: "600" }],
         "label-md": ["13px", { lineHeight: "18px", letterSpacing: "0em", fontWeight: "500" }],
         "label-sm": ["11px", { lineHeight: "16px", letterSpacing: "0.01em", fontWeight: "500" }],
         "label-mono": ["11px", { lineHeight: "14px", letterSpacing: "0.03em", fontWeight: "500" }],

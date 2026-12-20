@@ -1260,7 +1260,7 @@ export default function ScratchpadCanvas({
     '#047857': '#34d399'
   };
   const effectiveBrushColor = isDarkTheme ? (DARK_PEN_COLOR_MAP[brushColor] || brushColor) : brushColor;
-  const [brushSize, setBrushSize] = useState(3); // 2 | 4 | 7
+  const [brushSize, setBrushSize] = useState(2); // 2 | 4 | 7
   const [paperPattern, setPaperPattern] = useState('grid'); // 'grid' | 'lined' | 'blank'
   const paperOpacity = Math.max(0.3, Math.min(1, opacity / 100));
   const [isFocusMode, setIsFocusMode] = useState(false);
@@ -1404,12 +1404,15 @@ export default function ScratchpadCanvas({
     type: 'info'
   });
 
+  const toastTimerRef = useRef(null);
   const showToast = useCallback((message, type = 'info') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ show: true, message, type });
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
       setToast((prev) => ({ ...prev, show: false }));
     }, 3500);
   }, []);
+  useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
 
   // ==================== Agent Loop 状态 ====================
   const [isAssistantCollapsed, setIsAssistantCollapsed] = useState(false);
@@ -3419,7 +3422,7 @@ export default function ScratchpadCanvas({
                 </div>
                 <div>
                   <h4 id="scratchpad-edit-board-title" className="text-[13px] font-semibold text-on-surface">直接编辑规范板书演算</h4>
-                  <p className="text-[10px] text-on-surface-variant">修改后画布即时重绘，后续 Agent Loop 将强制先阅读此最新板书（先读后写规则）</p>
+                  <p className="text-[10px] text-on-surface-variant">修改后画布即时重绘，助教后续演算会优先以您的最新板书为准</p>
                 </div>
               </div>
               <button
@@ -3495,7 +3498,7 @@ export default function ScratchpadCanvas({
               <div className="text-[11px] text-on-surface-variant bg-surface-container-low/60 rounded-lg p-2.5 flex items-start gap-2 border border-outline-variant/20">
                 <span className="material-symbols-outlined text-[15px] text-primary shrink-0 mt-0.5">verified_user</span>
                 <div className="leading-normal">
-                  <strong>先读后写规则保障：</strong>您在此处手动修正或补充的内容，将作为当前草稿纸的【唯一真实事实】同步至 Agent。Agent 在执行下一步前必须先阅读此内容，绝不推翻您的手动修改。
+                  <strong>修改优先同步：</strong>您在此处手动修正或补充的内容，会立即作为当前草稿纸的最新内容同步给助教，后续步骤绝不覆盖您的修改。
                 </div>
               </div>
             </div>
@@ -3537,7 +3540,10 @@ export default function ScratchpadCanvas({
           !isMaximized ? 'cursor-move' : ''
         }`}
         onMouseDown={onWindowDragStart}
-        onDoubleClick={onToggleMaximize}
+        onDoubleClick={(e) => {
+          if (e.target.closest('button, input, select, textarea, [data-no-drag]')) return;
+          onToggleMaximize?.();
+        }}
         title={!isMaximized ? "按住顶部工具栏可自由拖动草稿纸；双击可最大化/还原" : "双击可还原便签窗口"}
       >
         {/* 左区：画板与考场学术诚信防线标志 */}
@@ -3692,7 +3698,7 @@ export default function ScratchpadCanvas({
           <div ref={moreMenuRef} className="relative" data-no-drag onDoubleClick={(e) => e.stopPropagation()}>
             <button type="button" onClick={() => setIsMoreMenuOpen((prev) => !prev)} aria-expanded={isMoreMenuOpen} aria-haspopup="menu" className="px-2 py-1 rounded-lg border border-outline-variant/30 bg-surface-container-lowest text-on-surface-variant hover:text-primary cursor-pointer text-[11px] font-medium inline-flex items-center gap-0.5"><span>更多</span><span className="material-symbols-outlined text-[13px]">{isMoreMenuOpen ? 'expand_less' : 'expand_more'}</span></button>
             {isMoreMenuOpen && (
-            <div role="menu" className="absolute right-0 top-full z-30 mt-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl animate-in fade-in duration-100 min-w-[230px]">
+            <div role="menu" className="absolute right-0 top-full z-50 mt-1 flex flex-wrap items-center gap-1.5 rounded-lg border border-outline-variant/50 bg-surface-container-lowest p-1.5 shadow-xl animate-in fade-in duration-100 min-w-[230px]">
             <div className="flex items-center bg-surface-container p-0.5 rounded-md border border-outline-variant/30">
               {[{ id: 'grid', label: '方格' }, { id: 'lined', label: '横线' }, { id: 'blank', label: '白纸' }].map((p) => (
                 <button
@@ -4217,7 +4223,7 @@ export default function ScratchpadCanvas({
                     <div>
                       <div className="text-[12.5px] font-semibold text-on-surface">草稿纸助教就绪</div>
                       <div className="mt-1 text-[10.5px] leading-relaxed text-on-surface-variant max-w-[280px]">
-                        基于真实 Agent Loop 执行引擎：按步思考，自主调用查阅、誊写板书、绘制曲线等工具。
+                        按你的口述逐步查阅画布、整理规范板书、绘制坐标系与函数曲线。
                       </div>
                     </div>
                     <div className="flex flex-wrap justify-center gap-1.5 mt-1.5">
@@ -4536,7 +4542,7 @@ export default function ScratchpadCanvas({
                 {/* 底层：辅助提示与操作主按钮 */}
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="text-[10px] text-outline truncate flex-1 min-w-0" title={isAgentRunning ? agentLoopStage : '支持协助推导、几何画图与一键回填答题区'}>
-                    {isAgentRunning ? (agentLoopStage || 'Agent Loop 思考并操作中…') : '考场草稿助手：协助代换、画图与演算整理，严禁索取外部公式与解法'}
+                    {isAgentRunning ? (agentLoopStage || '正在整理板书并执行操作…') : '协助代换、画图与演算整理（不直接给出答案）'}
                   </span>
 
                   {isAgentRunning ? (

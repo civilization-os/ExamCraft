@@ -75,7 +75,8 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
   // Dynamically count mistakes per collection
   const getCollectionCount = (colId) => {
-    return mistakes.filter((m) => m.collectionId === colId || (!m.collectionId && colId === 'col-2')).length;
+    const fallbackColId = collections[0]?.id || DEFAULT_COLLECTIONS[0].id;
+    return mistakes.filter((m) => m.collectionId === colId || (!m.collectionId && colId === fallbackColId)).length;
   };
 
   // Keep localStorage & store synced when collections or mistakes change
@@ -228,29 +229,11 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
       if (data.success && data.data) {
         setVariantModal({ item, loading: false, data: data.data, error: null });
       } else {
-        // Fallback simulation if no API key is yet configured
         setVariantModal({
           item,
           loading: false,
-          data: {
-            variants: [
-              {
-                title: "同构变式 1 (三角换元拓展)",
-                prompt: "求不定积分 ∫ x³ · ln(2x + 1) dx 的解析通解",
-                formula: "∫ x³ · ln(2x + 1) dx",
-                keyPoint: "检验分部积分设元与多项式长除符号项的负号分配律",
-                standardAnswer: "(x⁴/4) ln(2x+1) - (1/8) ∫ (2x⁴/(2x+1)) dx + C"
-              },
-              {
-                title: "同构变式 2 (反三角函数同构)",
-                prompt: "求下列不定积分通解：∫ x · arctan(x) dx",
-                formula: "∫ x · arctan(x) dx",
-                keyPoint: "分部积分后出现 x²/(1+x²) = 1 - 1/(1+x²) 的假分式拆分",
-                standardAnswer: "(x²/2) arctan(x) - x/2 + (1/2) arctan(x) + C"
-              }
-            ]
-          },
-          error: data.error || null
+          data: null,
+          error: data.error || 'AI 变式题生成失败，请确认已配置可用模型后重试。'
         });
       }
     } catch (err) {
@@ -492,7 +475,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                 onClick={() => setIsImportMistakeModalOpen(true)}
                 className="w-full h-8 px-space-md rounded-lg bg-surface-tint/10 hover:bg-surface-tint/20 text-primary font-label-md text-label-md flex items-center justify-center gap-space-xs transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[16px]">auto_read_pause</span>
+                <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
                 AI 智能导入错题分析
               </button>
             </div>
@@ -508,7 +491,9 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
               <div className="flex flex-col gap-space-xs">
                 <div className="flex items-center gap-space-sm flex-wrap">
                   <span className="px-space-sm py-0.5 rounded bg-primary-fixed text-primary font-label-mono text-label-mono font-semibold">
-                    {activeCategory !== 'all' ? `FILTER: ${activeCategory.toUpperCase()}` : (activeCol?.code || 'COL-DEFAULT')}
+                    {activeCategory !== 'all' ? (
+                      { ebbinghaus_due: '筛选 · 今日待重做', mastered: '筛选 · 已斩题', mistakes: '筛选 · 错题', fav: '筛选 · 收藏', ai: '筛选 · AI 变式', draft: '筛选 · 草稿' }[activeCategory] || `筛选 · ${activeCategory}`
+                    ) : (activeCol?.code || 'COL-DEFAULT')}
                   </span>
                   <span className="text-on-surface-variant font-label-mono text-label-mono">
                     共收录 {mistakes.length} 道试题
@@ -558,7 +543,10 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
                   disabled={getCollectionCount(activeColId) === 0}
                   onClick={() => onStartExamWithMistakes(
                     activeCol?.title || '专项题集',
-                    mistakes.filter((item) => item.collectionId === activeColId || (!item.collectionId && activeColId === 'col-2'))
+                    mistakes.filter((item) => {
+                      const fallbackColId = collections[0]?.id || DEFAULT_COLLECTIONS[0].id;
+                      return item.collectionId === activeColId || (!item.collectionId && activeColId === fallbackColId);
+                    })
                   )}
                   className="h-9 px-space-md rounded-lg bg-primary-container hover:bg-primary text-on-primary font-label-md text-label-md flex items-center gap-space-xs transition-all shadow-sm active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   title={getCollectionCount(activeColId) === 0 ? '当前题集还没有可复练题目' : '使用当前题集已收录的题目开始复练'}

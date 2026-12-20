@@ -41,7 +41,7 @@ export const ROOM_NAV_ITEMS = [
     key: 'exam',
     label: '考场',
     subtitle: '实战模考',
-    icon: 'terminal',
+    icon: 'edit_document',
     defaultPath: 'exam-room',
     paths: ['exam-room', 'exam-result'],
     subItems: []

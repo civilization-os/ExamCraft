@@ -792,18 +792,32 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
               <div className="w-16 h-16 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-4">
                 <span className="material-symbols-outlined text-[36px]">menu_book</span>
               </div>
-              <h3 className="font-headline-sm font-semibold text-on-surface mb-2">试卷库当前暂无试卷</h3>
+              <h3 className="font-headline-sm font-semibold text-on-surface mb-2">
+                {paperList.length === 0 ? '试卷库当前暂无试卷' : '未找到匹配的试卷'}
+              </h3>
               <p className="text-body-sm text-on-surface-variant max-w-md mb-6">
-                前往「智能组卷」创建并保存一份新试卷。
+                {paperList.length === 0
+                  ? '前往「制卷工坊」创建并保存一份新试卷。'
+                  : '可以尝试调整关键词或切换科目筛选条件。'}
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3">
+                {paperList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => { setSearchTerm(''); setActiveSubject('全部科目'); }}
+                    className="px-5 py-2.5 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md font-semibold flex items-center gap-2 border border-outline-variant/30 transition-all cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">filter_alt_off</span>
+                    <span>清空筛选</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onNavigate('exam-generator')}
                   className="px-5 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-label-md font-semibold flex items-center gap-2 shadow-xs transition-all cursor-pointer"
                 >
                   <span className="material-symbols-outlined text-[18px]">add_circle</span>
-                  <span>前往智能组卷</span>
+                  <span>前往制卷工坊</span>
                 </button>
               </div>
             </div>

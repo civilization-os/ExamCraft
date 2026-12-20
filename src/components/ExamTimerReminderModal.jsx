@@ -71,7 +71,7 @@ export default function ExamTimerReminderModal({
 
   return (
     <div
-      className="fixed top-18 right-6 z-[90] pointer-events-none max-w-[380px] w-full font-sans select-none"
+      className="fixed top-18 left-3 right-3 sm:left-auto sm:right-6 sm:w-[380px] z-[90] pointer-events-none font-sans select-none"
       role="region"
       aria-live="polite"
       aria-label="考试时间提醒"

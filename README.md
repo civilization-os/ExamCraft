@@ -26,7 +26,14 @@
 
 ## 🌟 Key Features
 
-### 0.0014 填空题作答区视觉精修：答题纸风格输入面板与一体化符号工具栏 (v1.13.4) 🆕
+### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v1.13.5) 🆕
+- **内嵌核心互动视频课堂（`services/openmaic` · MIT）**：直接引入 [THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)（`v1.7.0` / `e381647`）源码并保留原始许可证，与 ExamCraft 共用同一个 **PostgreSQL 16** 数据库，通过 `/api/openmaic/*` 服务端代理与绑定持久化消除纯浏览器缓存依赖。
+- **纯净内嵌与 DeepSeek TTS**：仅嵌入 `/classroom/:id?embed=1`（Portal 页内全屏、隐藏返回首页按钮、`devIndicators: false`），并复用 DeepSeek API Key 开启 `deepseek-tts` 多角色语音讲解。
+- **双视图课堂笔记（`我的笔记 | 课堂讲稿`）**：完整提取各幕板书要点、LaTeX 公式、对比表、随堂测验（选项/答案/解析）及逐字稿；支持 `跳至此幕`、`摘录` 与 `全部写入`。
+- **视频先行正文重排与口径对齐**：新增 `按视频口径重写` 与 `已对齐视频` 徽标，将视频各幕上下文传入 `explain-course-topic` 统一公式下标与比喻，产出导学条、秒记心法与对比速查表。
+- **全站 UI 与 Prompt 审计修复**：完成考场、草稿纸、各主视图及后端 Prompt/安全的 P0/P1/P2 问题修复。
+
+### 0.0014 填空题作答区视觉精修：答题纸风格输入面板与一体化符号工具栏 (v1.13.4)
 - **融掉 MathLive 默认外观（`index.css` / `ExamRoomView.jsx`）**：覆盖 MathLive 自带的系统白色背景、细边框与焦点 outline，文字颜色与光标颜色统一跟随学院墨蓝主题 token，深浅色模式均协调。
 - **重做作答区视觉层次**：标题栏增加图标与圆点状态徽章，输入区改为柔和内嵌的答题纸面板（聚焦时主色描边 + 柔光环）；移除 MathLive 中文占位符，改用 HTML 轻量占位提示（「输入答案 · 例如 x > 2」）。
 - **符号条与辅助入口精致化**：常用符号改为无边框轻量按键并把分式做成 a/b 分式小图形，「屏幕公式键盘」与输入提示并入底部工具条右侧；「用文字描述」改为虚线轻量入口卡，展开面板统一主色浅底风格。
@@ -308,3 +315,9 @@ ExamCraft allows switching LLM providers directly in the **Settings** view:
 ## 📄 License
 
 This project is licensed under the [MIT License](LICENSE).
+
+## Third-Party Acknowledgements
+
+- The interactive video classroom engine under `services/openmaic/` is vendored from **[THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)** (`v1.7.0`, commit `e381647`, MIT License, `Copyright (c) 2026 THU-MAIC`). Its original license is preserved at `services/openmaic/LICENSE` and summarized in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Both **ExamCraft** (`3000`) and **OpenMAIC** (`3001`) share a single **PostgreSQL 16** database instance (`ec_kv_store` for ExamCraft, native tables for OpenMAIC) so classroom bindings, papers, and user records persist server-side across browsers.
+- Start the full stack with `docker compose up -d --build` (or `./start-local.ps1` on Windows local dev).
