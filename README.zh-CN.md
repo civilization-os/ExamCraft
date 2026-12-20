@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v1.13.4"><img src="https://img.shields.io/badge/Release-v1.13.4-blue.svg?logo=github" alt="Release v1.13.4"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-blue.svg?logo=github" alt="Release v2.0.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,7 @@
 
 ## 🌟 核心功能特色
 
-### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v1.13.5) 🆕
+### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v2.0.0) 🆕
 - **内嵌核心互动视频课堂（`services/openmaic` · MIT）**：直接引入 [THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)（`v1.7.0` / `e381647`）源码并保留原始许可证，作为伴随服务与 ExamCraft 共用同一个 **PostgreSQL 16** 数据库（`ec_kv_store` + OpenMAIC 原生表），通过 `/api/openmaic/*` 服务端代理与绑定同步彻底告别纯浏览器缓存。
 - **纯净内嵌播放器与 DeepSeek TTS 语音**：仅嵌入核心课堂路由 `/classroom/:id?embed=1`，支持 Portal 页内全屏（`Esc` 退出）并移除所有易误触的返回首页按钮与左下角 dev 浮标；复用 DeepSeek API Key 开启 `deepseek-tts`（`stella` / `tide` 音色）多角色有声讲解。
 - **右栏「我的笔记 | 课堂讲稿」双视图与深链跳幕（`OpenMaicClassroomCard.jsx` / `CourseBookPageView.jsx`）**：升级场景提取引擎，直接解析各幕板书要点、原生 LaTeX 公式、对比表格、随堂测验（题干/选项/答案/解析）及老师讲解逐字稿；支持 **`跳至此幕`**（`?scene=<id>&embed=1` 直达并自动展开播放器）、单幕带出处 **`摘录`** 与 **`全部写入`**。
