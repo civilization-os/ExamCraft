@@ -367,7 +367,8 @@ async function pushBindingToServer(topicKey, binding) {
               url: binding.url || '',
               classroomTitle: binding.classroomTitle || '',
               scenesCount: binding.scenesCount || 0,
-              pendingJobId: binding.pendingJobId || ''
+              pendingJobId: binding.pendingJobId || '',
+              resumableJobId: binding.resumableJobId || ''
             }
           : null
       })
@@ -574,6 +575,7 @@ export default function OpenMaicClassroomCard({
   const hasBoundClassroom = Boolean(effectiveClassroomUrl);
   const hasOfflineHtml = Boolean(currentBinding.htmlContent && htmlObjectUrl);
   const activeJobId = currentBinding.pendingJobId || '';
+  const resumableJobId = currentBinding.resumableJobId || '';
 
   const resolvedMode =
     activeSource === 'html' && hasOfflineHtml
@@ -611,7 +613,7 @@ export default function OpenMaicClassroomCard({
           }
         }
         if (syncServer) {
-          const hasRemoteMeta = Boolean(nextItem.classroomId || nextItem.url || nextItem.pendingJobId);
+          const hasRemoteMeta = Boolean(nextItem.classroomId || nextItem.url || nextItem.pendingJobId || nextItem.resumableJobId);
           pushBindingToServer(topicKey, hasRemoteMeta ? nextItem : null);
         }
         if (typeof onBindingChange === 'function') {
@@ -755,8 +757,8 @@ export default function OpenMaicClassroomCard({
     const scheduleRetry = (msg) => {
       consecutiveErrors += 1;
       if (consecutiveErrors > MAX_TRANSIENT_ERRORS) {
-        setGenError(msg || '多次重连查询进度失败，服务可能已重启；可稍后刷新或点击「绑定已有课堂」查看是否已完成。');
-        updateCurrentBinding({ pendingJobId: '' });
+        setGenError(msg || '多次重连查询进度失败，可点击「从断点继续」接着跑，或「绑定已有课堂」查看是否已完成。');
+        updateCurrentBinding({ pendingJobId: '', resumableJobId: activeJobId });
         return;
       }
       setGenError(`课堂服务繁忙，正在自动重连查询进度…（${consecutiveErrors}/${MAX_TRANSIENT_ERRORS}）`);
@@ -798,7 +800,8 @@ export default function OpenMaicClassroomCard({
             classroomId: job.result.classroomId,
             url: `${baseUrl}/classroom/${job.result.classroomId}`,
             scenesCount: job.result.scenesCount || 0,
-            pendingJobId: ''
+            pendingJobId: '',
+            resumableJobId: ''
           });
           setDraftTopicUrl(job.result.classroomId);
           setActiveSource('live');
@@ -813,8 +816,8 @@ export default function OpenMaicClassroomCard({
         }
 
         if (job.status === 'failed' || job.done) {
-          setGenError(job.error || '课堂生成失败，请重试');
-          updateCurrentBinding({ pendingJobId: '' });
+          setGenError(job.error || '课堂生成在某一步暂停了，可点击「从断点继续」接着生成（不重复消耗已完成幕次）。');
+          updateCurrentBinding({ pendingJobId: '', resumableJobId: activeJobId });
           return;
         }
 
@@ -866,7 +869,7 @@ export default function OpenMaicClassroomCard({
       }
       setJobState(payload.data);
       setServerStatus('online');
-      updateCurrentBinding({ pendingJobId: payload.data.jobId });
+      updateCurrentBinding({ pendingJobId: payload.data.jobId, resumableJobId: '' });
       showAppToast({
         type: 'info',
         title: '已启动 OpenMAIC 有声课堂生成',
@@ -875,6 +878,41 @@ export default function OpenMaicClassroomCard({
     } catch (err) {
       setGenError(err?.message || '无法启动课堂生成');
       showAppToast({ type: 'error', title: '课堂生成失败', message: err?.message || '请检查 OpenMAIC 服务状态。' });
+    } finally {
+      setIsStartingGen(false);
+    }
+  };
+
+  const handleResumeGenerate = async () => {
+    if (!resumableJobId) return;
+    setGenError('');
+    setIsExpanded(true);
+    setIsStartingGen(true);
+    try {
+      const bodyPayload = { commandId: `ec-retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}` };
+      if (overrideBaseUrl) bodyPayload.baseUrl = overrideBaseUrl;
+      const res = await fetch(`/api/openmaic/jobs/${encodeURIComponent(resumableJobId)}/retry`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload)
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok || !payload?.success) {
+        if (res.status === 404 || res.status === 409) {
+          updateCurrentBinding({ resumableJobId: '' });
+        }
+        throw new Error(payload?.error || `断点续跑失败 (${res.status})`);
+      }
+      setServerStatus('online');
+      updateCurrentBinding({ pendingJobId: resumableJobId, resumableJobId: '' });
+      showAppToast({
+        type: 'info',
+        title: '已从断点继续生成',
+        message: '已完成的大纲与幕次将直接复用，不会重复消耗额度。'
+      });
+    } catch (err) {
+      setGenError(err?.message || '无法从断点继续，可尝试重新生成');
+      showAppToast({ type: 'error', title: '断点续跑失败', message: err?.message || '可尝试重新生成本节课堂。' });
     } finally {
       setIsStartingGen(false);
     }
@@ -917,7 +955,7 @@ export default function OpenMaicClassroomCard({
   };
 
   const handleUnbindClassroom = () => {
-    updateCurrentBinding({}, { removeKeys: ['classroomId', 'url', 'classroomTitle', 'pendingJobId', 'scenesCount'] });
+    updateCurrentBinding({}, { removeKeys: ['classroomId', 'url', 'classroomTitle', 'pendingJobId', 'resumableJobId', 'scenesCount'] });
     setDraftTopicUrl('');
     setJobState(null);
     setGenError('');
@@ -1392,14 +1430,31 @@ export default function OpenMaicClassroomCard({
                 )}
 
                 <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+                  {resumableJobId && (
+                    <button
+                      type="button"
+                      disabled={isStartingGen}
+                      onClick={handleResumeGenerate}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[12.5px] font-semibold shadow-md cursor-pointer transition-all disabled:opacity-50"
+                      title="从 OpenMAIC 数据库检查点继续上一次暂停的任务，不重烧已完成幕次"
+                    >
+                      <span className="material-symbols-outlined text-[17px]">play_circle</span>
+                      <span>{isStartingGen ? '正在恢复…' : '从断点继续'}</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     disabled={isStartingGen}
                     onClick={handleStartGenerate}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-[12.5px] font-semibold shadow-md cursor-pointer transition-all disabled:opacity-50"
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-[12.5px] font-semibold shadow-md cursor-pointer transition-all disabled:opacity-50 ${
+                      resumableJobId
+                        ? 'bg-white/10 hover:bg-white/15 text-slate-100 border border-white/15'
+                        : 'bg-primary hover:bg-primary-hover text-white'
+                    }`}
                   >
                     <span className="material-symbols-outlined text-[17px]">auto_awesome</span>
-                    <span>{isStartingGen ? '正在启动…' : '一键生成有声课堂'}</span>
+                    <span>{isStartingGen ? '正在启动…' : (resumableJobId ? '从头重新生成' : '一键生成有声课堂')}</span>
                   </button>
 
                   <button

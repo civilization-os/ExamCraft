@@ -742,29 +742,35 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
           </div>
 
           {/* Categories & Tag Navigation Pill Bar */}
-          <div className="flex items-center justify-between gap-space-md pt-space-xs pb-1">
-            <div className="flex items-center gap-1.5 min-w-0 overflow-x-auto scrollbar-none">
-              {categories.map((cat) => {
-                const isActive = activeCategory === cat.label;
-                return (
-                  <button
-                    key={cat.label}
-                    type="button"
-                    onClick={() => setActiveCategory(cat.label)}
-                    className={`shrink-0 px-3 py-1 rounded-full font-label-mono text-label-mono transition-all flex items-center gap-1 cursor-pointer ${
-                      isActive
-                        ? 'bg-primary-container text-on-primary font-medium shadow-xs'
-                        : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
-                    }`}
-                  >
-                    {cat.isStar && (
-                      <span className="material-symbols-outlined text-[14px] text-tertiary-container material-symbols-fill">star</span>
-                    )}
-                    <span>{cat.label}</span>
-                    <span className={isActive ? 'opacity-80' : 'text-outline'}>{cat.count}</span>
-                  </button>
-                );
-              })}
+          <div className="flex items-center justify-between gap-2 sm:gap-space-md pt-space-xs pb-1">
+            <div className="relative flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pr-6">
+                {categories.map((cat) => {
+                  const isActive = activeCategory === cat.label;
+                  return (
+                    <button
+                      key={cat.label}
+                      type="button"
+                      onClick={() => setActiveCategory(cat.label)}
+                      className={`shrink-0 px-3 py-1 rounded-full font-label-mono text-label-mono transition-all flex items-center gap-1 cursor-pointer ${
+                        isActive
+                          ? 'bg-primary-container text-on-primary font-medium shadow-xs'
+                          : 'bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                      }`}
+                    >
+                      {cat.isStar && (
+                        <span className="material-symbols-outlined text-[14px] text-tertiary-container material-symbols-fill">star</span>
+                      )}
+                      <span>{cat.label}</span>
+                      <span className={isActive ? 'opacity-80' : 'text-outline'}>{cat.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-surface-container-lowest to-transparent sm:hidden"
+              />
             </div>
 
             {/* Saved History Archive Button (pinned right, always visible) */}

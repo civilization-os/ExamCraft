@@ -5941,6 +5941,7 @@ apiRouter.post('/openmaic/bindings', (req, res) => {
       classroomTitle: String(binding.classroomTitle || '').trim(),
       scenesCount: Number(binding.scenesCount) || 0,
       pendingJobId: String(binding.pendingJobId || '').trim(),
+      resumableJobId: String(binding.resumableJobId || '').trim(),
       updatedAt: Date.now()
     };
   }
@@ -6318,6 +6319,49 @@ apiRouter.get('/openmaic/jobs/:jobId', async (req, res) => {
       success: false,
       retryable: true,
       error: '互动课堂服务繁忙或正在重连，正在自动重试查询进度…'
+    });
+  }
+});
+
+// POST /api/openmaic/jobs/:jobId/retry — 从 PostgreSQL 检查点断点续跑暂停的生成任务
+apiRouter.post('/openmaic/jobs/:jobId/retry', requireAuth, async (req, res) => {
+  const { baseUrl: reqBaseUrl, commandId: reqCmdId } = req.body || {};
+  const baseUrl = resolveOpenMaicBaseUrl(reqBaseUrl);
+  const jobId = String(req.params.jobId || '').trim();
+  if (!baseUrl || !jobId || !/^[a-zA-Z0-9_-]+$/.test(jobId)) {
+    return res.status(400).json({ success: false, error: '无效的任务 ID 或服务地址' });
+  }
+  const commandId = /^[a-zA-Z0-9._:-]{1,128}$/.test(String(reqCmdId || ''))
+    ? String(reqCmdId)
+    : `ec-retry-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  try {
+    const upstream = await fetchOpenMaic(
+      `${baseUrl}/api/generation-runs/${encodeURIComponent(jobId)}/retry`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ commandId })
+      },
+      { timeoutMs: 20000, retries: 2, allowRetryAfterSend: false }
+    );
+    const payload = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      const errMsg = typeof payload?.error === 'string'
+        ? payload.error
+        : (payload?.error?.message || payload?.message || `断点续跑失败 (${upstream.status})`);
+      return res.status(upstream.status).json({
+        success: false,
+        code: payload?.error?.code || '',
+        error: errMsg
+      });
+    }
+    return res.json({ success: true, baseUrl, jobId, commandId, data: payload?.data || payload });
+  } catch (err) {
+    console.warn(`[OpenMAIC] POST /generation-runs/${jobId}/retry failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
+    return res.status(502).json({
+      success: false,
+      retryable: true,
+      error: '互动课堂服务暂时无法连接，请稍候重试断点续跑'
     });
   }
 });

@@ -31,6 +31,7 @@ const READ_API_PREFIXES = [
   '/api/agent',
   '/api/identity',
   '/api/azure-voices',
+  '/api/usage',
   '/api/health'
 ];
 
@@ -98,9 +99,9 @@ export function createOpenMaicEmbedProxy() {
 
     if (!isAllowedEmbedPath(method, pathname)) return next();
 
-    // 拦截跨站直接盗刷互动与 TTS 写接口
+    // 拦截跨站直接盗刷互动与 TTS 写接口，以及跨站探测全站用量
     if (
-      (method === 'POST' || method === 'PUT' || method === 'PATCH') &&
+      (method === 'POST' || method === 'PUT' || method === 'PATCH' || pathname === '/api/usage') &&
       String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site'
     ) {
       res.statusCode = 403;

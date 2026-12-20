@@ -906,7 +906,7 @@ export default function App() {
                 <div className="flex items-center gap-2 text-xs text-on-surface-variant">
                   <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">{activeRoom.icon}</span>
                   <span className="font-semibold text-on-surface">{activeRoom.label}</span>
-                  <span className="text-outline-variant">/</span>
+                  <span className="hidden sm:inline text-outline-variant">/</span>
                   <span className="hidden sm:inline font-mono text-[11px]">{activeRoom.subtitle}</span>
                 </div>
                 <div className="flex items-center gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant/25">
@@ -1080,7 +1080,7 @@ export default function App() {
               >
                 THU-MAIC / OpenMAIC
               </a>
-              （MIT），诚挚致谢开源社区
+              （MIT），<span className="whitespace-nowrap">诚挚致谢开源社区</span>
             </span>
           </div>
         </footer>
