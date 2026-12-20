@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-blue.svg?logo=github" alt="Release v2.2.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/Release-v2.3.0-blue.svg?logo=github" alt="Release v2.3.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,13 @@
 
 ## 🌟 核心功能特色
 
-### 0.0020 整卷讲评视频、视频已保存标识与手动确认历史档案 (v2.2.0) 🆕
+### 0.0021 自动续读丝带书签、iPhone 整屏横屏全屏与多端高可用加固 (v2.3.0) 🆕
+- **书册自动续读与手动丝带书签（`CourseBookPageView.jsx` / `SubjectBookShelfCard.jsx`）**：切小节、滚动正文与返回书架时自动保存阅读位置（按账号经 `blobSync` 上云）；支持在任意小节「夹书签 / 回书签」，目录标示书签图标，书架封面显示 `书签 1.3` / `续读 1.2` 徽标与拉长丝带。
+- **移动端真贴边全屏 & 整屏横屏联动（`OpenMaicClassroomCard.jsx` / `PlaybackChromeRoot.tsx` / `index.css`）**：解除 `motion` 祖先 `transform` 陷阱与 `space-y-8` 偏移，全屏时隐藏顶底导航不重载播放进度；iPhone 点播放器右下角「横屏/全屏」图标时通过 `postMessage` 联动铺满 `844×390` 整屏（双向同步退出）。
+- **级联删除、断点续跑与讨论区语音（`api-router.js` / `openmaic-embed-proxy.js` / `PaperLibraryView.jsx` / `CoursesView.jsx`）**：删除试卷/书本时可选级联清理 OpenMAIC 视频（共享单题视频自动保护保留）；接入 `POST /api/openmaic/jobs/:jobId/retry` 提供绿色「从断点继续」按钮；放行讨论区 TTS（`POST /api/generate/tts`）与用量统计（`GET /api/usage`，拦截跨站）。
+- **生产高可用与 CI 加速（`cloudrun-storage.js` / `docker-compose.yml` / `server.js` / `docker-publish.yml`）**：PostgreSQL 启动加入退避重试解决 Podman DNS 竞态；OpenMAIC 代理请求加自动重试与轮询容错（修复 60% 瞬断中断任务），Compose 增加 `/api/health` 健康检查；缺失 `/assets/*` 返回 `404 no-store` 且前端自动重刷一次；CI 增加 `detect-changes`，未改 `services/openmaic/` 时跳过伴生镜像构建（日常 ~1 分半）。
+
+### 0.0020 整卷讲评视频、视频已保存标识与手动确认历史档案 (v2.2.0)
 - **整卷讲评视频（`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx`）**：在交卷报告页总分看板下方新增「整卷讲评视频（OpenMAIC）」入口，按整套试卷生成并持久化至 PostgreSQL（`paper-review::...`）；与单题精讲视频（`mistake::q-<hash>`）共用 `/api/openmaic/bindings` 实时同步，收起状态下也会以绿点与「已保存」清晰提示。
 - **手动确认保存历史档案（`ExamResultReportView.jsx` / `PaperLibraryView.jsx` / `App.jsx`）**：交卷报告顶部新增「保存历史 / 已存历史」按钮与备注弹窗；试卷库新增「已存历史 (N)」跨全站档案弹窗（涵盖真题卷、组卷与课程随堂测验），单卷历史弹窗支持「已保存历史 | 全部提交」筛选与一键收藏/取消保存；同时修复 `handleUpdateSubmission` 未同步云端 PostgreSQL 的问题。
 

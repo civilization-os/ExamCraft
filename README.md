@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.2.0"><img src="https://img.shields.io/badge/Release-v2.2.0-blue.svg?logo=github" alt="Release v2.2.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/Release-v2.3.0-blue.svg?logo=github" alt="Release v2.3.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0.0020 Full-Paper Review Videos, Saved Badges & Curated History Archive (v2.2.0) 🆕
+### 0.0021 Silk-Ribbon Bookmarks, iPhone Landscape Fullscreen & Resilience (v2.3.0) 🆕
+- **Auto-Resume & Manual Silk-Ribbon Bookmarks (`CourseBookPageView.jsx` / `SubjectBookShelfCard.jsx`)**: Persists `lastRead` (topic + scroll offset) per account via `blobSync`, adds explicit `夹书签` / `回书签` controls with TOC indicators, and displays `书签` / `续读` badges with extended silk ribbons on bookshelf cards.
+- **True Mobile Fullscreen & Rotated Landscape Bridge (`OpenMaicClassroomCard.jsx` / `PlaybackChromeRoot.tsx` / `index.css`)**: Escapes transformed ancestors, removes the `32px` offset, hides ExamCraft header/nav without reloading the iframe, and syncs OpenMAIC's rotated `844×390` landscape fullscreen via `postMessage` on iPhone.
+- **Cascade Delete, Checkpoint Resume & Discussion Voice (`api-router.js` / `openmaic-embed-proxy.js` / `PaperLibraryView.jsx` / `CoursesView.jsx`)**: Adds opt-out cascade deletion for paper/book videos (preserving shared mistake videos), exposes `POST /api/openmaic/jobs/:jobId/retry` with a `从断点继续` button, and allowlists discussion TTS (`POST /api/generate/tts`) and usage stats (`GET /api/usage`) with cross-site blocking.
+- **Startup Retry, Poll Tolerance & Fast CI (`cloudrun-storage.js` / `docker-compose.yml` / `server.js` / `docker-publish.yml`)**: Retries transient PostgreSQL connect/DNS errors on startup, adds OpenMAIC retry + 12x poll backoff + compose `/api/health` check, returns `404 no-store` for missing `/assets/*` with one-shot auto-reload, and skips OpenMAIC image rebuilds unless `services/openmaic/` changes (~1.5 min routine CI).
+
+### 0.0020 Full-Paper Review Videos, Saved Badges & Curated History Archive (v2.2.0)
 - **Full-Paper Explanation Videos (`OpenMaicClassroomCard.jsx` / `ExamResultReportView.jsx`)**: Adds an expandable full-paper OpenMAIC video review banner below the score dashboard (`paper-review::...`), persisted in PostgreSQL alongside single-question videos (`mistake::q-<hash>`). Buttons display green dot + `已保存` indicators even when collapsed and stay synced live via `onBindingChange`.
 - **Manually Confirmed History Archive (`ExamResultReportView.jsx` / `PaperLibraryView.jsx` / `App.jsx`)**: Adds a `保存历史 / 已存历史` button and optional note modal on exam reports, a global `已存历史 (N)` archive modal in the paper library (including course quizzes), and `已保存历史 | 全部提交` tabs with per-row bookmark toggles. Fixes cloud PostgreSQL sync in `handleUpdateSubmission` and `PaperLibraryView`.
 
