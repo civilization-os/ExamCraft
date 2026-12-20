@@ -18,7 +18,8 @@ import {
   inferPaperSubject
 } from '../utils/paperSubject';
 import { playCardFlipSound, playPaperSlideSound } from '../utils/tactileSound';
-import { authFetch, getToken } from '../utils/auth';
+import { authFetch, getToken, apiCleanupOpenMaicBindings } from '../utils/auth';
+import { removeLocalOpenMaicBindings } from '../components/tactile/OpenMaicClassroomCard';
 import { showAppToast } from '../utils/toast';
 
 const STORAGE_KEY = 'examcraft_subject_books_v1';
@@ -236,6 +237,7 @@ export default function CoursesView({
 
   // 删除确认弹窗与编辑书册弹窗状态
   const [pendingDeleteBook, setPendingDeleteBook] = useState(null);
+  const [deleteBookVideos, setDeleteBookVideos] = useState(true);
   const [editingBook, setEditingBook] = useState(null);
   const [editBookSubject, setEditBookSubject] = useState('');
   const [editBookTitle, setEditBookTitle] = useState('');
@@ -895,19 +897,60 @@ export default function CoursesView({
     });
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!pendingDeleteBook) return;
-    setBooks((prev) => prev.filter((item) => item.id !== pendingDeleteBook.id));
-    if (activeBookId === pendingDeleteBook.id) {
+    const book = pendingDeleteBook;
+    const shouldDeleteVideos = deleteBookVideos;
+    setBooks((prev) => prev.filter((item) => item.id !== book.id));
+    if (activeBookId === book.id) {
       setActiveBookId(null);
     }
+    setPendingDeleteBook(null);
+    setDeleteBookVideos(true);
+    playPaperSlideSound();
+
+    if (shouldDeleteVideos && book.id) {
+      const prefix = `${book.id}::`;
+      removeLocalOpenMaicBindings({ topicPrefixes: [prefix] });
+      if (getToken()) {
+        try {
+          const cleanup = await apiCleanupOpenMaicBindings({
+            topicPrefixes: [prefix],
+            deleteRemote: true
+          });
+          if (cleanup?.failedStageIds?.length > 0) {
+            showAppToast({
+              type: 'warning',
+              title: '书本已下架，部分教学视频待清理',
+              message: `${cleanup.failedStageIds.length} 节 OpenMAIC 视频暂未响应（请确认服务在线）。`
+            });
+            return;
+          }
+          const deletedCount = (cleanup?.deletedStageIds?.length || 0);
+          showAppToast({
+            type: 'info',
+            title: '书本已下架',
+            message: deletedCount > 0
+              ? `已移除《${book.title}》并级联删除 ${deletedCount} 节关联教学视频与音频。`
+              : `已从书架移除《${book.title}》（无待删关联教学视频）。`
+          });
+          return;
+        } catch (err) {
+          showAppToast({
+            type: 'warning',
+            title: '书本已下架，远端视频清理失败',
+            message: err?.message || '请稍后检查 OpenMAIC 服务状态。'
+          });
+          return;
+        }
+      }
+    }
+
     showAppToast({
       type: 'info',
       title: '书本已下架',
-      message: `已从书架移除《${pendingDeleteBook.title}》。`
+      message: `已从书架移除《${book.title}》。`
     });
-    setPendingDeleteBook(null);
-    playPaperSlideSound();
   };
 
   // 点击书架上的书本后，直接切换为正常整页大纲学习视图（非弹窗）
@@ -1589,6 +1632,17 @@ export default function CoursesView({
               <p className="text-sm text-slate-600 dark:text-slate-400">
                 确定要将《{pendingDeleteBook.title}》从「{pendingDeleteBook.subject}」书架移出吗？
               </p>
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900/50 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={deleteBookVideos}
+                  onChange={(e) => setDeleteBookVideos(e.target.checked)}
+                  className="mt-0.5 accent-rose-600 w-4 h-4 shrink-0 cursor-pointer"
+                />
+                <span className="text-xs leading-snug text-slate-700 dark:text-slate-200">
+                  <strong className="font-semibold">同步删除本书各小节关联的教学视频与音频</strong>（不可恢复）
+                </span>
+              </label>
               <div className="flex justify-end gap-2">
                 <button
                   type="button"

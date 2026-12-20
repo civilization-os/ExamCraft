@@ -1717,14 +1717,40 @@ apiRouter.post('/user/papers', requireAuth, (req, res) => {
   }
 });
 
-// DELETE /api/user/papers/:id — 删除个人试卷
-apiRouter.delete('/user/papers/:id', requireAuth, (req, res) => {
+// DELETE /api/user/papers/:id — 删除个人试卷（可选级联清理整卷讲评视频）
+apiRouter.delete('/user/papers/:id', requireAuth, async (req, res) => {
   try {
     const { id } = req.params;
     deleteUserPaper(req.user.id, id);
+
+    let videoCleanup = null;
+    const shouldDeleteVideos =
+      req.query.deleteVideos === '1' ||
+      req.query.deleteVideos === 'true' ||
+      req.body?.deleteVideos === true;
+    if (shouldDeleteVideos && id) {
+      const rawSubIds = String(req.query.submissionIds || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const bodySubIds = Array.isArray(req.body?.submissionIds)
+        ? req.body.submissionIds.map((s) => String(s || '').trim()).filter(Boolean)
+        : [];
+      const subIds = [...new Set([...rawSubIds, ...bodySubIds])];
+      const topicKeys = [
+        `paper-review::${id}`,
+        ...subIds.map((sid) => `paper-review::sub-${sid}`)
+      ];
+      videoCleanup = await cascadeDeleteOpenMaicBindings({
+        topicKeys,
+        deleteRemote: true
+      });
+    }
+
     res.json({
       success: true,
-      message: '试卷删除成功'
+      message: '试卷删除成功',
+      videoCleanup
     });
   } catch (error) {
     res.status(400).json({
@@ -5920,6 +5946,121 @@ apiRouter.post('/openmaic/bindings', (req, res) => {
   }
   writeOpenMaicBindings(all);
   return res.json({ success: true, bindings: all });
+});
+
+async function deleteOpenMaicStage(baseUrl, stageId) {
+  const cleanId = String(stageId || '').trim();
+  if (!baseUrl || !cleanId || !/^[a-zA-Z0-9_-]+$/.test(cleanId)) {
+    return { stageId: cleanId, ok: false, error: '无效的 classroomId 或服务地址' };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const upstream = await fetch(`${baseUrl}/api/stages/${encodeURIComponent(cleanId)}`, {
+      method: 'DELETE',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (upstream.ok || upstream.status === 204) {
+      return { stageId: cleanId, ok: true, deleted: true };
+    }
+    if (upstream.status === 404) {
+      return { stageId: cleanId, ok: true, alreadyGone: true };
+    }
+    const text = await upstream.text().catch(() => '');
+    if (upstream.status === 500 && /unclaimed|not found/i.test(text)) {
+      return { stageId: cleanId, ok: true, alreadyGone: true };
+    }
+    return { stageId: cleanId, ok: false, status: upstream.status, error: text.slice(0, 160) || `HTTP ${upstream.status}` };
+  } catch (err) {
+    clearTimeout(timer);
+    return {
+      stageId: cleanId,
+      ok: false,
+      error: err?.name === 'AbortError' ? '删除超时' : (err?.message || '无法连接 OpenMAIC 服务')
+    };
+  }
+}
+
+async function cascadeDeleteOpenMaicBindings({
+  topicKeys = [],
+  topicPrefixes = [],
+  baseUrlOverride = '',
+  deleteRemote = true
+} = {}) {
+  const keySet = new Set((Array.isArray(topicKeys) ? topicKeys : []).map((k) => String(k || '').trim()).filter(Boolean));
+  const prefixes = (Array.isArray(topicPrefixes) ? topicPrefixes : []).map((p) => String(p || '').trim()).filter(Boolean);
+
+  const all = readOpenMaicBindings();
+  const removedKeys = [];
+  const candidateStageIdSet = new Set();
+
+  for (const [k, v] of Object.entries(all)) {
+    const matched = keySet.has(k) || prefixes.some((prefix) => k.startsWith(prefix));
+    if (matched) {
+      removedKeys.push(k);
+      const cid = String(v?.classroomId || '').trim();
+      if (cid) candidateStageIdSet.add(cid);
+      delete all[k];
+    }
+  }
+
+  // 安全保护：若某个 classroomId 仍被其它未删除的绑定引用（例如错题本共享视频），绝不删除远端实体
+  const stillReferencedIds = new Set(
+    Object.values(all)
+      .map((v) => String(v?.classroomId || '').trim())
+      .filter(Boolean)
+  );
+  const skippedSharedStageIds = [];
+  const stageIdsToDelete = [];
+  for (const cid of candidateStageIdSet) {
+    if (stillReferencedIds.has(cid)) skippedSharedStageIds.push(cid);
+    else stageIdsToDelete.push(cid);
+  }
+
+  if (removedKeys.length > 0) {
+    writeOpenMaicBindings(all);
+  }
+
+  const deletedStageIds = [];
+  const alreadyGoneStageIds = [];
+  const failedStageIds = [];
+
+  if (deleteRemote && stageIdsToDelete.length > 0) {
+    const baseUrl = resolveOpenMaicBaseUrl(baseUrlOverride);
+    if (!baseUrl) {
+      for (const sid of stageIdsToDelete) {
+        failedStageIds.push({ stageId: sid, error: '无效的 OPENMAIC_BASE_URL' });
+      }
+    } else {
+      const results = await Promise.all(stageIdsToDelete.map((sid) => deleteOpenMaicStage(baseUrl, sid)));
+      for (const r of results) {
+        if (r.deleted) deletedStageIds.push(r.stageId);
+        else if (r.alreadyGone) alreadyGoneStageIds.push(r.stageId);
+        else failedStageIds.push({ stageId: r.stageId, error: r.error || '删除失败' });
+      }
+    }
+  }
+
+  return {
+    removedKeys,
+    deletedStageIds,
+    alreadyGoneStageIds,
+    failedStageIds,
+    skippedSharedStageIds,
+    bindings: all
+  };
+}
+
+apiRouter.post('/openmaic/bindings/cleanup', requireAuth, async (req, res) => {
+  const { topicKeys = [], topicPrefixes = [], baseUrl = '', deleteRemote = true } = req.body || {};
+  const result = await cascadeDeleteOpenMaicBindings({
+    topicKeys,
+    topicPrefixes,
+    baseUrlOverride: baseUrl,
+    deleteRemote: deleteRemote !== false
+  });
+  return res.json({ success: true, ...result });
 });
 
 function resolveOpenMaicBaseUrl(rawUrl) {

@@ -377,6 +377,27 @@ async function pushBindingToServer(topicKey, binding) {
   }
 }
 
+export function removeLocalOpenMaicBindings({ topicKeys = [], topicPrefixes = [] } = {}) {
+  try {
+    const keySet = new Set((topicKeys || []).map((k) => String(k || '').trim()).filter(Boolean));
+    const prefixes = (topicPrefixes || []).map((p) => String(p || '').trim()).filter(Boolean);
+    const current = readJson(TOPIC_BINDINGS_KEY, {});
+    let changed = false;
+    for (const k of Object.keys(current)) {
+      if (keySet.has(k) || prefixes.some((prefix) => k.startsWith(prefix))) {
+        delete current[k];
+        changed = true;
+      }
+    }
+    if (changed) {
+      localStorage.setItem(TOPIC_BINDINGS_KEY, JSON.stringify(current));
+    }
+    return changed;
+  } catch {
+    return false;
+  }
+}
+
 export function buildPaperReviewVideoKey({ paperId = '', submissionId = '', paperTitle = '' }) {
   if (paperId) return `paper-review::${paperId}`;
   if (submissionId) return `paper-review::sub-${submissionId}`;

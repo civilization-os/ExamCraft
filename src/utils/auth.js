@@ -177,15 +177,35 @@ export async function apiSavePaper(paper) {
   return data.paper;
 }
 
-export async function apiDeletePaper(paperId) {
-  const res = await authFetch(`/api/user/papers/${paperId}`, {
+export async function apiDeletePaper(paperId, options = {}) {
+  const params = new URLSearchParams();
+  if (options.deleteVideos) {
+    params.set('deleteVideos', '1');
+    if (Array.isArray(options.submissionIds) && options.submissionIds.length > 0) {
+      params.set('submissionIds', options.submissionIds.filter(Boolean).join(','));
+    }
+  }
+  const qs = params.toString();
+  const res = await authFetch(`/api/user/papers/${encodeURIComponent(paperId)}${qs ? `?${qs}` : ''}`, {
     method: 'DELETE'
   });
   const data = await res.json();
   if (!res.ok || !data.success) {
     throw new Error(data.error || '删除云端试卷失败');
   }
-  return true;
+  return data;
+}
+
+export async function apiCleanupOpenMaicBindings({ topicKeys = [], topicPrefixes = [], deleteRemote = true } = {}) {
+  const res = await authFetch('/api/openmaic/bindings/cleanup', {
+    method: 'POST',
+    body: { topicKeys, topicPrefixes, deleteRemote }
+  });
+  const data = await res.json();
+  if (!res.ok || !data.success) {
+    throw new Error(data.error || '清理关联教学视频失败');
+  }
+  return data;
 }
 
 export async function apiSaveSubmission(submission) {

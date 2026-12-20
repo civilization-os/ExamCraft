@@ -42,6 +42,7 @@ import {
   saveBookQuizResultInStorage,
   updateBookQuizPaperInStorage
 } from './data/subjectBooks';
+import { removeLocalOpenMaicBindings } from './components/tactile/OpenMaicClassroomCard';
 
 const isUncopiedCourseQuiz = (p) =>
   Boolean(p && !p.copiedFromCourseQuiz && (p.isCourseQuiz || p.sourceType === 'ai-drill' || String(p.id || '').startsWith('paper-drill-')));
@@ -585,8 +586,9 @@ export default function App() {
     }
   };
 
-  const handleDeletePaper = (paper) => {
+  const handleDeletePaper = (paper, options = {}) => {
     if (!paper?.id) return;
+    const deleteVideos = options.deleteVideos !== false;
     const nextPapers = papers.filter((item) => item.id !== paper.id);
     setPapers(nextPapers);
     try {
@@ -603,21 +605,50 @@ export default function App() {
       });
     } catch {}
 
-    if (currentUser) {
-      apiDeletePaper(paper.id).catch((err) => console.warn('Cloud delete error:', err));
-    }
-
     const isLinkedSubmission = (submission) =>
       submission.paperId === paper.id || (!submission.paperId && submission.paperTitle === paper.title);
+    let submissionIds = [];
     try {
       const rawSubmissions = localStorage.getItem('examcraft_submissions');
       if (rawSubmissions) {
         const savedSubmissions = JSON.parse(rawSubmissions);
         if (Array.isArray(savedSubmissions)) {
+          submissionIds = savedSubmissions
+            .filter((item) => isLinkedSubmission(item) && item?.id)
+            .map((item) => String(item.id));
           localStorage.setItem('examcraft_submissions', JSON.stringify(savedSubmissions.filter((item) => !isLinkedSubmission(item))));
         }
       }
     } catch {}
+
+    if (deleteVideos) {
+      const topicKeys = [
+        `paper-review::${paper.id}`,
+        ...submissionIds.map((sid) => `paper-review::sub-${sid}`)
+      ];
+      removeLocalOpenMaicBindings({ topicKeys });
+    }
+
+    if (currentUser) {
+      apiDeletePaper(paper.id, { deleteVideos, submissionIds })
+        .then((res) => {
+          const cleanup = res?.videoCleanup;
+          if (cleanup?.failedStageIds?.length > 0) {
+            showAppToast({
+              type: 'warning',
+              title: '试卷已删，部分远端视频待清理',
+              message: `${cleanup.failedStageIds.length} 个 OpenMAIC 课堂暂未响应（请确认服务在线）。`
+            });
+          } else if (cleanup?.deletedStageIds?.length > 0) {
+            showAppToast({
+              type: 'info',
+              title: `已级联删除 ${cleanup.deletedStageIds.length} 个整卷讲评视频`,
+              message: '错题本共享的单题精讲视频已保留。'
+            });
+          }
+        })
+        .catch((err) => console.warn('Cloud delete error:', err));
+    }
 
     if (activePaper?.id === paper.id) {
       setActivePaper(null);

@@ -166,6 +166,7 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
   const [submissionToDelete, setSubmissionToDelete] = useState(null);
   const [activeMenuPaperId, setActiveMenuPaperId] = useState(null);
   const [paperToDelete, setPaperToDelete] = useState(null);
+  const [deletePaperVideos, setDeletePaperVideos] = useState(true);
   const searchInputRef = React.useRef(null);
 
   React.useEffect(() => {
@@ -189,11 +190,16 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
     const paper = paperToDelete;
     const belongsToPaper = (submission) =>
       submission.paperId === paper.id || (!submission.paperId && submission.paperTitle === paper.title);
-    onDeletePaper?.(paper);
+    onDeletePaper?.(paper, { deleteVideos: deletePaperVideos });
     setPaperList((prev) => prev.filter((item) => item.id !== paper.id));
     setSubmissions((prev) => prev.filter((submission) => !belongsToPaper(submission)));
     setPaperToDelete(null);
-    showToast(`已删除《${paper.title}》及关联作答记录`);
+    setDeletePaperVideos(true);
+    showToast(
+      deletePaperVideos
+        ? `已删除《${paper.title}》、作答记录及关联整卷讲评视频`
+        : `已删除《${paper.title}》及关联作答记录`
+    );
   };
 
   const confirmDeleteSubmission = () => {
@@ -1761,8 +1767,22 @@ export default function PaperLibraryView({ papers, onSavePaper, onStartExam, onD
               </div>
             </div>
             <p id="delete-paper-description" className="text-body-sm text-on-surface-variant leading-relaxed">
-              删除后，这份试卷、答题草稿和关联的历史交卷记录都会从本地移除，且无法恢复。
+              删除后，这份试卷、答题草稿和关联的历史交卷记录都会移除，且无法恢复。
             </p>
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-error-container/25 border border-error/20 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={deletePaperVideos}
+                onChange={(e) => setDeletePaperVideos(e.target.checked)}
+                className="mt-0.5 accent-error w-4 h-4 shrink-0 cursor-pointer"
+              />
+              <span className="text-[12.5px] leading-snug text-on-surface">
+                <strong className="font-semibold">同步删除关联的整卷讲评视频与音频</strong>（不可恢复）
+                <span className="block text-[11.5px] text-on-surface-variant mt-0.5">
+                  错题本可能仍在使用的单题精讲视频会默认保留。
+                </span>
+              </span>
+            </label>
             <div className="flex justify-end gap-2 pt-2 border-t border-surface-container">
               <button
                 type="button"
