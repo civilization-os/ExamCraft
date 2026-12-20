@@ -22,13 +22,13 @@ services:
     image: ghcr.io/civilization-os/examcraft-openmaic:latest
     container_name: examcraft-openmaic
     restart: unless-stopped
-    ports:
-      - "${OPENMAIC_PORT:-3001}:3000"
+    # 安全隔离：默认仅在 Docker 内网开放，禁止公网直接访问 OpenMAIC 首页或生成接口
+    expose:
+      - "3000"
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
-      # 务必包含公网访问 ExamCraft 的完整源，例如：http://8.141.26.176:3000
-      - ALLOWED_FRAME_ANCESTORS=${OPENMAIC_FRAME_ANCESTORS:-http://127.0.0.1:3000 http://localhost:3000 http://127.0.0.1:3002 http://localhost:3002}
+      - ALLOWED_FRAME_ANCESTORS=${OPENMAIC_FRAME_ANCESTORS:-}
       - OWNER_SINGLE_USER=${OPENMAIC_SINGLE_USER:-true}
       # 复用模型密钥（与 ExamCraft 共用或单独提供）
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
@@ -40,6 +40,7 @@ services:
         condition: service_healthy
     volumes:
       - openmaic-data:/app/data
+      - ./configs/openmaic.yml:/app/openmaic.yml:ro
 
   examcraft:
     build:
@@ -49,7 +50,7 @@ services:
     container_name: examcraft-workbench
     restart: unless-stopped
     ports:
-      # 映射宿主机 3000 端口到容器内 3000，可通过 EXAMCRAFT_PORT 覆盖
+      # 唯一对外暴露端口：ExamCraft 会同源反向代理仅限课堂播放路径（/classroom/* 等）
       - "${EXAMCRAFT_PORT:-3000}:3000"
     environment:
       - NODE_ENV=production
@@ -59,8 +60,8 @@ services:
       - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
       # 容器内网直连 OpenMAIC（服务端代理使用）
       - OPENMAIC_BASE_URL=http://openmaic:3000
-      # 浏览器端 iframe 嵌入播放 OpenMAIC 的公网/宿主机地址（公网部署请改为 http://<服务器IP或域名>:3001）
-      - OPENMAIC_PUBLIC_URL=${OPENMAIC_PUBLIC_URL:-http://127.0.0.1:${OPENMAIC_PORT:-3001}}
+      # 默认启用同源课堂代理（单端口访问、免开防火墙、禁止外网直连 OpenMAIC 首页/写接口）
+      - OPENMAIC_SAME_ORIGIN_PROXY=${OPENMAIC_SAME_ORIGIN_PROXY:-true}
     depends_on:
       postgres:
         condition: service_healthy

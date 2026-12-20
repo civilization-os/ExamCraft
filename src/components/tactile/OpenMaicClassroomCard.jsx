@@ -335,7 +335,9 @@ export default function OpenMaicClassroomCard({
   const [overrideBaseUrl, setOverrideBaseUrl] = useState(() => readStoredOverrideBaseUrl());
   const [serverPublicUrl, setServerPublicUrl] = useState('');
   const [draftBaseUrl, setDraftBaseUrl] = useState(() => readStoredOverrideBaseUrl());
-  const baseUrl = overrideBaseUrl || serverPublicUrl || FALLBACK_LOCAL_URL;
+  // 默认留空走同源白名单代理（/classroom/:id），只有用户显式填写或服务端配置 OPENMAIC_PUBLIC_URL 时才跨源嵌入
+  const embedOrigin = overrideBaseUrl || serverPublicUrl || '';
+  const baseUrl = embedOrigin || (typeof window !== 'undefined' ? window.location.origin : FALLBACK_LOCAL_URL);
   const apiQuery = useCallback(
     (target = overrideBaseUrl) => (target ? `?baseUrl=${encodeURIComponent(normalizeBaseUrl(target))}` : ''),
     [overrideBaseUrl]
@@ -418,16 +420,16 @@ export default function OpenMaicClassroomCard({
     [currentBinding.classroomId, currentBinding.url]
   );
 
-  // 仅嵌入具体核心课堂 /classroom/<id>，绝不默认嵌套 OpenMAIC 首页
+  // 仅嵌入具体核心课堂 /classroom/<id>（默认同源代理路径），绝不默认嵌套 OpenMAIC 首页
   const effectiveClassroomUrl = useMemo(() => {
     const rawUrl = String(currentBinding.url || '').trim();
-    if (classroomId) return `${baseUrl}/classroom/${classroomId}`;
+    if (classroomId) return embedOrigin ? `${embedOrigin}/classroom/${classroomId}` : `/classroom/${classroomId}`;
     if (rawUrl && /^https?:\/\//i.test(rawUrl)) {
       const cleaned = rawUrl.replace(/\/+$/, '');
       if (cleaned !== baseUrl) return cleaned;
     }
     return '';
-  }, [baseUrl, classroomId, currentBinding.url]);
+  }, [embedOrigin, baseUrl, classroomId, currentBinding.url]);
 
   const embeddedClassroomUrl = useMemo(() => {
     if (!effectiveClassroomUrl) return '';
@@ -585,9 +587,7 @@ export default function OpenMaicClassroomCard({
           cache: 'no-store'
         });
         const payload = await res.json().catch(() => ({}));
-        if (payload?.publicUrl) {
-          setServerPublicUrl(normalizeBaseUrl(payload.publicUrl));
-        }
+        setServerPublicUrl(payload?.publicUrl ? normalizeBaseUrl(payload.publicUrl) : '');
         const isOnline = Boolean(res.ok && payload?.online);
         setServerStatus(isOnline ? 'online' : 'offline');
         return isOnline;
@@ -813,12 +813,12 @@ export default function OpenMaicClassroomCard({
     try {
       localStorage.setItem(GLOBAL_CONFIG_KEY, JSON.stringify({ baseUrl: normalized }));
     } catch {}
-    const effective = normalized || serverPublicUrl || FALLBACK_LOCAL_URL;
+    const effectiveOrigin = normalized || serverPublicUrl || '';
     const trimmed = draftTopicUrl.trim();
     const extracted = extractClassroomId(trimmed);
     updateCurrentBinding({
       classroomId: extracted || '',
-      url: extracted ? `${effective}/classroom/${extracted}` : trimmed
+      url: extracted ? (effectiveOrigin ? `${effectiveOrigin}/classroom/${extracted}` : `/classroom/${extracted}`) : trimmed
     });
     setIsSettingsOpen(false);
     setIframeReloadKey((k) => k + 1);
@@ -975,15 +975,17 @@ export default function OpenMaicClassroomCard({
                   </span>
                   {isTheater && <span>退出 (Esc)</span>}
                 </button>
-                <a
-                  href={effectiveClassroomUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10"
-                  title="在新标签页打开"
-                >
-                  <span className="material-symbols-outlined text-[16px]">open_in_new</span>
-                </a>
+                {embedOrigin && (
+                  <a
+                    href={effectiveClassroomUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10"
+                    title="在新标签页打开"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">open_in_new</span>
+                  </a>
+                )}
               </>
             )}
 

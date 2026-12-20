@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.2"><img src="https://img.shields.io/badge/Release-v2.0.2-blue.svg?logo=github" alt="Release v2.0.2"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.3"><img src="https://img.shields.io/badge/Release-v2.0.3-blue.svg?logo=github" alt="Release v2.0.3"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0017 图标字体 99.4% 瘦身防闪烁、OpenMAIC 内外网地址分离与双镜像 CI (v2.0.2) 🆕
+### 0.0018 单端口同源课堂代理、OpenMAIC 内网隔离与自动 TTS 配置模板 (v2.0.3) 🆕
+- **单端口同源白名单代理（`openmaic-embed-proxy.js` / `server.js` / `vite.config.js`）**：零依赖流式反代仅放行 `/classroom/*`、静态资源及播放/互动必需接口；**彻底屏蔽** OpenMAIC 首页 `/`、`/workbench` 与 `/api/generate-classroom` 等写接口，并拦截浏览器顶层地址栏直开 `/classroom/:id`。
+- **OpenMAIC 完全内网化 + 自动挂载配置（`docker-compose.yml` / `configs/openmaic.yml`）**：`openmaic` 不再对公网映射端口（仅 `expose: ["3000"]`），免开额外防火墙、免配 `OPENMAIC_PUBLIC_URL` 与 `ALLOWED_FRAME_ANCESTORS`；挂载无密钥模板 `configs/openmaic.yml` 自动启用 DeepSeek LLM 与 `deepseek-tts`。
+- **生成接口鉴权保护（`api-router.js` / `src/main.jsx`）**：为 `POST /api/openmaic/generate` 补上 `requireAuth`，前端自动附加 Bearer Token，防止公网匿名盗刷额度。
+
+### 0.0017 图标字体 99.4% 瘦身防闪烁、OpenMAIC 内外网地址分离与双镜像 CI (v2.0.2)
 - **首屏图标极速加载与防 FOUT（`scripts/subset-icons.mjs` / `src/assets/fonts/` / `index.css` / `server.js`）**：基于字体 `GSUB` 表精确子集化 `material-symbols-outlined.woff2`（`3,934.7 KB` → **`23.5 KB`**，235/235 全量匹配并保留 `FILL` 轴），并锁定 `1em × 1em` + `overflow: hidden` 彻底根治首屏 `desk` / `neurology` 英文词闪烁重叠；同时为生产环境 `/assets/*` 增加 1 年 `immutable` 强缓存。
 - **修复公网部署 OpenMAIC 硬编码 `127.0.0.1:3001` 覆盖 Bug（`api-router.js` / `OpenMaicClassroomCard.jsx`）**：默认不再传 `?baseUrl=http://127.0.0.1:3001` 覆盖服务端 `OPENMAIC_BASE_URL`；新增 `OPENMAIC_PUBLIC_URL` 区分「容器内网代理地址」与「浏览器 iframe 播放地址」。
 - **多容器 Compose 与双镜像 GHCR 发布（`docker-compose.yml` / `.github/workflows/docker-publish.yml`）**：CI 自动并行构建推送 `ghcr.io/civilization-os/examcraft:latest` 与 `ghcr.io/civilization-os/examcraft-openmaic:latest`，云服务器只需 `docker compose pull && docker compose up -d` 即可拉起 `postgres + openmaic + examcraft` 三容器共库编排。
@@ -430,13 +435,10 @@ ExamCraft 支持多种主流大模型提供商，在前端「系统设置」中�
 ### 第三方项目致谢
 - 课程页内置的「互动视频课堂」核心引擎集成自 **[THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)**（固定版本：`v1.7.0` / `e381647`，MIT License，`Copyright (c) 2026 THU-MAIC`），源码保存在本仓 `services/openmaic/` 并保留其原始 [LICENSE](services/openmaic/LICENSE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 - 本地与 Docker Compose 部署下，**ExamCraft**（`3000`）与 **OpenMAIC**（`3001`）共用同一个 **PostgreSQL 16** 数据库实例：ExamCraft 使用 `ec_kv_store` 表存储用户、试卷、错题与课堂绑定（不再依赖浏览器缓存），OpenMAIC 使用其原生表结构，表名互不冲突。
-- **一键容器部署**（推荐先在 `.env` 配置公网地址与密钥）：
+- **一键容器部署**（推荐先在 `.env` 配置端口与密钥，无需对外开放 OpenMAIC 端口）：
   ```bash
-  # 示例 .env（公网服务器请替换为你自己的 IP 或域名）
-  # EXAMCRAFT_PORT=3000
-  # OPENMAIC_PORT=3001
-  # OPENMAIC_PUBLIC_URL=http://<服务器IP>:3001
-  # OPENMAIC_FRAME_ANCESTORS=http://<服务器IP>:3000
+  # 示例 .env
+  # EXAMCRAFT_PORT=3001
   # DEEPSEEK_API_KEY=sk-...
   docker compose pull && docker compose up -d
   ```

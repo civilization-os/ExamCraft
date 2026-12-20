@@ -4,6 +4,7 @@ import express from 'express';
 import path from 'path';
 import { initCloudStorage } from './cloudrun-storage.js';
 import { apiRouter } from './api-router.js';
+import { createOpenMaicEmbedProxy, attachOpenMaicUpgradeProxy } from './openmaic-embed-proxy.js';
 
 try {
   if (typeof process.loadEnvFile === 'function') {
@@ -19,10 +20,12 @@ export default defineConfig({
       async configureServer(server) {
         await initCloudStorage();
         const app = express();
+        app.use(createOpenMaicEmbedProxy());
         app.use(express.json({ limit: '25mb' }));
         app.use(express.urlencoded({ limit: '25mb', extended: true }));
         app.use('/api', apiRouter);
         server.middlewares.use(app);
+        attachOpenMaicUpgradeProxy(server.httpServer);
       }
     }
   ],

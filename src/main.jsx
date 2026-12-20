@@ -11,7 +11,7 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof Request ? input.url : '';
-    if (url.startsWith('/api/model/')) {
+    if (url.startsWith('/api/model/') || url.startsWith('/api/openmaic/')) {
       const token = getToken();
       if (token) {
         const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));

@@ -42,6 +42,7 @@ COPY packages/ ./packages/
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.js ./server.js
+COPY --from=builder /app/openmaic-embed-proxy.js ./openmaic-embed-proxy.js
 COPY --from=builder /app/api-router.js ./api-router.js
 COPY --from=builder /app/scratchpad-agent-engine.js ./scratchpad-agent-engine.js
 COPY --from=builder /app/cloudrun-storage.js ./cloudrun-storage.js

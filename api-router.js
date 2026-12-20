@@ -5938,8 +5938,12 @@ function resolveOpenMaicPublicUrl(rawUrl) {
   const envPublic = String(process.env.OPENMAIC_PUBLIC_URL || '').trim().replace(/\/+$/, '');
   if (rawUrl) return resolveOpenMaicBaseUrl(rawUrl);
   if (envPublic) return resolveOpenMaicBaseUrl(envPublic);
+  // 默认启用同源课堂代理（/classroom/:id），浏览器不直连 OpenMAIC 端口
+  const sameOriginFlag = String(process.env.OPENMAIC_SAME_ORIGIN_PROXY ?? 'true').trim().toLowerCase();
+  if (sameOriginFlag !== 'false' && sameOriginFlag !== '0' && sameOriginFlag !== 'off') {
+    return '';
+  }
   const envBase = String(process.env.OPENMAIC_BASE_URL || '').trim().replace(/\/+$/, '');
-  // 若 OPENMAIC_BASE_URL 是 Docker 内网主机名（如 http://openmaic:3000），浏览器端无法直连，返回空串由前端提示配置
   if (envBase) {
     try {
       const host = new URL(envBase).hostname;
@@ -6039,7 +6043,7 @@ apiRouter.get('/openmaic/stages/:id/scenes', async (req, res) => {
   }
 });
 
-apiRouter.post('/openmaic/generate', async (req, res) => {
+apiRouter.post('/openmaic/generate', requireAuth, async (req, res) => {
   const { baseUrl: reqBaseUrl, prompt, requirement } = req.body || {};
   const baseUrl = resolveOpenMaicBaseUrl(reqBaseUrl);
   if (!baseUrl) {

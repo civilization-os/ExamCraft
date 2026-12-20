@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { initCloudStorage, flushCloudStorage } from './cloudrun-storage.js';
+import { createOpenMaicEmbedProxy, attachOpenMaicUpgradeProxy } from './openmaic-embed-proxy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -23,6 +24,9 @@ async function bootstrap() {
   const app = express();
   const PORT = process.env.PORT || 3000;
   const HOST = process.env.HOST || '0.0.0.0';
+
+  // 同源反向代理 OpenMAIC 课堂播放白名单路径（必须在 express.json() 之前挂载以保留原始请求体流）
+  app.use(createOpenMaicEmbedProxy());
 
   // 客户端本地存储整包同步（/api/user/blobs）与多页手写答卷识图可能携带较大 JSON，放宽请求体上限
   app.use(express.json({ limit: '25mb' }));
@@ -54,6 +58,7 @@ async function bootstrap() {
   const server = app.listen(PORT, HOST, () => {
     console.log(`[ExamCraft AI Workbench] Node server is listening on http://${HOST}:${PORT}`);
   });
+  attachOpenMaicUpgradeProxy(server);
 
   const gracefulShutdown = async (signal) => {
     console.log(`[ExamCraft] Received ${signal}, flushing pending storage writes...`);
