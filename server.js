@@ -31,11 +31,23 @@ async function bootstrap() {
   // Mount model_core API router
   app.use('/api', apiRouter);
 
-  // Serve static frontend in production
+  // Serve static frontend in production with immutable caching on Vite-hashed assets
   const distPath = path.join(__dirname, 'dist');
-  app.use(express.static(distPath));
+  app.use('/assets', express.static(path.join(distPath, 'assets'), {
+    maxAge: '365d',
+    immutable: true,
+    index: false
+  }));
+  app.use(express.static(distPath, {
+    setHeaders: (res, filePath) => {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    }
+  }));
 
   app.get('*', (req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distPath, 'index.html'));
   });
 

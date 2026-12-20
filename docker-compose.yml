@@ -19,6 +19,7 @@ services:
     build:
       context: ./services/openmaic
       dockerfile: Dockerfile
+    image: ghcr.io/civilization-os/examcraft-openmaic:latest
     container_name: examcraft-openmaic
     restart: unless-stopped
     ports:
@@ -26,6 +27,7 @@ services:
     environment:
       - NODE_ENV=production
       - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
+      # 务必包含公网访问 ExamCraft 的完整源，例如：http://8.141.26.176:3000
       - ALLOWED_FRAME_ANCESTORS=${OPENMAIC_FRAME_ANCESTORS:-http://127.0.0.1:3000 http://localhost:3000 http://127.0.0.1:3002 http://localhost:3002}
       - OWNER_SINGLE_USER=${OPENMAIC_SINGLE_USER:-true}
       # 复用模型密钥（与 ExamCraft 共用或单独提供）
@@ -55,8 +57,10 @@ services:
       - HOST=0.0.0.0
       # 与 OpenMAIC 共用同一个 PostgreSQL 16 实例（ExamCraft 使用 ec_kv_store 表，零表名冲突）
       - DATABASE_URL=postgres://${POSTGRES_USER:-examcraft}:${POSTGRES_PASSWORD:-examcraft}@postgres:5432/${POSTGRES_DB:-examcraft}
-      # 内部容器网络直连 OpenMAIC
+      # 容器内网直连 OpenMAIC（服务端代理使用）
       - OPENMAIC_BASE_URL=http://openmaic:3000
+      # 浏览器端 iframe 嵌入播放 OpenMAIC 的公网/宿主机地址（公网部署请改为 http://<服务器IP或域名>:3001）
+      - OPENMAIC_PUBLIC_URL=${OPENMAIC_PUBLIC_URL:-http://127.0.0.1:${OPENMAIC_PORT:-3001}}
     depends_on:
       postgres:
         condition: service_healthy

@@ -5,7 +5,7 @@ import { showAppToast } from '../../utils/toast';
 
 const GLOBAL_CONFIG_KEY = 'examcraft_openmaic_config_v1';
 const TOPIC_BINDINGS_KEY = 'examcraft_openmaic_bindings_v1';
-const DEFAULT_BASE_URL = 'http://127.0.0.1:3001';
+const FALLBACK_LOCAL_URL = 'http://127.0.0.1:3001';
 
 const STEP_LABELS = {
   queued: '已加入生成队列…',
@@ -31,9 +31,26 @@ function readJson(key, fallback) {
 
 function normalizeBaseUrl(raw) {
   const val = String(raw || '').trim().replace(/\/+$/, '');
-  if (!val) return DEFAULT_BASE_URL;
+  if (!val) return '';
   if (/^https?:\/\//i.test(val)) return val;
   return `http://${val}`;
+}
+
+function isLocalhostHost(hostname = '') {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+}
+
+function readStoredOverrideBaseUrl() {
+  const stored = normalizeBaseUrl(readJson(GLOBAL_CONFIG_KEY, {}).baseUrl);
+  if (!stored) return '';
+  // 公网访问时忽略历史上自动保存的本地默认值 127.0.0.1:3001，改为尊重服务端 OPENMAIC_BASE_URL
+  if (typeof window !== 'undefined' && !isLocalhostHost(window.location.hostname)) {
+    try {
+      const h = new URL(stored).hostname;
+      if (isLocalhostHost(h)) return '';
+    } catch {}
+  }
+  return stored;
 }
 
 export function buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic }) {
@@ -315,8 +332,14 @@ export default function OpenMaicClassroomCard({
 }) {
   const topicKey = `${bookId || 'book'}::${topic?.id || topic?.title || 'topic'}`;
 
-  const [baseUrl, setBaseUrl] = useState(() => normalizeBaseUrl(readJson(GLOBAL_CONFIG_KEY, {}).baseUrl));
-  const [draftBaseUrl, setDraftBaseUrl] = useState(baseUrl);
+  const [overrideBaseUrl, setOverrideBaseUrl] = useState(() => readStoredOverrideBaseUrl());
+  const [serverPublicUrl, setServerPublicUrl] = useState('');
+  const [draftBaseUrl, setDraftBaseUrl] = useState(() => readStoredOverrideBaseUrl());
+  const baseUrl = overrideBaseUrl || serverPublicUrl || FALLBACK_LOCAL_URL;
+  const apiQuery = useCallback(
+    (target = overrideBaseUrl) => (target ? `?baseUrl=${encodeURIComponent(normalizeBaseUrl(target))}` : ''),
+    [overrideBaseUrl]
+  );
   const [bindings, setBindings] = useState(() => readJson(TOPIC_BINDINGS_KEY, {}));
 
   const currentBinding = bindings[topicKey] || {};
@@ -500,7 +523,7 @@ export default function OpenMaicClassroomCard({
       }
       return undefined;
     }
-    const cacheKey = `${baseUrl}::${classroomId}`;
+    const cacheKey = `${overrideBaseUrl || 'server'}::${classroomId}`;
     if (loadedScenesClassroomRef.current === cacheKey) {
       return undefined;
     }
@@ -510,7 +533,7 @@ export default function OpenMaicClassroomCard({
     if (typeof onScenesLoaded === 'function') {
       onScenesLoaded({ classroomId, scenes: [], loading: true });
     }
-    fetch(`/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes?baseUrl=${encodeURIComponent(baseUrl)}`, {
+    fetch(`/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes${apiQuery()}`, {
       cache: 'no-store',
       signal: controller.signal
     })
@@ -539,7 +562,7 @@ export default function OpenMaicClassroomCard({
       cancelled = true;
       controller.abort();
     };
-  }, [classroomId, baseUrl, onScenesLoaded]);
+  }, [classroomId, overrideBaseUrl, apiQuery, onScenesLoaded]);
 
   // 离线 .html Blob URL
   useEffect(() => {
@@ -555,13 +578,16 @@ export default function OpenMaicClassroomCard({
   }, [currentBinding.htmlContent]);
 
   const checkServer = useCallback(
-    async (targetUrl = baseUrl) => {
+    async (targetUrl = overrideBaseUrl) => {
       setServerStatus('checking');
       try {
-        const res = await fetch(`/api/openmaic/health?baseUrl=${encodeURIComponent(normalizeBaseUrl(targetUrl))}`, {
+        const res = await fetch(`/api/openmaic/health${apiQuery(targetUrl)}`, {
           cache: 'no-store'
         });
         const payload = await res.json().catch(() => ({}));
+        if (payload?.publicUrl) {
+          setServerPublicUrl(normalizeBaseUrl(payload.publicUrl));
+        }
         const isOnline = Boolean(res.ok && payload?.online);
         setServerStatus(isOnline ? 'online' : 'offline');
         return isOnline;
@@ -570,14 +596,15 @@ export default function OpenMaicClassroomCard({
         return false;
       }
     },
-    [baseUrl]
+    [overrideBaseUrl, apiQuery]
   );
 
+  // 启动时轻量探测一次服务端 OPENMAIC_PUBLIC_URL 与在线状态（不再强制用 127.0.0.1:3001 覆盖服务端配置）
   useEffect(() => {
-    if (isExpanded && serverStatus === 'idle') {
-      checkServer(baseUrl);
+    if (serverStatus === 'idle') {
+      checkServer(overrideBaseUrl);
     }
-  }, [isExpanded, serverStatus, baseUrl, checkServer]);
+  }, [serverStatus, overrideBaseUrl, checkServer]);
 
   // 轮询后台生成任务，完成后自动直嵌 /classroom/<id>
   useEffect(() => {
@@ -591,7 +618,7 @@ export default function OpenMaicClassroomCard({
     const pollOnce = async () => {
       try {
         const res = await fetch(
-          `/api/openmaic/jobs/${encodeURIComponent(activeJobId)}?baseUrl=${encodeURIComponent(baseUrl)}`,
+          `/api/openmaic/jobs/${encodeURIComponent(activeJobId)}${apiQuery()}`,
           { cache: 'no-store' }
         );
         const payload = await res.json().catch(() => ({}));
@@ -642,7 +669,7 @@ export default function OpenMaicClassroomCard({
       cancelled = true;
       if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
     };
-  }, [activeJobId, baseUrl, updateCurrentBinding]);
+  }, [activeJobId, baseUrl, apiQuery, updateCurrentBinding]);
 
   // 同步元数据给右栏三件套
   useEffect(() => {
@@ -666,10 +693,12 @@ export default function OpenMaicClassroomCard({
     setIsExpanded(true);
     setIsStartingGen(true);
     try {
+      const bodyPayload = { requirement: generatedPrompt };
+      if (overrideBaseUrl) bodyPayload.baseUrl = overrideBaseUrl;
       const res = await fetch('/api/openmaic/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ baseUrl, requirement: generatedPrompt })
+        body: JSON.stringify(bodyPayload)
       });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok || !payload?.success || !payload?.data?.jobId) {
@@ -696,7 +725,7 @@ export default function OpenMaicClassroomCard({
     if (isPickerOpen) return;
     setIsLoadingStages(true);
     try {
-      const res = await fetch(`/api/openmaic/stages?baseUrl=${encodeURIComponent(baseUrl)}`, { cache: 'no-store' });
+      const res = await fetch(`/api/openmaic/stages${apiQuery()}`, { cache: 'no-store' });
       const payload = await res.json().catch(() => ({}));
       if (!res.ok || !payload?.success) {
         throw new Error(payload?.error || '读取已有课堂列表失败');
@@ -745,7 +774,7 @@ export default function OpenMaicClassroomCard({
       let scenes = cachedScenes.classroomId === classroomId ? cachedScenes.scenes : [];
       if (!scenes.length) {
         const res = await fetch(
-          `/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes?baseUrl=${encodeURIComponent(baseUrl)}`,
+          `/api/openmaic/stages/${encodeURIComponent(classroomId)}/scenes${apiQuery()}`,
           { cache: 'no-store' }
         );
         const payload = await res.json().catch(() => ({}));
@@ -779,21 +808,26 @@ export default function OpenMaicClassroomCard({
 
   const handleSaveConfig = () => {
     const normalized = normalizeBaseUrl(draftBaseUrl);
-    setBaseUrl(normalized);
+    setOverrideBaseUrl(normalized);
     setDraftBaseUrl(normalized);
     try {
       localStorage.setItem(GLOBAL_CONFIG_KEY, JSON.stringify({ baseUrl: normalized }));
     } catch {}
+    const effective = normalized || serverPublicUrl || FALLBACK_LOCAL_URL;
     const trimmed = draftTopicUrl.trim();
     const extracted = extractClassroomId(trimmed);
     updateCurrentBinding({
       classroomId: extracted || '',
-      url: extracted ? `${normalized}/classroom/${extracted}` : trimmed
+      url: extracted ? `${effective}/classroom/${extracted}` : trimmed
     });
     setIsSettingsOpen(false);
     setIframeReloadKey((k) => k + 1);
     setServerStatus('idle');
-    showAppToast({ type: 'success', title: '已保存课堂连接配置', message: `服务地址：${normalized}` });
+    showAppToast({
+      type: 'success',
+      title: '已保存课堂连接配置',
+      message: normalized ? `自定义服务地址：${normalized}` : '已恢复自动使用服务端 OPENMAIC_BASE_URL 配置。'
+    });
     if (isExpanded) checkServer(normalized);
   };
 
@@ -1000,7 +1034,7 @@ export default function OpenMaicClassroomCard({
                     type="url"
                     value={draftBaseUrl}
                     onChange={(e) => setDraftBaseUrl(e.target.value)}
-                    placeholder="http://127.0.0.1:3001"
+                    placeholder="留空自动使用服务端 OPENMAIC_BASE_URL"
                     className="w-full px-3 py-1.5 rounded-lg border border-outline-variant/50 bg-white dark:bg-slate-800 text-on-surface font-mono text-[12px] focus:outline-none focus:border-primary"
                   />
                 </label>

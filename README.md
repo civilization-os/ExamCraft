@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.1"><img src="https://img.shields.io/badge/Release-v2.0.1-blue.svg?logo=github" alt="Release v2.0.1"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.2"><img src="https://img.shields.io/badge/Release-v2.0.2-blue.svg?logo=github" alt="Release v2.0.2"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0016 Global Footer Attribution for OpenMAIC & MIT License (v2.0.1) 🆕
+### 0.0017 99.4% Icon Font Subsetting, OpenMAIC URL Split & Dual-Image CI (v2.0.2) 🆕
+- **Instant Icon Loading & Zero FOUT (`scripts/subset-icons.mjs` / `src/assets/fonts/` / `index.css` / `server.js`)**: Subsets `material-symbols-outlined.woff2` from `3,934.7 KB` down to **`23.5 KB`** (235/235 icons, `FILL` axis retained) with `1em × 1em` overflow clipping, plus immutable 1-year caching for `/assets/*`.
+- **OpenMAIC Internal/Public URL Split (`api-router.js` / `OpenMaicClassroomCard.jsx`)**: Stops hardcoding `?baseUrl=http://127.0.0.1:3001` from the browser so server `OPENMAIC_BASE_URL` works inside Docker Compose, and introduces `OPENMAIC_PUBLIC_URL` for browser iframe URLs.
+- **Dual-Image GHCR Compose Deployment (`docker-compose.yml` / `.github/workflows/docker-publish.yml`)**: Publishes both `examcraft` and `examcraft-openmaic` companion images to GHCR so production servers can run `docker compose pull && docker compose up -d`.
+
+### 0.0016 Global Footer Attribution for OpenMAIC & MIT License (v2.0.1)
 - **Minimal Open-Source Attribution Footer (`App.jsx`)**: Adds a clean footer citing `ExamCraft AI v2.0.1`, `MIT License`, and `THU-MAIC / OpenMAIC (MIT)` on standard views with mobile bottom-nav clearance, automatically hidden in immersive exam/login/book-reader modes.
 
 ### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v2.0.0)

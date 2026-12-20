@@ -3,7 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import { applyTheme } from './utils/theme';
 import { getToken } from './utils/auth';
-import 'material-symbols/outlined.css';
+import './assets/fonts/material-symbols-subset.css';
 import './index.css';
 
 // 为同源 /api/model/* 请求自动附加登录态 Bearer Token，配合后端强制鉴权

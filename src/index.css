@@ -146,6 +146,10 @@
       'wght' 400,
       'GRAD' 0,
       'opsz' 24;
+    width: 1em;
+    height: 1em;
+    overflow: hidden;
+    flex-shrink: 0;
     user-select: none;
     vertical-align: middle;
   }
@@ -156,6 +160,10 @@
       'wght' 400,
       'GRAD' 0,
       'opsz' 24;
+    width: 1em;
+    height: 1em;
+    overflow: hidden;
+    flex-shrink: 0;
     user-select: none;
     vertical-align: middle;
   }

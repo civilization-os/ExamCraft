@@ -5934,8 +5934,30 @@ function resolveOpenMaicBaseUrl(rawUrl) {
   }
 }
 
+function resolveOpenMaicPublicUrl(rawUrl) {
+  const envPublic = String(process.env.OPENMAIC_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (rawUrl) return resolveOpenMaicBaseUrl(rawUrl);
+  if (envPublic) return resolveOpenMaicBaseUrl(envPublic);
+  const envBase = String(process.env.OPENMAIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  // 若 OPENMAIC_BASE_URL 是 Docker 内网主机名（如 http://openmaic:3000），浏览器端无法直连，返回空串由前端提示配置
+  if (envBase) {
+    try {
+      const host = new URL(envBase).hostname;
+      if (host && !host.includes('.') && host !== 'localhost' && host !== '127.0.0.1') {
+        return '';
+      }
+      return envBase;
+    } catch {
+      return '';
+    }
+  }
+  return 'http://127.0.0.1:3001';
+}
+
 apiRouter.get('/openmaic/health', async (req, res) => {
-  const baseUrl = resolveOpenMaicBaseUrl(req.query.baseUrl);
+  const explicitOverride = String(req.query.baseUrl || '').trim();
+  const baseUrl = resolveOpenMaicBaseUrl(explicitOverride);
+  const publicUrl = resolveOpenMaicPublicUrl(explicitOverride);
   if (!baseUrl) {
     return res.status(400).json({ success: false, online: false, error: '无效的 OpenMAIC 服务地址' });
   }
@@ -5955,7 +5977,8 @@ apiRouter.get('/openmaic/health', async (req, res) => {
       online,
       status: upstream.status,
       latencyMs: Date.now() - startedAt,
-      baseUrl
+      baseUrl,
+      publicUrl
     });
   } catch (err) {
     clearTimeout(timer);
@@ -5965,6 +5988,7 @@ apiRouter.get('/openmaic/health', async (req, res) => {
       status: 0,
       latencyMs: Date.now() - startedAt,
       baseUrl,
+      publicUrl,
       error: err?.name === 'AbortError' ? '连接超时' : '未检测到正在运行的 OpenMAIC 服务'
     });
   }
@@ -6058,7 +6082,7 @@ apiRouter.post('/openmaic/generate', async (req, res) => {
       success: false,
       error: err?.name === 'AbortError'
         ? '提交 OpenMAIC 生成任务超时，请稍后重试'
-        : `无法连接 OpenMAIC 服务（${baseUrl}），请先启动本地 OpenMAIC 或改为导入离线 .html 课件。`
+        : `无法连接 OpenMAIC 服务（${baseUrl}），请确认 OpenMAIC 服务/容器已启动，或检查 OPENMAIC_BASE_URL 配置。`
     });
   }
 });
