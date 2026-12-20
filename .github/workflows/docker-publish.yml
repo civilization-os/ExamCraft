@@ -13,6 +13,57 @@ env:
   IMAGE_NAME: ${{ github.repository }}
 
 jobs:
+  detect-changes:
+    name: Detect OpenMAIC Changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      openmaic: ${{ steps.check.outputs.openmaic }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check whether services/openmaic changed
+        id: check
+        shell: bash
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "Manual dispatch -> build OpenMAIC image"
+            echo "openmaic=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "Release tag -> build OpenMAIC image"
+            echo "openmaic=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE="${{ github.event.before }}"
+            HEAD="${{ github.sha }}"
+          fi
+
+          if [[ -z "$BASE" || "$BASE" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            echo "Base commit unavailable ($BASE) -> build OpenMAIC image to be safe"
+            echo "openmaic=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git diff --name-only "$BASE" "$HEAD" | grep -q '^services/openmaic/'; then
+            echo "Changes detected in services/openmaic/ -> build OpenMAIC image"
+            echo "openmaic=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes in services/openmaic/ -> skip OpenMAIC image build"
+            echo "openmaic=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build-and-push:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
@@ -62,6 +113,8 @@ jobs:
 
   build-and-push-openmaic:
     name: Build and Push OpenMAIC Companion Image
+    needs: detect-changes
+    if: needs.detect-changes.outputs.openmaic == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
