@@ -16,10 +16,6 @@ export interface ActionLineProgress {
 const UNSAFE_ACTION_TYPES = new Set<Action['type']>([
   'play_video',
   'discussion',
-  'widget_highlight',
-  'widget_setState',
-  'widget_annotation',
-  'widget_reveal',
 ]);
 
 const WHITEBOARD_ACTION_TYPES = new Set<Action['type']>([
