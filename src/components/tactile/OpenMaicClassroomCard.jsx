@@ -749,6 +749,21 @@ export default function OpenMaicClassroomCard({
     if (!activeJobId) return undefined;
 
     let cancelled = false;
+    let consecutiveErrors = 0;
+    const MAX_TRANSIENT_ERRORS = 12;
+
+    const scheduleRetry = (msg) => {
+      consecutiveErrors += 1;
+      if (consecutiveErrors > MAX_TRANSIENT_ERRORS) {
+        setGenError(msg || '多次重连查询进度失败，服务可能已重启；可稍后刷新或点击「绑定已有课堂」查看是否已完成。');
+        updateCurrentBinding({ pendingJobId: '' });
+        return;
+      }
+      setGenError(`课堂服务繁忙，正在自动重连查询进度…（${consecutiveErrors}/${MAX_TRANSIENT_ERRORS}）`);
+      const delay = Math.min(8000, 3500 + consecutiveErrors * 700);
+      pollTimerRef.current = setTimeout(pollOnce, delay);
+    };
+
     const pollOnce = async () => {
       try {
         const res = await fetch(
@@ -759,9 +774,20 @@ export default function OpenMaicClassroomCard({
         if (cancelled) return;
 
         if (!res.ok || !payload?.success || !payload?.data) {
+          const isTransient =
+            Boolean(payload?.retryable) ||
+            [408, 429, 502, 503, 504].includes(res.status);
+          if (isTransient) {
+            scheduleRetry(payload?.error);
+            return;
+          }
           setGenError(payload?.error || '查询课堂生成进度失败');
           updateCurrentBinding({ pendingJobId: '' });
           return;
+        }
+        if (consecutiveErrors > 0) {
+          consecutiveErrors = 0;
+          setGenError('');
         }
         const job = payload.data;
         setJobState(job);
@@ -794,7 +820,7 @@ export default function OpenMaicClassroomCard({
 
         pollTimerRef.current = setTimeout(pollOnce, Math.min(4000, Math.max(2000, Number(job.pollIntervalMs) || 3000)));
       } catch {
-        if (!cancelled) pollTimerRef.current = setTimeout(pollOnce, 4000);
+        if (!cancelled) scheduleRetry();
       }
     };
 
@@ -1320,6 +1346,11 @@ export default function OpenMaicClassroomCard({
                 <p className="text-[11px] font-mono text-slate-400 mt-2.5">
                   进度 {progressPct}% · 完成后自动进入核心课堂（已开启 DeepSeek TTS 语音）
                 </p>
+                {genError && (
+                  <p className="text-[11.5px] text-amber-300 mt-2 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30">
+                    {genError}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={handleUnbindClassroom}

@@ -6099,6 +6099,53 @@ function resolveOpenMaicPublicUrl(rawUrl) {
   return 'http://127.0.0.1:3001';
 }
 
+function isRetryableOpenMaicError(err, { allowAfterSend = true } = {}) {
+  const code = String(err?.cause?.code || err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  if (code === 'ECONNREFUSED' || code === 'ENOTFOUND' || code === 'EAI_AGAIN') return true;
+  if (!allowAfterSend) return false;
+  return (
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'UND_ERR_SOCKET' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    err?.name === 'AbortError' ||
+    msg.includes('fetch failed') ||
+    msg.includes('socket hang up')
+  );
+}
+
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function fetchOpenMaic(url, init = {}, { timeoutMs = 15000, retries = 2, allowRetryAfterSend = true } = {}) {
+  let lastErr = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { ...init, signal: controller.signal });
+      clearTimeout(timer);
+      if (allowRetryAfterSend && attempt < retries && [502, 503, 504].includes(res.status)) {
+        await res.arrayBuffer().catch(() => {});
+        await sleepMs(600 * (attempt + 1));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < retries && isRetryableOpenMaicError(err, { allowAfterSend: allowRetryAfterSend })) {
+        await sleepMs(600 * (attempt + 1));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
+}
+
 apiRouter.get('/openmaic/health', async (req, res) => {
   const explicitOverride = String(req.query.baseUrl || '').trim();
   const baseUrl = resolveOpenMaicBaseUrl(explicitOverride);
@@ -6107,15 +6154,12 @@ apiRouter.get('/openmaic/health', async (req, res) => {
     return res.status(400).json({ success: false, online: false, error: '无效的 OpenMAIC 服务地址' });
   }
   const startedAt = Date.now();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
   try {
-    const upstream = await fetch(`${baseUrl}/api/generate-classroom/capabilities`, {
-      method: 'GET',
-      redirect: 'manual',
-      signal: controller.signal
-    });
-    clearTimeout(timer);
+    const upstream = await fetchOpenMaic(
+      `${baseUrl}/api/health`,
+      { method: 'GET', redirect: 'manual' },
+      { timeoutMs: 8000, retries: 1, allowRetryAfterSend: true }
+    );
     const online = upstream.status > 0 && upstream.status < 500;
     return res.json({
       success: true,
@@ -6126,7 +6170,7 @@ apiRouter.get('/openmaic/health', async (req, res) => {
       publicUrl
     });
   } catch (err) {
-    clearTimeout(timer);
+    console.warn(`[OpenMAIC] health check failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
     return res.json({
       success: true,
       online: false,
@@ -6134,7 +6178,7 @@ apiRouter.get('/openmaic/health', async (req, res) => {
       latencyMs: Date.now() - startedAt,
       baseUrl,
       publicUrl,
-      error: err?.name === 'AbortError' ? '连接超时' : '未检测到正在运行的 OpenMAIC 服务'
+      error: err?.name === 'AbortError' ? '连接超时，服务可能正在启动或繁忙' : '未检测到正在运行的 OpenMAIC 服务'
     });
   }
 });
@@ -6145,14 +6189,15 @@ apiRouter.get('/openmaic/stages', async (req, res) => {
     return res.status(400).json({ success: false, error: '无效的 OpenMAIC 服务地址' });
   }
   try {
-    const upstream = await fetch(`${baseUrl}/api/stages`, { method: 'GET' });
+    const upstream = await fetchOpenMaic(`${baseUrl}/api/stages`, { method: 'GET' }, { timeoutMs: 15000, retries: 2 });
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       return res.status(upstream.status).json({ success: false, error: data?.error || '读取课堂列表失败' });
     }
     return res.json({ success: true, baseUrl, stages: Array.isArray(data?.stages) ? data.stages : [] });
   } catch (err) {
-    return res.status(502).json({ success: false, error: `无法连接 OpenMAIC 服务（${baseUrl}）` });
+    console.warn(`[OpenMAIC] GET /api/stages failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
+    return res.status(502).json({ success: false, retryable: true, error: '互动课堂服务暂时繁忙或正在重启，请稍候重试' });
   }
 });
 
@@ -6163,7 +6208,11 @@ apiRouter.get('/openmaic/stages/:id/scenes', async (req, res) => {
     return res.status(400).json({ success: false, error: '无效的参数' });
   }
   try {
-    const manifestRes = await fetch(`${baseUrl}/api/stages/${encodeURIComponent(stageId)}/manifest`, { method: 'GET' });
+    const manifestRes = await fetchOpenMaic(
+      `${baseUrl}/api/stages/${encodeURIComponent(stageId)}/manifest`,
+      { method: 'GET' },
+      { timeoutMs: 15000, retries: 2 }
+    );
     const manifest = await manifestRes.json().catch(() => ({}));
     if (!manifestRes.ok) {
       return res.status(manifestRes.status).json({ success: false, error: manifest?.error || '读取课堂清单失败' });
@@ -6173,14 +6222,19 @@ apiRouter.get('/openmaic/stages/:id/scenes', async (req, res) => {
       return res.json({ success: true, baseUrl, stageId, data: { scenes: [] } });
     }
     const qs = encodeURIComponent(ids.join(','));
-    const upstream = await fetch(`${baseUrl}/api/stages/${encodeURIComponent(stageId)}/scenes?ids=${qs}`, { method: 'GET' });
+    const upstream = await fetchOpenMaic(
+      `${baseUrl}/api/stages/${encodeURIComponent(stageId)}/scenes?ids=${qs}`,
+      { method: 'GET' },
+      { timeoutMs: 20000, retries: 2 }
+    );
     const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       return res.status(upstream.status).json({ success: false, error: data?.error || '读取课堂场景失败' });
     }
     return res.json({ success: true, baseUrl, stageId, data });
-  } catch {
-    return res.status(502).json({ success: false, error: `无法连接 OpenMAIC 服务（${baseUrl}）` });
+  } catch (err) {
+    console.warn(`[OpenMAIC] GET /stages/${stageId}/scenes failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
+    return res.status(502).json({ success: false, retryable: true, error: '互动课堂服务暂时繁忙，请稍候重试' });
   }
 });
 
@@ -6195,16 +6249,17 @@ apiRouter.post('/openmaic/generate', requireAuth, async (req, res) => {
     return res.status(400).json({ success: false, error: '课堂生成要求不能为空' });
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
   try {
-    const upstream = await fetch(`${baseUrl}/api/generate-classroom`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ requirement: cleanRequirement }),
-      signal: controller.signal
-    });
-    clearTimeout(timer);
+    // 仅在尚未建立连接（ECONNREFUSED / ENOTFOUND / EAI_AGAIN）时重试，避免重复提交生成任务
+    const upstream = await fetchOpenMaic(
+      `${baseUrl}/api/generate-classroom`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requirement: cleanRequirement })
+      },
+      { timeoutMs: 45000, retries: 2, allowRetryAfterSend: false }
+    );
     const rawText = await upstream.text();
     let payload = null;
     try { payload = JSON.parse(rawText); } catch { payload = { rawText }; }
@@ -6222,12 +6277,13 @@ apiRouter.post('/openmaic/generate', requireAuth, async (req, res) => {
     const job = payload?.data || payload;
     return res.status(upstream.status === 202 ? 202 : 200).json({ success: true, baseUrl, data: job });
   } catch (err) {
-    clearTimeout(timer);
+    console.warn(`[OpenMAIC] POST /api/generate-classroom failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
     return res.status(502).json({
       success: false,
+      retryable: true,
       error: err?.name === 'AbortError'
-        ? '提交 OpenMAIC 生成任务超时，请稍后重试'
-        : `无法连接 OpenMAIC 服务（${baseUrl}），请确认 OpenMAIC 服务/容器已启动，或检查 OPENMAIC_BASE_URL 配置。`
+        ? '提交互动课堂生成任务超时，服务可能繁忙，请稍候重试'
+        : '互动课堂服务暂时无法连接（可能正在启动或重启），请稍候几秒重试'
     });
   }
 });
@@ -6239,20 +6295,30 @@ apiRouter.get('/openmaic/jobs/:jobId', async (req, res) => {
     return res.status(400).json({ success: false, error: '无效的任务 ID 或服务地址' });
   }
   try {
-    const upstream = await fetch(`${baseUrl}/api/generate-classroom/${encodeURIComponent(jobId)}`, {
-      method: 'GET',
-      cache: 'no-store'
-    });
+    const upstream = await fetchOpenMaic(
+      `${baseUrl}/api/generate-classroom/${encodeURIComponent(jobId)}`,
+      { method: 'GET', cache: 'no-store' },
+      { timeoutMs: 15000, retries: 2, allowRetryAfterSend: true }
+    );
     const payload = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
       const errMsg = typeof payload?.error === 'string'
         ? payload.error
         : (payload?.error?.message || payload?.message || `查询生成进度失败 (${upstream.status})`);
-      return res.status(upstream.status).json({ success: false, error: errMsg });
+      return res.status(upstream.status).json({
+        success: false,
+        retryable: [408, 429, 502, 503, 504].includes(upstream.status),
+        error: errMsg
+      });
     }
     return res.json({ success: true, baseUrl, data: payload?.data || payload });
-  } catch {
-    return res.status(502).json({ success: false, error: `无法连接 OpenMAIC 服务（${baseUrl}）` });
+  } catch (err) {
+    console.warn(`[OpenMAIC] GET /jobs/${jobId} failed (${baseUrl}):`, err?.cause?.code || err?.message || err);
+    return res.status(502).json({
+      success: false,
+      retryable: true,
+      error: '互动课堂服务繁忙或正在重连，正在自动重试查询进度…'
+    });
   }
 });
 

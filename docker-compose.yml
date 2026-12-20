@@ -38,6 +38,12 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 25s
     volumes:
       - openmaic-data:/app/data
       - ./configs/openmaic.yml:/app/openmaic.yml:ro
@@ -66,7 +72,7 @@ services:
       postgres:
         condition: service_healthy
       openmaic:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./examcraft-config.json:/app/examcraft-config.json
       - ./data:/app/data
