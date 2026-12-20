@@ -1990,6 +1990,39 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         return true;
       }
     })();
+    const lastPostedRotateRef = useRef(false);
+    useEffect(() => {
+      if (!isEmbeddedFrame) return;
+      if (lastPostedRotateRef.current === rotateClassroom) return;
+      lastPostedRotateRef.current = rotateClassroom;
+      try {
+        window.parent.postMessage(
+          { type: 'examcraft:theater', active: rotateClassroom, rotatedLandscape: rotateClassroom },
+          '*',
+        );
+      } catch {
+        // ignore cross-origin restrictions
+      }
+    }, [isEmbeddedFrame, rotateClassroom]);
+    useEffect(() => {
+      if (!isEmbeddedFrame) return undefined;
+      const handleParentMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'examcraft:exit-landscape') {
+          setLandscapeRequested(false);
+          if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+        }
+      };
+      window.addEventListener('message', handleParentMessage);
+      return () => {
+        window.removeEventListener('message', handleParentMessage);
+        if (lastPostedRotateRef.current) {
+          lastPostedRotateRef.current = false;
+          try {
+            window.parent.postMessage({ type: 'examcraft:theater', active: false, rotatedLandscape: false }, '*');
+          } catch {}
+        }
+      };
+    }, [isEmbeddedFrame]);
     const exitMobileClassroom = () => {
       if (document.fullscreenElement) void document.exitFullscreen();
       if (isEmbeddedFrame) return;

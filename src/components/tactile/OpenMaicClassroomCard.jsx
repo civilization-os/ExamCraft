@@ -482,6 +482,7 @@ export default function OpenMaicClassroomCard({
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const [isTheater, setIsTheater] = useState(false);
+  const [isChildRotated, setIsChildRotated] = useState(false);
   const [theaterSpacerHeight, setTheaterSpacerHeight] = useState(0);
   const [serverStatus, setServerStatus] = useState('idle');
   const [existingStages, setExistingStages] = useState([]);
@@ -499,6 +500,7 @@ export default function OpenMaicClassroomCard({
   const fileInputRef = useRef(null);
   const pollTimerRef = useRef(null);
   const cardSectionRef = useRef(null);
+  const iframeRef = useRef(null);
   const loadedScenesClassroomRef = useRef('');
 
   // 初始化时拉取后端持久化绑定，并把本地已有绑定回写后端，实现跨浏览器同步
@@ -532,11 +534,35 @@ export default function OpenMaicClassroomCard({
     };
   }, []);
 
+  // 接收 OpenMAIC iframe 内「横屏全屏 / 退出横屏」联动消息（iPhone 上整屏横屏铺满 100dvh×100dvw，无顶底栏遮挡）
+  useEffect(() => {
+    const onMessage = (event) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      if (event.data?.type !== 'examcraft:theater') return;
+      if (event.data.active) {
+        if (cardSectionRef.current) {
+          setTheaterSpacerHeight(cardSectionRef.current.getBoundingClientRect().height);
+        }
+        setIsChildRotated(Boolean(event.data.rotatedLandscape));
+        setIsTheater(true);
+      } else {
+        setIsChildRotated(false);
+        setIsTheater(false);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, []);
+
   // 按 Esc 退出页内全屏，并标记 body 样式让全屏层脱离祖先 transform 陷阱、遮盖顶底导航（不重挂载 iframe，不丢播放进度）
   useEffect(() => {
     if (!isTheater) return undefined;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') setIsTheater(false);
+      if (e.key === 'Escape') {
+        setIsTheater(false);
+        setIsChildRotated(false);
+        iframeRef.current?.contentWindow?.postMessage({ type: 'examcraft:exit-landscape' }, '*');
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     const prevOverflow = document.body.style.overflow;
@@ -1081,21 +1107,33 @@ export default function OpenMaicClassroomCard({
           ? { label: '服务未启动', dot: 'bg-rose-400', text: 'text-rose-700 dark:text-rose-300' }
           : { label: '待生成', dot: 'bg-primary/60', text: 'text-slate-500 dark:text-slate-400' };
 
+  const exitTheater = useCallback(() => {
+    setIsTheater(false);
+    if (isChildRotated) {
+      setIsChildRotated(false);
+      iframeRef.current?.contentWindow?.postMessage({ type: 'examcraft:exit-landscape' }, '*');
+    }
+  }, [isChildRotated]);
+
   const toggleTheater = useCallback(() => {
     setIsTheater((prev) => {
       if (!prev && cardSectionRef.current) {
         setTheaterSpacerHeight(cardSectionRef.current.getBoundingClientRect().height);
       }
+      if (prev && isChildRotated) {
+        setIsChildRotated(false);
+        iframeRef.current?.contentWindow?.postMessage({ type: 'examcraft:exit-landscape' }, '*');
+      }
       return !prev;
     });
-  }, []);
+  }, [isChildRotated]);
 
   const cardNode = (
     <>
       {isTheater && typeof document !== 'undefined' && createPortal(
         <div
           className="fixed inset-0 z-[115] bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-150"
-          onClick={() => setIsTheater(false)}
+          onClick={exitTheater}
           aria-hidden="true"
         />,
         document.body
@@ -1109,7 +1147,7 @@ export default function OpenMaicClassroomCard({
           <span>正在页内全屏播放「{topic?.title || '本节互动课堂'}」…</span>
           <button
             type="button"
-            onClick={() => setIsTheater(false)}
+            onClick={exitTheater}
             className="px-2.5 py-1 rounded-md bg-primary text-on-primary text-[11.5px] font-semibold cursor-pointer"
           >
             退出全屏
@@ -1122,18 +1160,18 @@ export default function OpenMaicClassroomCard({
         aria-label="OpenMAIC 互动视频课堂"
         className={`bg-[#fbf8ef] dark:bg-slate-800/60 shadow-2xs overflow-hidden transition-[box-shadow,border-color] ${
           isTheater
-            ? 'openmaic-theater-active fixed inset-0 !m-0 h-[100dvh] rounded-none border-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:inset-5 sm:h-auto sm:rounded-xl sm:border sm:border-white/20 sm:pt-0 sm:pb-0 z-[120] flex flex-col shadow-2xl'
+            ? `openmaic-theater-active fixed inset-0 !m-0 h-[100dvh] rounded-none border-0 ${isChildRotated ? 'p-0' : 'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]'} sm:inset-5 sm:h-auto sm:rounded-xl sm:border sm:border-white/20 sm:pt-0 sm:pb-0 z-[120] flex flex-col shadow-2xl`
             : 'rounded-xl border border-amber-900/15 dark:border-slate-700/80'
         }`}
       >
         <input ref={fileInputRef} type="file" accept=".html,.htm" className="hidden" onChange={handleUploadHtml} />
 
-        {/* Single-line clean editorial header bar (compact single row on mobile fullscreen) */}
+        {/* Single-line clean editorial header bar (hidden on mobile rotated full-bleed landscape so video owns 100% of screen) */}
         <div
-          className={`bg-[#f4efe1]/95 dark:bg-slate-800/95 border-b border-amber-900/10 dark:border-slate-700 flex items-center justify-between gap-2 shrink-0 ${
+          className={`bg-[#f4efe1]/95 dark:bg-slate-800/95 border-b border-amber-900/10 dark:border-slate-700 items-center justify-between gap-2 shrink-0 ${
             isTheater
-              ? 'px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex-nowrap'
-              : 'px-3.5 sm:px-4 py-2.5 flex-wrap'
+              ? `${isChildRotated ? 'hidden sm:flex' : 'flex'} px-2.5 sm:px-4 py-1.5 sm:py-2.5 flex-nowrap`
+              : 'flex px-3.5 sm:px-4 py-2.5 flex-wrap'
           }`}
         >
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
@@ -1248,7 +1286,7 @@ export default function OpenMaicClassroomCard({
             <button
               type="button"
               onClick={() => {
-                if (isTheater) setIsTheater(false);
+                if (isTheater) exitTheater();
                 else setIsExpanded((prev) => !prev);
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 sm:py-1 rounded-lg text-[11.5px] font-semibold bg-primary hover:bg-primary-hover text-on-primary transition-colors cursor-pointer shadow-2xs whitespace-nowrap"
@@ -1430,6 +1468,7 @@ export default function OpenMaicClassroomCard({
             ) : hasBoundClassroom && resolvedMode === 'live' ? (
               <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white')}>
                 <iframe
+                  ref={iframeRef}
                   key={`${embeddedClassroomUrl}-${iframeReloadKey}`}
                   title={`OpenMAIC 核心互动课堂 - ${topic?.title || ''}`}
                   src={embeddedClassroomUrl}
