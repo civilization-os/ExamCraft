@@ -25,6 +25,21 @@ if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
   };
 }
 
+// 版本更新后动态分包哈希变更或网络瞬断时，自动刷新一次拉取最新入口（15 秒内仅触发一次防止死循环）
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    try {
+      const key = 'examcraft_chunk_reload_ts';
+      const lastTs = Number(sessionStorage.getItem(key) || '0');
+      if (Date.now() - lastTs > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        event.preventDefault();
+        window.location.reload();
+      }
+    } catch {}
+  });
+}
+
 applyTheme();
 
 ReactDOM.createRoot(document.getElementById('root')).render(

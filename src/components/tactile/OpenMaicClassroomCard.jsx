@@ -1099,21 +1099,16 @@ export default function OpenMaicClassroomCard({
                 >
                   <span className="material-symbols-outlined text-[16px]">refresh</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={toggleTheater}
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors ${
-                    isTheater
-                      ? 'bg-primary text-on-primary'
-                      : 'text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10'
-                  }`}
-                  title={isTheater ? '退出页内全屏 (Esc)' : '页内全屏播放'}
-                >
-                  <span className="material-symbols-outlined text-[16px]">
-                    {isTheater ? 'fullscreen_exit' : 'fullscreen'}
-                  </span>
-                  {isTheater && <span>退出 (Esc)</span>}
-                </button>
+                {!isTheater && (
+                  <button
+                    type="button"
+                    onClick={toggleTheater}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11.5px] font-medium cursor-pointer transition-colors text-slate-700 dark:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10"
+                    title="页内全屏播放"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">fullscreen</span>
+                  </button>
+                )}
                 {embedOrigin && (
                   <a
                     href={effectiveClassroomUrl}

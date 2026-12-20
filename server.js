@@ -42,6 +42,11 @@ async function bootstrap() {
     immutable: true,
     index: false
   }));
+  // 缺失的构建资源必须返回 404 no-store，禁止落入 SPA fallback 返回 index.html（200 text/html）
+  app.use('/assets', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(404).type('text/plain').send('Asset not found');
+  });
   app.use(express.static(distPath, {
     setHeaders: (res, filePath) => {
       if (filePath.endsWith('index.html')) {

@@ -37,6 +37,7 @@ const READ_API_PREFIXES = [
 const WRITE_API_PREFIXES = [
   '/api/quiz-grade',
   '/api/chat',
+  '/api/generate/tts',
   '/api/pbl',
   '/api/identity',
   '/api/persistence'
@@ -96,6 +97,17 @@ export function createOpenMaicEmbedProxy() {
     const method = String(req.method || 'GET').toUpperCase();
 
     if (!isAllowedEmbedPath(method, pathname)) return next();
+
+    // 拦截跨站直接盗刷互动与 TTS 写接口
+    if (
+      (method === 'POST' || method === 'PUT' || method === 'PATCH') &&
+      String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'cross-site'
+    ) {
+      res.statusCode = 403;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(JSON.stringify({ error: 'Cross-site request blocked' }));
+      return;
+    }
 
     // 防止用户把 /classroom/:id 单独粘贴到顶层标签页直接打开
     if (
