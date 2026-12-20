@@ -175,6 +175,65 @@ function formatStructuredDefinition(rawText) {
   return formatted.replace(/__MATH_TOKEN_(\d+)__/g, (_, idx) => mathTokens[Number(idx)] || '');
 }
 
+function extractShortSectionLabel(title = '') {
+  const clean = String(title || '').trim();
+  if (!clean) return '本节';
+  const numMatch = clean.match(/^(\d+(?:\.\d+)+)/);
+  if (numMatch) return numMatch[1];
+  const cnMatch = clean.match(/^(第[一二三四五六七八九十百0-9]+[讲章节课])/);
+  if (cnMatch) return cnMatch[1];
+  return clean.slice(0, 6);
+}
+
+function resolveBookMarker(chapters, marker) {
+  if (!marker || !Array.isArray(chapters) || chapters.length === 0) return null;
+  if (marker.topicId) {
+    for (let ci = 0; ci < chapters.length; ci += 1) {
+      const tps = Array.isArray(chapters[ci]?.topics) ? chapters[ci].topics : [];
+      const ti = tps.findIndex((tp) => tp?.id === marker.topicId);
+      if (ti >= 0) {
+        return {
+          cIdx: ci,
+          tIdx: ti,
+          chapter: chapters[ci],
+          topic: tps[ti],
+          scrollY: Math.max(0, Number(marker.scrollY) || 0),
+          label: marker.label || extractShortSectionLabel(tps[ti]?.title)
+        };
+      }
+    }
+  }
+  if (marker.chapterId) {
+    const ci = chapters.findIndex((ch) => ch?.id === marker.chapterId);
+    if (ci >= 0) {
+      const tps = Array.isArray(chapters[ci]?.topics) ? chapters[ci].topics : [];
+      const ti = Math.min(Math.max(0, Number(marker.tIdx) || 0), Math.max(0, tps.length - 1));
+      return {
+        cIdx: ci,
+        tIdx: ti,
+        chapter: chapters[ci],
+        topic: tps[ti] || null,
+        scrollY: Math.max(0, Number(marker.scrollY) || 0),
+        label: marker.label || extractShortSectionLabel(tps[ti]?.title)
+      };
+    }
+  }
+  if (marker.cIdx !== undefined || marker.tIdx !== undefined) {
+    const ci = Math.min(Math.max(0, Number(marker.cIdx) || 0), Math.max(0, chapters.length - 1));
+    const tps = Array.isArray(chapters[ci]?.topics) ? chapters[ci].topics : [];
+    const ti = Math.min(Math.max(0, Number(marker.tIdx) || 0), Math.max(0, tps.length - 1));
+    return {
+      cIdx: ci,
+      tIdx: ti,
+      chapter: chapters[ci],
+      topic: tps[ti] || null,
+      scrollY: Math.max(0, Number(marker.scrollY) || 0),
+      label: marker.label || extractShortSectionLabel(tps[ti]?.title)
+    };
+  }
+  return null;
+}
+
 function getTopicMastery(tp) {
   const raw = String(tp?.mastery || '').trim();
   if (raw === 'mastered' || raw === 'fuzzy' || raw === 'hard' || raw === 'none') return raw;
@@ -207,23 +266,45 @@ export default function CourseBookPageView({
   explainingTopicIds = [],
   modelConfig = null
 }) {
-  const readSavedBookPosition = (bookId) => {
-    if (!bookId) return { cIdx: 0, tIdx: 0 };
+  const readSavedBookPosition = (bookObj) => {
+    const bookId = bookObj?.id;
+    const chList = Array.isArray(bookObj?.chapters) ? bookObj.chapters : [];
+    const fromCloud = resolveBookMarker(chList, bookObj?.lastRead);
+    if (fromCloud) {
+      return {
+        cIdx: fromCloud.cIdx,
+        tIdx: fromCloud.tIdx,
+        scrollY: fromCloud.scrollY,
+        source: 'lastRead',
+        topicTitle: fromCloud.topic?.title || bookObj?.lastRead?.topicTitle || ''
+      };
+    }
+    if (!bookId) return { cIdx: 0, tIdx: 0, scrollY: 0, source: 'default', topicTitle: '' };
     try {
       const raw = sessionStorage.getItem(`examcraft_course_pos_${bookId}`);
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
           cIdx: Math.max(0, Number(parsed?.cIdx) || 0),
-          tIdx: Math.max(0, Number(parsed?.tIdx) || 0)
+          tIdx: Math.max(0, Number(parsed?.tIdx) || 0),
+          scrollY: Math.max(0, Number(parsed?.scrollY) || 0),
+          source: 'session',
+          topicTitle: ''
         };
       }
     } catch {}
-    return { cIdx: 0, tIdx: 0 };
+    return { cIdx: 0, tIdx: 0, scrollY: 0, source: 'default', topicTitle: '' };
   };
 
-  const [chapterIndex, setChapterIndex] = useState(() => readSavedBookPosition(book?.id).cIdx);
-  const [topicIndex, setTopicIndex] = useState(() => readSavedBookPosition(book?.id).tIdx);
+  const initialPos = useMemo(() => readSavedBookPosition(book), [book?.id]);
+  const [chapterIndex, setChapterIndex] = useState(initialPos.cIdx);
+  const [topicIndex, setTopicIndex] = useState(initialPos.tIdx);
+  const bookRef = useRef(book);
+  bookRef.current = book;
+  const restoredForBookRef = useRef('');
+  const lastSavedReadSigRef = useRef('');
+  const scrollSaveTimerRef = useRef(null);
+  const isRestoringScrollRef = useRef(false);
   const [flipDirection, setFlipDirection] = useState(1);
   const [isOutlineOpen, setIsOutlineOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
@@ -307,22 +388,92 @@ export default function CourseBookPageView({
   }, [book?.chapters]);
 
   useEffect(() => {
-    const pos = readSavedBookPosition(book?.id);
+    const pos = readSavedBookPosition(bookRef.current);
     setChapterIndex(pos.cIdx);
     setTopicIndex(pos.tIdx);
     setFlipDirection(1);
     setIsAddingChapter(false);
     setIsAddingTopic(false);
+    if (book?.id && restoredForBookRef.current !== book.id) {
+      restoredForBookRef.current = book.id;
+      const shouldNotify = pos.source === 'lastRead' && (pos.cIdx > 0 || pos.tIdx > 0 || pos.scrollY > 120);
+      if (pos.scrollY > 40) {
+        isRestoringScrollRef.current = true;
+        const restoreTimer = window.setTimeout(() => {
+          window.scrollTo({ top: pos.scrollY, behavior: 'auto' });
+          window.setTimeout(() => {
+            isRestoringScrollRef.current = false;
+          }, 300);
+        }, 140);
+        if (shouldNotify && pos.topicTitle) {
+          showAppToast({ type: 'info', title: `已续读：${pos.topicTitle}`, duration: 2400 });
+        }
+        return () => window.clearTimeout(restoreTimer);
+      }
+      if (shouldNotify && pos.topicTitle) {
+        showAppToast({ type: 'info', title: `已续读：${pos.topicTitle}`, duration: 2400 });
+      }
+    }
+    return undefined;
   }, [book?.id]);
 
-  useEffect(() => {
-    if (!book?.id) return;
+  const persistLastRead = (targetCIdx, targetTIdx, scrollYOverride = null, { force = false } = {}) => {
+    const currentBook = bookRef.current;
+    if (!currentBook?.id) return;
+    const chList = Array.isArray(currentBook.chapters) ? currentBook.chapters : [];
+    const safeC = Math.min(Math.max(0, targetCIdx), Math.max(0, chList.length - 1));
+    const ch = chList[safeC];
+    const tpList = Array.isArray(ch?.topics) ? ch.topics : [];
+    const safeT = Math.min(Math.max(0, targetTIdx), Math.max(0, tpList.length - 1));
+    const tp = tpList[safeT];
+    const nextScrollY = Math.max(
+      0,
+      Math.round(scrollYOverride !== null ? scrollYOverride : (typeof window !== 'undefined' ? window.scrollY : 0))
+    );
+
     try {
       sessionStorage.setItem(
-        `examcraft_course_pos_${book.id}`,
-        JSON.stringify({ cIdx: chapterIndex, tIdx: topicIndex })
+        `examcraft_course_pos_${currentBook.id}`,
+        JSON.stringify({ cIdx: safeC, tIdx: safeT, scrollY: nextScrollY })
       );
     } catch {}
+
+    if (!onUpdateBook || !ch || !tp) return;
+    const sig = `${currentBook.id}::${ch.id}::${tp.id}::${Math.round(nextScrollY / 80)}`;
+    if (!force && lastSavedReadSigRef.current === sig) return;
+    lastSavedReadSigRef.current = sig;
+
+    onUpdateBook({
+      ...currentBook,
+      lastRead: {
+        chapterId: ch.id,
+        topicId: tp.id,
+        cIdx: safeC,
+        tIdx: safeT,
+        chapterTitle: ch.title || '',
+        topicTitle: tp.title || '',
+        label: extractShortSectionLabel(tp.title),
+        scrollY: nextScrollY,
+        updatedAt: Date.now()
+      }
+    });
+  };
+
+  useEffect(() => {
+    if (!book?.id) return undefined;
+    const handleScroll = () => {
+      if (isRestoringScrollRef.current) return;
+      if (document.body.classList.contains('classroom-theater-open')) return;
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+      scrollSaveTimerRef.current = setTimeout(() => {
+        persistLastRead(chapterIndex, topicIndex, window.scrollY);
+      }, 800);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (scrollSaveTimerRef.current) clearTimeout(scrollSaveTimerRef.current);
+    };
   }, [book?.id, chapterIndex, topicIndex]);
 
   const safeChapterIndex = Math.min(chapterIndex, Math.max(0, chapters.length - 1));
@@ -430,16 +581,75 @@ export default function CourseBookPageView({
     return () => window.clearTimeout(timer);
   }, [book, hasRichLesson, isExplainingCurrent, modelConfig?.hasApiKey, nextLesson, explainingTopicId, explainingTopicIds, onAiExplainTopic]);
 
-  const navigateToLesson = (cIdx, tIdx) => {
+  const resolvedBookmark = useMemo(
+    () => resolveBookMarker(chapters, book?.bookmark),
+    [chapters, book?.bookmark]
+  );
+  const isCurrentBookmarked = Boolean(
+    resolvedBookmark &&
+    resolvedBookmark.cIdx === safeChapterIndex &&
+    resolvedBookmark.tIdx === safeTopicIndex
+  );
+
+  const navigateToLesson = (cIdx, tIdx, { targetScrollY = 0 } = {}) => {
     const isForward = cIdx > safeChapterIndex || (cIdx === safeChapterIndex && tIdx >= safeTopicIndex);
     playCardFlipSound();
     setFlipDirection(isForward ? 1 : -1);
     setChapterIndex(cIdx);
     setTopicIndex(tIdx);
+    persistLastRead(cIdx, tIdx, targetScrollY, { force: true });
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       setIsOutlineOpen(false);
     }
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (targetScrollY > 40) {
+      isRestoringScrollRef.current = true;
+      window.setTimeout(() => {
+        window.scrollTo({ top: targetScrollY, behavior: 'smooth' });
+        window.setTimeout(() => {
+          isRestoringScrollRef.current = false;
+        }, 400);
+      }, 220);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleToggleBookmark = () => {
+    if (!onUpdateBook || !activeTopic) return;
+    const currentBook = bookRef.current || book;
+    if (isCurrentBookmarked) {
+      playPaperSlideSound();
+      onUpdateBook({ ...currentBook, bookmark: null });
+      showAppToast({ type: 'info', title: '已取下本书书签', duration: 2200 });
+      return;
+    }
+    const scrollY = Math.max(0, Math.round(typeof window !== 'undefined' ? window.scrollY : 0));
+    const nextBookmark = {
+      chapterId: activeChapter?.id || '',
+      topicId: activeTopic?.id || '',
+      cIdx: safeChapterIndex,
+      tIdx: safeTopicIndex,
+      chapterTitle: activeChapter?.title || '',
+      topicTitle: activeTopic?.title || '',
+      label: extractShortSectionLabel(activeTopic?.title),
+      scrollY,
+      savedAt: new Date().toISOString()
+    };
+    playStampSound(1.06);
+    onUpdateBook({ ...currentBook, bookmark: nextBookmark });
+    showAppToast({
+      type: 'success',
+      title: `已夹书签：${activeTopic.title}`,
+      message: '下次可随时从顶部或书架跳回此处。',
+      duration: 2600
+    });
+  };
+
+  const handleJumpToBookmark = () => {
+    if (!resolvedBookmark) return;
+    navigateToLesson(resolvedBookmark.cIdx, resolvedBookmark.tIdx, {
+      targetScrollY: resolvedBookmark.scrollY
+    });
   };
 
   useEffect(() => {
@@ -1131,6 +1341,7 @@ export default function CourseBookPageView({
           <button
             type="button"
             onClick={() => {
+              persistLastRead(safeChapterIndex, safeTopicIndex, window.scrollY, { force: true });
               playPaperSlideSound();
               onBack?.();
             }}
@@ -1472,7 +1683,18 @@ export default function CourseBookPageView({
                                         : 'bg-slate-300 dark:bg-slate-600'
                               }`}
                             />
-                            <span className="truncate">{tp.title}</span>
+                            <span className="truncate flex-1">{tp.title}</span>
+                            {resolvedBookmark &&
+                              resolvedBookmark.cIdx === cIdx &&
+                              resolvedBookmark.tIdx === tIdx && (
+                                <span
+                                  className="material-symbols-outlined material-symbols-fill text-[13px] text-amber-600 dark:text-amber-400 shrink-0"
+                                  title="此处夹有书签"
+                                  aria-label="此处夹有书签"
+                                >
+                                  bookmark
+                                </span>
+                              )}
                           </button>
                         );
                       })}
@@ -1592,7 +1814,7 @@ export default function CourseBookPageView({
                     </div>
                   </div>
 
-                  {/* Tactile Ink-Stamp Mastery Switch: 掌握 / 略懂 / 疑难 */}
+                  {/* Tactile Ink-Stamp Mastery Switch + Bookmark Controls */}
                   {(() => {
                     const currentMastery = getTopicMastery(activeTopic);
                     const masteryButtons = [
@@ -1619,28 +1841,59 @@ export default function CourseBookPageView({
                       }
                     ];
                     return (
-                      <div
-                        className="inline-flex items-center p-0.5 rounded-lg bg-[#f6f1e6] dark:bg-slate-900 border border-amber-900/12 dark:border-slate-700 shrink-0"
-                        role="group"
-                        aria-label="学习掌握程度标记"
-                      >
-                        {masteryButtons.map((btn) => {
-                          const isActive = currentMastery === btn.id;
-                          return (
-                            <motion.button
-                              key={btn.id}
-                              type="button"
-                              whileTap={{ scale: 0.94 }}
-                              onClick={() => handleSetTopicMastery(btn.id)}
-                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                                isActive ? btn.activeClass : btn.idleClass
-                              }`}
-                            >
-                              <span className="material-symbols-outlined text-[13px]">{btn.icon}</span>
-                              <span>{btn.label}</span>
-                            </motion.button>
-                          );
-                        })}
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <div
+                          className="inline-flex items-center p-0.5 rounded-lg bg-[#f6f1e6] dark:bg-slate-900 border border-amber-900/12 dark:border-slate-700 shrink-0"
+                          role="group"
+                          aria-label="学习掌握程度标记"
+                        >
+                          {masteryButtons.map((btn) => {
+                            const isActive = currentMastery === btn.id;
+                            return (
+                              <motion.button
+                                key={btn.id}
+                                type="button"
+                                whileTap={{ scale: 0.94 }}
+                                onClick={() => handleSetTopicMastery(btn.id)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                                  isActive ? btn.activeClass : btn.idleClass
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-[13px]">{btn.icon}</span>
+                                <span>{btn.label}</span>
+                              </motion.button>
+                            );
+                          })}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleToggleBookmark}
+                          aria-pressed={isCurrentBookmarked}
+                          title={isCurrentBookmarked ? '点击取下当前小节书签' : '在当前小节与滚动位置夹一枚书签'}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
+                            isCurrentBookmarked
+                              ? 'bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-300'
+                              : 'bg-[#f6f1e6] dark:bg-slate-900 border-amber-900/12 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-amber-700 hover:border-amber-400/50'
+                          }`}
+                        >
+                          <span className={`material-symbols-outlined text-[15px] ${isCurrentBookmarked ? 'material-symbols-fill' : ''}`} aria-hidden="true">
+                            {isCurrentBookmarked ? 'bookmark_added' : 'bookmark_add'}
+                          </span>
+                          <span>{isCurrentBookmarked ? '已夹书签' : '夹书签'}</span>
+                        </button>
+
+                        {resolvedBookmark && !isCurrentBookmarked && (
+                          <button
+                            type="button"
+                            onClick={handleJumpToBookmark}
+                            title={`跳到书签：${resolvedBookmark.topic?.title || resolvedBookmark.label}`}
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-amber-500/35 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-[11.5px] font-medium transition-colors cursor-pointer"
+                          >
+                            <span className="material-symbols-outlined material-symbols-fill text-[14px]" aria-hidden="true">bookmark</span>
+                            <span>回书签 {resolvedBookmark.label}</span>
+                          </button>
+                        )}
                       </div>
                     );
                   })()}

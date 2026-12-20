@@ -9,6 +9,14 @@ import { playCardFlipSound } from '../../utils/tactileSound';
 export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete }) {
   const theme = BOOK_COVER_THEMES[book.theme] || BOOK_COVER_THEMES.indigo;
   const chapterCount = Array.isArray(book.chapters) ? book.chapters.length : 0;
+  const bookmarkLabel = book.bookmark?.label || '';
+  const lastReadLabel = book.lastRead?.label || '';
+  const hasExplicitBookmark = Boolean(bookmarkLabel);
+  const progressBadgeText = hasExplicitBookmark
+    ? `书签 ${bookmarkLabel}`
+    : lastReadLabel
+      ? `续读 ${lastReadLabel}`
+      : '';
 
   return (
     <motion.div
@@ -92,9 +100,18 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
             </div>
 
             {/* Bottom Edition Plate */}
-            <div className="relative z-10 pt-2 border-t border-white/15 flex items-center justify-between gap-1 text-[10px] text-white/70">
-              <span className="truncate font-mono">{book.edition || '科目精讲'}</span>
-              <span className="material-symbols-outlined text-[14px] text-amber-200 opacity-80 group-hover:translate-x-0.5 transition-transform">
+            <div className="relative z-10 pt-2 border-t border-white/15 flex items-center justify-between gap-1 text-[10px] text-white/75">
+              {progressBadgeText ? (
+                <span className="inline-flex items-center gap-0.5 truncate font-mono text-amber-200" title={hasExplicitBookmark ? `书签：${book.bookmark?.topicTitle || bookmarkLabel}` : `上次阅读：${book.lastRead?.topicTitle || lastReadLabel}`}>
+                  <span className={`material-symbols-outlined text-[12px] ${hasExplicitBookmark ? 'material-symbols-fill' : ''}`} aria-hidden="true">
+                    {hasExplicitBookmark ? 'bookmark' : 'history'}
+                  </span>
+                  <span className="truncate">{progressBadgeText}</span>
+                </span>
+              ) : (
+                <span className="truncate font-mono">{book.edition || '科目精讲'}</span>
+              )}
+              <span className="material-symbols-outlined text-[14px] text-amber-200 opacity-80 group-hover:translate-x-0.5 transition-transform shrink-0">
                 auto_stories
               </span>
             </div>
@@ -103,7 +120,7 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
 
         {/* Silk Ribbon Bookmark extending below book */}
         <div
-          className={`absolute -bottom-3 right-6 w-3.5 h-6 ${theme.ribbonClass} rounded-b-sm shadow-sm z-0 group-hover:h-7 transition-all`}
+          className={`absolute -bottom-3 right-6 w-3.5 ${hasExplicitBookmark ? 'h-8 ring-1 ring-amber-200/70' : 'h-6'} ${theme.ribbonClass} rounded-b-sm shadow-sm z-0 group-hover:h-9 transition-all`}
           style={{ clipPath: 'polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%)' }}
           aria-hidden="true"
         />
