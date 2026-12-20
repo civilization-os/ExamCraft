@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { MotionConfig, motion } from 'motion/react';
 import Header from './components/Header';
 import { getActiveRoomByPath } from './config/navigation';
+import { APP_VERSION } from './config/version';
 const DashboardView = lazy(() => import('./views/DashboardView'));
 const CoursesView = lazy(() => import('./views/CoursesView'));
 const ExamGeneratorView = lazy(() => import('./views/ExamGeneratorView'));
@@ -1016,6 +1017,36 @@ export default function App() {
         </Suspense>
         </ErrorBoundary>
       </main>
+
+      {!isFullScreenMode && !isReadingCourseBook && (
+        <footer className="mt-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 lg:pb-6 border-t border-outline-variant/25 text-center">
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-on-surface-variant/75 leading-relaxed">
+            <span className="font-mono">ExamCraft AI {APP_VERSION}</span>
+            <span className="opacity-40" aria-hidden="true">·</span>
+            <a
+              href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-primary transition-colors underline decoration-transparent hover:decoration-primary/40 underline-offset-2"
+            >
+              MIT License
+            </a>
+            <span className="opacity-40" aria-hidden="true">·</span>
+            <span>
+              互动视频课堂集成自{' '}
+              <a
+                href="https://github.com/THU-MAIC/OpenMAIC"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-on-surface-variant hover:text-primary transition-colors underline decoration-outline-variant/50 hover:decoration-primary/60 underline-offset-2"
+              >
+                THU-MAIC / OpenMAIC
+              </a>
+              （MIT），诚挚致谢开源社区
+            </span>
+          </div>
+        </footer>
+      )}
 
       {!isFullScreenMode && (
         <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-outline-variant/30 bg-surface-container-lowest/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(25,25,45,0.06)] backdrop-blur-md lg:hidden" aria-label="移动端主导航">

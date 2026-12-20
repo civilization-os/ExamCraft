@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.0"><img src="https://img.shields.io/badge/Release-v2.0.0-blue.svg?logo=github" alt="Release v2.0.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.0.1"><img src="https://img.shields.io/badge/Release-v2.0.1-blue.svg?logo=github" alt="Release v2.0.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,10 @@
 
 ## 🌟 Key Features
 
-### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v2.0.0) 🆕
+### 0.0016 Global Footer Attribution for OpenMAIC & MIT License (v2.0.1) 🆕
+- **Minimal Open-Source Attribution Footer (`App.jsx`)**: Adds a clean footer citing `ExamCraft AI v2.0.1`, `MIT License`, and `THU-MAIC / OpenMAIC (MIT)` on standard views with mobile bottom-nav clearance, automatically hidden in immersive exam/login/book-reader modes.
+
+### 0.0015 OpenMAIC 有声互动课堂深度融合、双视图讲稿笔记与视频口径对齐 (v2.0.0)
 - **内嵌核心互动视频课堂（`services/openmaic` · MIT）**：直接引入 [THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC)（`v1.7.0` / `e381647`）源码并保留原始许可证，与 ExamCraft 共用同一个 **PostgreSQL 16** 数据库，通过 `/api/openmaic/*` 服务端代理与绑定持久化消除纯浏览器缓存依赖。
 - **纯净内嵌与 DeepSeek TTS**：仅嵌入 `/classroom/:id?embed=1`（Portal 页内全屏、隐藏返回首页按钮、`devIndicators: false`），并复用 DeepSeek API Key 开启 `deepseek-tts` 多角色语音讲解。
 - **双视图课堂笔记（`我的笔记 | 课堂讲稿`）**：完整提取各幕板书要点、LaTeX 公式、对比表、随堂测验（选项/答案/解析）及逐字稿；支持 `跳至此幕`、`摘录` 与 `全部写入`。
