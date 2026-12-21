@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { APP_VERSION } from '../config/version';
 import { apiUpdateProfile, setGuestProfile, getGuestProfile } from '../utils/auth';
-import { computeUserProgress } from '../utils/userProgress';
+import { BADGE_CATEGORIES, computeUserProgress } from '../utils/userProgress';
+import AvatarCropModal from './AvatarCropModal';
 
 export const PRESET_AVATARS = [
   { id: 'scholar', label: '上岸学神', icon: 'school', gradient: 'from-blue-600 to-indigo-600' },
@@ -17,53 +18,6 @@ export const PRESET_AVATARS = [
   { id: 'pen', label: '考场妙笔', icon: 'edit_note', gradient: 'from-violet-600 to-fuchsia-700' },
   { id: 'target', label: '精准命中', icon: 'target', gradient: 'from-red-500 to-pink-600' }
 ];
-
-function compressAvatarFile(file, size = 160) {
-  return new Promise((resolve, reject) => {
-    if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) {
-      reject(new Error('仅支持 JPG、PNG 或 WebP 格式的图片'));
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      reject(new Error('原图超过 10MB，请选择小一些的图片'));
-      return;
-    }
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('读取图片失败'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('图片解码失败，请换一张试试'));
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('浏览器不支持头像裁剪'));
-          return;
-        }
-        const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
-        const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - side) / 2));
-        const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - side) / 2));
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        let dataUrl = canvas.toDataURL('image/webp', 0.84);
-        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 76_000) {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-        }
-        if (dataUrl.length > 78_000) {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.65);
-        }
-        if (dataUrl.length > 78_000) {
-          reject(new Error('压缩后仍过大，请换一张较简洁的图片'));
-          return;
-        }
-        resolve(dataUrl);
-      };
-      img.src = String(reader.result || '');
-    };
-    reader.readAsDataURL(file);
-  });
-}
 
 function isCustomAvatarDataUrl(val) {
   return typeof val === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(val);
@@ -100,7 +54,9 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'edit'
   const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
   const [showXpRules, setShowXpRules] = useState(false);
+  const [badgeCategory, setBadgeCategory] = useState('all');
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [cropImageSrc, setCropImageSrc] = useState('');
   const avatarInputRef = useRef(null);
 
   const [avatar, setAvatar] = useState('scholar');
@@ -173,22 +129,30 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
     }
   };
 
-  const handleAvatarFileChange = async (e) => {
+  const handleAvatarFileChange = (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      setStatusMsg({ text: '仅支持 JPG、PNG 或 WebP 格式的图片', type: 'error' });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setStatusMsg({ text: '原图超过 10MB，请选择小一些的图片', type: 'error' });
+      return;
+    }
     setIsUploadingAvatar(true);
     setStatusMsg({ text: '', type: '' });
-    try {
-      const compressed = await compressAvatarFile(file, 160);
-      setAvatar(compressed);
-      setIsAvatarPickerOpen(false);
-      setStatusMsg({ text: '已裁剪头像，点击「保存资料」生效', type: 'success' });
-    } catch (err) {
-      setStatusMsg({ text: err?.message || '头像处理失败', type: 'error' });
-    } finally {
+    const reader = new FileReader();
+    reader.onerror = () => {
+      setStatusMsg({ text: '读取图片失败，请重试', type: 'error' });
       setIsUploadingAvatar(false);
-    }
+    };
+    reader.onload = () => {
+      setCropImageSrc(String(reader.result || ''));
+      setIsUploadingAvatar(false);
+    };
+    reader.readAsDataURL(file);
   };
 
   const currentAvatarObj = isCustomAvatarDataUrl(avatar)
@@ -312,12 +276,10 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
                 <div className="flex justify-between"><span>背完 1 组词汇</span><strong className="font-mono text-primary">+40 XP</strong></div>
                 <div className="flex justify-between"><span>解锁 1 枚勋章</span><strong className="font-mono text-amber-600 dark:text-amber-400">+30 XP</strong></div>
                 <div className="flex justify-between"><span>连续打卡每日</span><strong className="font-mono text-amber-600 dark:text-amber-400">+20 XP</strong></div>
+                <div className="flex justify-between"><span>每日书桌打卡</span><strong className="font-mono text-emerald-600 dark:text-emerald-400">+15 XP</strong></div>
                 <div className="flex justify-between"><span>学完 1 个小节</span><strong className="font-mono text-secondary">+15 XP</strong></div>
                 <div className="flex justify-between"><span>收录/巩固错题</span><strong className="font-mono text-secondary">+10 XP</strong></div>
-                <div className="flex justify-between col-span-2 pt-1 border-t border-outline-variant/20">
-                  <span>每掌握（秒杀）1 个单词</span>
-                  <strong className="font-mono text-secondary">+5 XP</strong>
-                </div>
+                <div className="flex justify-between"><span>掌握（秒杀）词</span><strong className="font-mono text-secondary">+5 XP</strong></div>
               </div>
             )}
           </div>
@@ -371,34 +333,76 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
                 ))}
               </div>
 
-              {/* Full 12-Badge Showcase Wall */}
+              {/* Full 120-Badge Showcase Wall with Category Filter Chips */}
               <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h4 className="text-xs font-bold text-on-surface flex items-center gap-1.5">
                     <span className="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400">workspace_premium</span>
-                    <span>成就勋章</span>
+                    <span>成就勋章库</span>
                   </h4>
                   <span className="text-[11px] font-mono text-on-surface-variant">
                     已点亮 <strong className="text-on-surface">{progress.unlockedCount}</strong> / {progress.totalBadges}
                   </span>
                 </div>
-                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                  {progress.badges.map((b) => (
-                    <div
-                      key={b.id}
-                      title={b.desc}
-                      className={`p-2.5 rounded-2xl border flex flex-col items-center text-center gap-1 transition-all ${
-                        b.unlocked
-                          ? `bg-gradient-to-br ${b.accent} shadow-2xs`
-                          : 'bg-surface-container-low/55 border-outline-variant/25 opacity-50 grayscale'
-                      }`}
-                    >
-                      <span className="material-symbols-outlined text-[22px]" aria-hidden="true">{b.icon}</span>
-                      <div className="text-[11px] font-bold leading-tight truncate w-full">{b.title}</div>
-                      <div className="text-[9.5px] opacity-80 leading-tight line-clamp-2">{b.desc}</div>
-                    </div>
-                  ))}
+                <div className="flex items-center sm:flex-wrap gap-1.5 overflow-x-auto sm:overflow-visible scrollbar-none pb-0.5">
+                  {BADGE_CATEGORIES.map((cat) => {
+                    const count = cat.id === 'all'
+                      ? progress.totalBadges
+                      : cat.id === 'unlocked'
+                        ? progress.unlockedCount
+                        : progress.badges.filter((b) => b.category === cat.id).length;
+                    const active = badgeCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setBadgeCategory(cat.id)}
+                        className={`shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
+                          active
+                            ? 'bg-primary text-on-primary border-primary'
+                            : 'bg-surface-container-low text-on-surface-variant border-outline-variant/25 hover:bg-surface-container'
+                        }`}
+                      >
+                        {cat.label} <span className="font-mono opacity-80">{count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
+                {(() => {
+                  const list = progress.badges.filter((b) => {
+                    if (badgeCategory === 'all') return true;
+                    if (badgeCategory === 'unlocked') return b.unlocked;
+                    return b.category === badgeCategory;
+                  });
+                  // 已解锁排在前面更爽
+                  const sorted = [...list].sort((a, b) => Number(b.unlocked) - Number(a.unlocked));
+                  if (sorted.length === 0) {
+                    return (
+                      <div className="py-6 text-center text-xs text-on-surface-variant rounded-2xl bg-surface-container-low/50 border border-dashed border-outline-variant/30">
+                        这个分类还没有点亮勋章，去完成一次小目标吧～
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[260px] overflow-y-auto pr-0.5">
+                      {sorted.map((b) => (
+                        <div
+                          key={b.id}
+                          title={b.desc}
+                          className={`p-2 rounded-2xl border flex flex-col items-center text-center gap-0.5 transition-all ${
+                            b.unlocked
+                              ? `bg-gradient-to-br ${b.accent} shadow-2xs`
+                              : 'bg-surface-container-low/55 border-outline-variant/25 opacity-50 grayscale'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{b.icon}</span>
+                          <div className="text-[10.5px] font-bold leading-tight truncate w-full">{b.title}</div>
+                          <div className="text-[9px] opacity-80 leading-tight line-clamp-2">{b.desc}</div>
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
               </div>
             </>
           ) : (
@@ -417,7 +421,7 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
                     <UserAvatar avatarId={avatar} className="w-10 h-10" iconSize="text-[20px]" />
                     <div className="min-w-0">
                       <div className="text-xs font-semibold text-on-surface truncate">当前头像：{currentAvatarObj.label}</div>
-                      <div className="text-[11px] text-on-surface-variant">支持上传照片自动裁剪，或选预设形象</div>
+                      <div className="text-[11px] text-on-surface-variant">支持上传照片手动拖拽裁剪，或选预设形象</div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -589,6 +593,19 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
           </div>
         </div>
       </div>
+
+      {cropImageSrc && (
+        <AvatarCropModal
+          imageSrc={cropImageSrc}
+          onCancel={() => setCropImageSrc('')}
+          onConfirm={(croppedDataUrl) => {
+            setAvatar(croppedDataUrl);
+            setCropImageSrc('');
+            setIsAvatarPickerOpen(false);
+            setStatusMsg({ text: '已完成头像裁剪，点击「保存资料」生效', type: 'success' });
+          }}
+        />
+      )}
     </div>
   );
 }

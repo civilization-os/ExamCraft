@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.7.0';
-export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (选义测验、温润音效礼花与无上限个人成长档案版)';
+export const APP_VERSION = 'v2.8.0';
+export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (倒计时打卡热力墙、120 枚成就勋章与交互式头像裁剪版)';
 export const APP_BUILD_DATE = '2026.12';
-export const APP_CODENAME = 'Quiz Mode, Warm Chimes, Uncapped XP & Custom Avatar Profile Edition';
+export const APP_CODENAME = 'Desk Countdown, 36-Week Mosaic Wall, 120 Badges, Daily Quote & Avatar Cropper Edition';

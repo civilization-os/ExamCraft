@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.7.0"><img src="https://img.shields.io/badge/Release-v2.7.0-blue.svg?logo=github" alt="Release v2.7.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.8.0"><img src="https://img.shields.io/badge/Release-v2.8.0-blue.svg?logo=github" alt="Release v2.8.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,13 @@
 
 ## 🌟 核心功能特色
 
-### 0.0025 四选一选义测验、温润音效礼花与无上限个人成长档案 (v2.7.0) 🆕
+### 0.0026 考试倒计时、36 周打卡热力墙、120 枚成就、凌晨四点金句与头像裁剪 (v2.8.0) 🆕
+- **书桌倒计时、一键打卡与 36 周满宽马赛克热力墙（`DashboardView.jsx` / `userProgress.js` / `blobSync.js`）**：支持自定义考试目标与日期，一键「今日打卡」（`+15 XP`、礼花与柔和音效）；热力墙铺满桌面卡片并含星期轴与月份刻度，移动端自动右滚直达今日，融合打卡/背词/交卷记录。同时将 `examcraft_daily_checkin_v1`、`examcraft_exam_countdown_v1`、`examcraft_vocab_achievements_v1` 接入账号云同步白名单，PC 与手机登录同一账号自动互通。
+- **每日凌晨 04:00 书桌金句（`api-router.js` / `DashboardView.jsx`）**：新增 `GET /api/model/daily-quote`（UTC+8 凌晨 04:00 换新，全站共用 `data/daily-quote.json` 缓存，无密钥或异常自动回退兜底文案）。
+- **120 枚分类成就勋章（含考分成就）与 14 天打卡条优化（`userProgress.js` / `UserProfileModal.jsx` / `VocabularyFlashcardsView.jsx`）**：扩充至 **120 枚**（背词 51、打卡 12、刷书 12、考练 24、错题 10、彩蛋 11），新增 12 枚真实考分与正确率成就（`顺利及格`、`八十高分`、`满分王者`、`客观全对`、`连破八十`、`学霸常态` 等）；桌面端分类标签自动换行不裁切；背词 14 天圆点条改为 **`今` 置左、紧跟 `昨`** 并补足留白防描边裁切。
+- **交互式头像裁剪弹窗（`AvatarCropModal.jsx` / `UserProfileModal.jsx`）**：上传照片后弹出圆形预览裁剪窗口（零第三方依赖），支持鼠标/手指拖拽、滑块与滚轮缩放（`1.0x–3.0x`）、边界防露白、重置位置及 1:1 导出 `160×160` WebP/JPEG（≤ 78 KB，拒绝 SVG）。
+
+### 0.0025 四选一选义测验、温润音效礼花与无上限个人成长档案 (v2.7.0)
 - **选义测验 + 温润音效 + 礼花爆点（`VocabularyFlashcardsView.jsx` / `tactileSound.js` / `CelebrationBurst.jsx`）**：背单词默认进入**四选一中文释义测验**（支持 `选义测验 | 闪卡自评` 切换与键盘 `1–4`）；修复 `AudioContext.resume()` 异步唤醒吞音问题，重调低通柔化的木琴/毛毡钢琴音效；补全点击位置原地爆开的彩色纸屑礼花（修复切词重播）与完成整组全屏礼花雨。
 - **右上角成就通知、无上限经验等级与个人主页（`userProgress.js` / `GlobalToastHost.jsx` / `UserProfileModal.jsx` / `Header.jsx` / `user-storage.js`）**：每日达成与新解锁勋章统一走右上角金色 Message 通知；经验等级取消 `Lv.10` 上限（之后每 `+4,000 XP` 升一级）；个人中心重做为**「成长档案 | 编辑资料」**双分页（内置折叠式「经验规则」、12 枚勋章墙、顶栏 `Lv.X` 徽标），并支持**自定义上传头像**（前端 `<canvas>` 居中裁剪压缩至 `160×160` WebP/JPEG，后端校验 MIME 与体积上限 `80 KB`，无需额外挂载目录）。
 

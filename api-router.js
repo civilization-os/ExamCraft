@@ -6370,3 +6370,71 @@ apiRouter.post('/openmaic/jobs/:jobId/retry', requireAuth, async (req, res) => {
   }
 });
 
+// ============================================================
+// GET /api/model/daily-quote — 每日凌晨 04:00 刷新一句幽默/励志/解压的话（同日共享缓存，几乎零消耗）
+// ============================================================
+const DAILY_QUOTE_FALLBACK = '慢慢来，比较快。今天搞定一个小目标，就已经赢过昨天的自己啦。';
+const DAILY_QUOTE_FILE = path.resolve('data/daily-quote.json');
+let dailyQuoteCache = null;
+
+function getDailyQuoteDayKey(now = new Date()) {
+  // 以北京时间（UTC+8）凌晨 04:00 作为换日线
+  const bjMs = now.getTime() + 8 * 3600_000 - 4 * 3600_000;
+  return new Date(bjMs).toISOString().slice(0, 10);
+}
+
+function readDailyQuoteCache() {
+  if (dailyQuoteCache?.dayKey) return dailyQuoteCache;
+  try {
+    if (fs.existsSync(DAILY_QUOTE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(DAILY_QUOTE_FILE, 'utf8'));
+      if (parsed?.dayKey && parsed?.text) {
+        dailyQuoteCache = parsed;
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+function writeDailyQuoteCache(entry) {
+  dailyQuoteCache = entry;
+  try {
+    fs.mkdirSync(path.dirname(DAILY_QUOTE_FILE), { recursive: true });
+    fs.writeFileSync(DAILY_QUOTE_FILE, JSON.stringify(entry, null, 2), 'utf8');
+  } catch {}
+}
+
+apiRouter.get('/model/daily-quote', async (req, res) => {
+  const dayKey = getDailyQuoteDayKey();
+  const cached = readDailyQuoteCache();
+  if (cached && cached.dayKey === dayKey && cached.text) {
+    return res.json({ success: true, dayKey, text: cached.text, mood: cached.mood || '励志', cached: true });
+  }
+
+  if (!currentConfig.apiKey || !currentConfig.apiKey.trim()) {
+    return res.json({ success: true, dayKey, text: DAILY_QUOTE_FALLBACK, mood: '解压', fallback: true });
+  }
+
+  try {
+    const moods = ['轻松幽默', '温暖励志', '松弛解压'];
+    const dayNum = Number(dayKey.replace(/-/g, '')) || 1;
+    const mood = moods[dayNum % moods.length];
+    const model = createTrackedChatModel('desk.daily_quote');
+    const resp = await model.invoke([
+      { role: 'system', content: '你是一个会写短句的温柔学伴。只输出一句中文短句（18~40字），不要引号、不要前缀、不要解释、不要鸡汤套话。' },
+      { role: 'user', content: `请为正在备考/学习的人写一句风格为「${mood}」的今日书桌小纸条，可以带一点幽默或松弛感。` }
+    ]);
+    const text = String(resp?.content || '').trim().replace(/^["“「]+|["”」]+$/g, '').slice(0, 80);
+    if (!text) {
+      return res.json({ success: true, dayKey, text: DAILY_QUOTE_FALLBACK, mood: '解压', fallback: true });
+    }
+    const entry = { dayKey, text, mood, generatedAt: Date.now() };
+    writeDailyQuoteCache(entry);
+    return res.json({ success: true, dayKey, text, mood, cached: false });
+  } catch (err) {
+    console.warn('[daily-quote] fallback:', err?.message || err);
+    return res.json({ success: true, dayKey, text: DAILY_QUOTE_FALLBACK, mood: '解压', fallback: true });
+  }
+});
+

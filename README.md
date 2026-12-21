@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.7.0"><img src="https://img.shields.io/badge/Release-v2.7.0-blue.svg?logo=github" alt="Release v2.7.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.8.0"><img src="https://img.shields.io/badge/Release-v2.8.0-blue.svg?logo=github" alt="Release v2.8.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0.0025 Quiz Mode, Warm Chimes, Uncapped XP & Custom Avatar Profile (v2.7.0) 🆕
+### 0.0026 Exam Countdown, 36-Week Check-in Mosaic, 120 Badges, Daily 04:00 Quote & Avatar Cropper (v2.8.0) 🆕
+- **Study Desk Countdown, Check-in & Full-Width 36-Week Mosaic Heatmap (`DashboardView.jsx` / `userProgress.js` / `blobSync.js`)**: Adds an editable exam countdown card, one-tap daily check-in (`+15 XP`, confetti + warm chime + top-right toast), and a fluid full-width 36-week GitHub-style mosaic heatmap (weekday axis, month ticks, auto-scroll to today on mobile, combining desk check-ins, vocab logs, and exam submissions). Adds `examcraft_daily_checkin_v1`, `examcraft_exam_countdown_v1`, and `examcraft_vocab_achievements_v1` to cross-device cloud sync (`blobSync.js`).
+- **Daily 04:00 AM Desk Quote (`api-router.js` / `DashboardView.jsx`)**: Adds `GET /api/model/daily-quote` rolling over at 04:00 (UTC+8) with shared file caching (`data/daily-quote.json`) and a warm fallback message when unconfigured.
+- **120 Categorized Badges (incl. Exam Score Milestones) & 14-Day Strip Fix (`userProgress.js` / `UserProfileModal.jsx` / `VocabularyFlashcardsView.jsx`)**: Expands achievements to **120 badges** across `背词 / 打卡 / 刷书 / 考练 / 错题 / 彩蛋`, including 12 exam score & objective accuracy milestones (`顺利及格` through `满分王者` / `客观全对`). Fixes the 14-day vocab dot strip so today (`今`) sits cleanly on the left without ring clipping on desktop or mobile.
+- **Interactive Avatar Cropper (`AvatarCropModal.jsx` / `UserProfileModal.jsx`)**: Adds a zero-dependency circular crop modal with mouse/touch drag panning, zoom slider & wheel zoom (`1.0x–3.0x`), edge clamping, and WYSIWYG `160×160` WebP/JPEG export (SVG rejected).
+
+### 0.0025 Quiz Mode, Warm Chimes, Uncapped XP & Custom Avatar Profile (v2.7.0)
 - **4-Option Vocab Quiz, Warm Audio & Portal Confetti (`VocabularyFlashcardsView.jsx` / `tactileSound.js` / `CelebrationBurst.jsx`)**: Defaults vocabulary studying to a 4-option recognition quiz (`选义测验 | 闪卡自评`, keyboard `1–4`, matching POS distractors) with async `AudioContext.resume()` fix, warm lowpass-filtered marimba/felt-piano chimes, click-origin confetti bursts (fixed single-fire across card flips), and full-viewport shower celebrations.
 - **Top-Right Achievement Toasts, Uncapped XP/Levels & Custom Avatar Profile Hub (`userProgress.js` / `GlobalToastHost.jsx` / `UserProfileModal.jsx` / `Header.jsx` / `user-storage.js`)**: Adds golden top-right `achievement` Message toasts for daily goal completions and badge unlocks; uncapped leveling (`Lv.1–Lv.10` named tiers, `+4000 XP` per level beyond); a full redesigned Profile Hub (`成长档案 | 编辑资料`) with collapsible XP rules, 12-badge wall, `Lv.X` header chip, and client-side cropped custom photo avatar uploads (160×160 WebP/JPEG data URL, SVG rejected, synced across devices with zero extra volume config).
 

@@ -953,24 +953,36 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     </button>
                   </div>
 
-                  {/* 近 14 天打卡圆点 */}
-                  <div className="flex items-center justify-between gap-1 overflow-x-auto scrollbar-none pt-0.5">
-                    {strip14.map((day) => (
-                      <div key={day.key} className="flex flex-col items-center gap-1 shrink-0 min-w-[20px]" title={`${day.label}${day.goalMet ? ' · 已达成' : day.active ? ' · 已背词' : ' · 未打卡'}`}>
+                  {/* 近 14 天打卡圆点（今日置左，防止窄屏与描边裁切） */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-outline px-1">
+                      <span>近 14 天记录（今日 → 前 13 天）</span>
+                      <span className="font-mono">
+                        {strip14[strip14.length - 1]?.label} ~ {strip14[0]?.label}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-1.5 overflow-x-auto scrollbar-none px-1.5 py-1.5">
+                      {[...strip14].reverse().map((day, idx) => (
                         <div
-                          className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border transition-all ${
-                            day.goalMet
-                              ? 'bg-emerald-500 border-emerald-600 shadow-2xs'
-                              : day.active
-                                ? 'bg-amber-400 border-amber-500'
-                                : 'bg-surface-container border-outline-variant/30'
-                          } ${day.isToday ? 'ring-2 ring-primary/40 ring-offset-1 ring-offset-surface-container-lowest' : ''}`}
-                        />
-                        <span className={`text-[9px] font-mono leading-none ${day.isToday ? 'text-primary font-bold' : 'text-outline'}`}>
-                          {day.isToday ? '今' : day.label.split('/')[1]}
-                        </span>
-                      </div>
-                    ))}
+                          key={day.key}
+                          className="flex flex-col items-center gap-1 shrink-0 min-w-[22px]"
+                          title={`${day.label}${day.goalMet ? ' · 已达成' : day.active ? ' · 已背词' : ' · 未打卡'}`}
+                        >
+                          <div
+                            className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border transition-all ${
+                              day.goalMet
+                                ? 'bg-emerald-500 border-emerald-600 shadow-2xs'
+                                : day.active
+                                  ? 'bg-amber-400 border-amber-500'
+                                  : 'bg-surface-container border-outline-variant/30'
+                            } ${day.isToday ? 'ring-2 ring-primary/50 ring-offset-2 ring-offset-surface-container-lowest' : ''}`}
+                          />
+                          <span className={`text-[9px] font-mono leading-none ${day.isToday ? 'text-primary font-bold' : 'text-outline'}`}>
+                            {day.isToday ? '今' : idx === 1 ? '昨' : day.label.split('/')[1]}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
 
                   {/* 勋章墙（点击展开） */}

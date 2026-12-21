@@ -38,6 +38,9 @@ export const SYNC_BLOB_KEYS = [
   'examcraft_vocab_folders',
   'examcraft_study_stats',
   'examcraft_vocab_plan',
+  'examcraft_vocab_achievements_v1',
+  'examcraft_daily_checkin_v1',
+  'examcraft_exam_countdown_v1',
   'examcraft_generator_session'
 ];
 
@@ -137,6 +140,11 @@ function applyCloudValue(key, value) {
     if (typeof value === 'string') {
       localStorage.setItem(key, value);
       snapshot.set(key, value);
+      if (key === 'examcraft_vocab_achievements_v1') {
+        window.dispatchEvent(new CustomEvent('examcraft-vocab-achievements-updated'));
+      } else if (key === 'examcraft_daily_checkin_v1' || key === 'examcraft_exam_countdown_v1') {
+        window.dispatchEvent(new CustomEvent('examcraft-user-progress-updated'));
+      }
     }
   } catch (err) {
     console.warn(`[blobSync] 应用云端数据失败 (${key}):`, err);
