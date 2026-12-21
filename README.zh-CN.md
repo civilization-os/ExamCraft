@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/Release-v2.4.0-blue.svg?logo=github" alt="Release v2.4.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/Release-v2.5.0-blue.svg?logo=github" alt="Release v2.5.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0022 移动端优先四阶段重构与 PWA 独立壳 (v2.4.0) 🆕
+### 0.0023 今日书桌 Bento 工作台与背词精读增强 (v2.5.0) 🆕
+- **全新「今日书桌」主页（`DashboardView.jsx` / `CourseBookPageView.jsx`）**：彻底告别旧版静态统计看板，PC 端采用「继续学习主卡（支持书签/续读一键进书页或互动课堂）+ 今日清单（背词进度 / 错题待重做 / 临时生词箱）+ 考场封卷待续 + 最近常看小书封」Bento 布局；手机端重排为首屏续学大按钮 + 2×2 拇指宫格。移除重复的「AI 引擎就绪」横幅，保留管理员专属 Token 热力图。
+- **例句朗读、明确退出与防误触查词（`VocabularyFlashcardsView.jsx` / `SentenceWordInspector.jsx` / `useVocabularyStore.js` / `api-router.js`）**：真题例句支持自然语速 `朗读 / 停止`（切词自动停）；学习态补齐显眼 **`← 返回词库`** 按钮与 `Esc` 退出；扩展 `POST /api/model/lookup-word` 输出 **`inContextMeaning`（句内含义）**，支持**桌面悬停 3 秒 / 手机二段点击确认**查词小窗（跳过当前背诵目标词避免剧透），并新增跨词单的 **`临时生词箱`** 分类支持一键 `移入词表` 或 `移除`。
+
+### 0.0022 移动端优先四阶段重构与 PWA 独立壳 (v2.4.0)
 - **PWA 桌面图标与独立启动壳（`public/manifest.webmanifest` / `public/sw.js` / `index.html`）**：补齐 `192/512/maskable/apple-touch-icon` 图标与极简壳资源 Service Worker（不拦截 `/api/*` 与 `/classroom/*`），并随浅/深色自动联动手机状态栏 `theme-color`。
 - **单屏注册/登录与公共底部抽屉（`AuthView.jsx` / `MobileBottomSheet.jsx`）**：手机端隐藏桌面大型展示轮播，提供 `44px+` 触控输入框与主按钮；新增轻量 `MobileBottomSheet` 统一承接 `< sm` 底部滑出交互。
 - **刷书/视频课分段切换（`CourseBookPageView.jsx` / `OpenMaicClassroomCard.jsx` / `CoursesView.jsx` / `SubjectBookShelfCard.jsx`）**：`< lg` 提供 **`精讲正文 | 互动课堂`** 分段切换且通过 CSS 保活 iframe 不丢进度；互动课堂适配手机可视高度防底部导航误触；优化书架横滑与书封章数防遮挡。

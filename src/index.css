@@ -273,6 +273,17 @@ math-field::part(menu-toggle) {
   animation: exam-submit-progress-sweep 1.35s ease-in-out infinite;
 }
 
+@keyframes ec-dwell-fill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+.ec-dwell-underline {
+  animation-name: ec-dwell-fill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
 /* English Exam Vocab Highlight in Reading & Prompts */
 .exam-vocab-highlight {
   background-color: rgba(245, 158, 11, 0.16);

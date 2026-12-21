@@ -1,455 +1,775 @@
-import React from 'react';
+import React, { useMemo, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { APP_VERSION } from '../config/version';
 import { authFetch, getToken } from '../utils/auth';
+import { getThemeForSubject, LEGACY_DEMO_BOOK_IDS, normalizeCourseBook } from '../data/subjectBooks';
+import { getLeitnerBoxSummary } from '../utils/mistakeEbbinghaus';
+import { useVocabularyStore } from '../stores/useVocabularyStore';
+import { playPaperSlideSound } from '../utils/tactileSound';
 
 const TOKEN_DAY_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric' });
+const LEGACY_DEMO_BOOK_SET = new Set(LEGACY_DEMO_BOOK_IDS);
 
-export default function DashboardView({ onNavigate, papers, onStartExam, currentUser = null }) {
+function getGreetingByHour() {
+  const hour = new Date().getHours();
+  if (hour < 6) return '夜深了';
+  if (hour < 12) return '早上好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+}
+
+function loadCourseBooks() {
+  try {
+    const raw = localStorage.getItem('examcraft_subject_books_v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((b) => b && !LEGACY_DEMO_BOOK_SET.has(b.id))
+      .map(normalizeCourseBook);
+  } catch {
+    return [];
+  }
+}
+
+function getBookProgress(book) {
+  const chapters = Array.isArray(book?.chapters) ? book.chapters : [];
+  let total = 0;
+  let done = 0;
+  chapters.forEach((ch) => {
+    const topics = Array.isArray(ch?.topics) ? ch.topics : [];
+    total += topics.length;
+    done += topics.filter((tp) => tp?.completed || tp?.mastery === 'mastered').length;
+  });
+  return { done, total, percent: total > 0 ? Math.round((done / total) * 100) : 0 };
+}
+
+function getBookMarkerLabel(book) {
+  if (book?.bookmark?.label) return { type: 'bookmark', label: `书签 ${book.bookmark.label}`, title: book.bookmark.topicTitle || '' };
+  if (book?.lastRead?.label) return { type: 'lastRead', label: `续读 ${book.lastRead.label}`, title: book.lastRead.topicTitle || '' };
+  return null;
+}
+
+export default function DashboardView({ onNavigate, papers = [], onStartExam, currentUser = null }) {
   const isAdmin = currentUser?.role === 'admin';
-  const [modelStatus, setModelStatus] = React.useState(null);
+  const [modelStatus, setModelStatus] = useState(null);
+  const [books, setBooks] = useState(loadCourseBooks);
 
-  React.useEffect(() => {
+  // Pull real vocab progress & inbox count straight from Zustand store
+  const vocabWords = useVocabularyStore((s) => s.words);
+  const vocabStudyStats = useVocabularyStore((s) => s.studyStats);
+  const vocabStudyPlan = useVocabularyStore((s) => s.studyPlan);
+  const loadCoreWords = useVocabularyStore((s) => s.loadCoreWords);
+  const setVocabCategory = useVocabularyStore((s) => s.setActiveCategory);
+
+  useEffect(() => {
+    loadCoreWords();
+  }, [loadCoreWords]);
+
+  useEffect(() => {
+    const onBooksUpdated = () => setBooks(loadCourseBooks());
+    window.addEventListener('examcraft-subject-books-updated', onBooksUpdated);
+    return () => window.removeEventListener('examcraft-subject-books-updated', onBooksUpdated);
+  }, []);
+
+  // Only poll model status when admin needs the token/wallet card
+  useEffect(() => {
+    if (!isAdmin) return undefined;
     let active = true;
-    let requestPending = false;
+    let pending = false;
     const refresh = () => {
-      if (requestPending) return;
-      requestPending = true;
+      if (pending) return;
+      pending = true;
       const req = getToken() ? authFetch('/api/model/status') : fetch('/api/model/status');
       req
         .then((res) => res.json())
         .then((data) => { if (active && data.success) setModelStatus(data); })
         .catch(() => {})
-        .finally(() => { requestPending = false; });
+        .finally(() => { pending = false; });
     };
     refresh();
-    const intervalId = window.setInterval(refresh, 15_000);
-    const onVisibilityChange = () => { if (document.visibilityState === 'visible') refresh(); };
+    const id = window.setInterval(refresh, 15_000);
     window.addEventListener('examcraft-model-config-updated', refresh);
-    window.addEventListener('examcraft-auth-changed', refresh);
-    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       active = false;
-      window.clearInterval(intervalId);
+      window.clearInterval(id);
       window.removeEventListener('examcraft-model-config-updated', refresh);
-      window.removeEventListener('examcraft-auth-changed', refresh);
-      document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [currentUser?.id, currentUser?.role]);
+  }, [isAdmin]);
 
-  // Dynamically compute stats from actual papers, submissions, and mistake notebook
-  const submissions = React.useMemo(() => {
+  const submissions = useMemo(() => {
     try {
       const raw = localStorage.getItem('examcraft_submissions');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch {}
-    return [];
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   }, []);
 
-  const notebookItems = React.useMemo(() => {
+  const savedHistoryCount = useMemo(
+    () => submissions.filter((s) => Boolean(s?.savedToHistory)).length,
+    [submissions]
+  );
+
+  const notebookItems = useMemo(() => {
     try {
       const raw = localStorage.getItem('examcraft_notebook_data');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed.items)) return parsed.items;
-      }
-    } catch {}
-    return [];
+      const parsed = raw ? JSON.parse(raw) : {};
+      return Array.isArray(parsed?.items) ? parsed.items : [];
+    } catch {
+      return [];
+    }
   }, []);
 
-  const avgScore = submissions.length > 0
-    ? (submissions.reduce((acc, s) => acc + (s.score || 0), 0) / submissions.length).toFixed(1)
-    : null;
+  const mistakeSummary = useMemo(() => getLeitnerBoxSummary(notebookItems), [notebookItems]);
 
+  const vocabSummary = useMemo(() => {
+    const dailyTarget = vocabStudyPlan?.dailyTarget || 30;
+    const todayReviewed = vocabStudyStats?.todayReviewed || 0;
+    const inboxCount = (vocabWords || []).filter((w) => w.tags?.includes('inbox_temp')).length;
+    const dueCount = (vocabWords || []).filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length;
+    const percent = Math.min(100, Math.round((todayReviewed / Math.max(1, dailyTarget)) * 100));
+    return { dailyTarget, todayReviewed, inboxCount, dueCount, percent };
+  }, [vocabWords, vocabStudyPlan, vocabStudyStats]);
+
+  // Prioritize the book with the most recent reading activity (bookmark or lastRead), then first book
+  const sortedBooks = useMemo(() => {
+    return [...books].sort((a, b) => {
+      const ta = Math.max(Number(a?.lastRead?.updatedAt) || 0, Number(a?.bookmark?.updatedAt) || 0);
+      const tb = Math.max(Number(b?.lastRead?.updatedAt) || 0, Number(b?.bookmark?.updatedAt) || 0);
+      return tb - ta;
+    });
+  }, [books]);
+
+  const primaryBook = sortedBooks[0] || null;
+  const primaryBookProgress = useMemo(() => (primaryBook ? getBookProgress(primaryBook) : null), [primaryBook]);
+  const primaryBookMarker = useMemo(() => (primaryBook ? getBookMarkerLabel(primaryBook) : null), [primaryBook]);
+
+  // Sort papers so sealed/in-progress come first
+  const priorityPapers = useMemo(() => {
+    const rank = (p) => (p?.status === '已封卷' ? 0 : p?.status === '考试中' ? 1 : 2);
+    return [...(papers || [])].sort((a, b) => rank(a) - rank(b)).slice(0, 3);
+  }, [papers]);
+
+  const sealedCount = useMemo(
+    () => (papers || []).filter((p) => p?.status === '已封卷' || p?.status === '考试中').length,
+    [papers]
+  );
+
+  // Admin token calendar helpers
   const calendarData = modelStatus?.recentDays || [];
-  const calendarWeeks = React.useMemo(() => {
+  const calendarWeeks = useMemo(() => {
     if (calendarData.length === 0) return [];
     const firstWeekday = (new Date(`${calendarData[0].date}T00:00:00Z`).getUTCDay() + 6) % 7;
     const cells = [...Array(firstWeekday).fill(null), ...calendarData];
     const weeks = [];
-    for (let index = 0; index < cells.length; index += 7) weeks.push(cells.slice(index, index + 7));
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
     return weeks;
   }, [calendarData]);
-  const tokenValues = calendarData.map((day) => Number(day.tokens) || 0).filter((tokens) => tokens > 0).sort((a, b) => a - b);
-  const tokenThresholds = [0.25, 0.5, 0.75].map((ratio) => tokenValues[Math.floor((tokenValues.length - 1) * ratio)] || 0);
-  const yearTokens = calendarData.reduce((total, day) => total + (Number(day.tokens) || 0), 0);
-  const activeDays = calendarData.filter((day) => Number(day.tokens) > 0).length;
+  const tokenValues = calendarData.map((d) => Number(d.tokens) || 0).filter((t) => t > 0).sort((a, b) => a - b);
+  const tokenThresholds = [0.25, 0.5, 0.75].map((r) => tokenValues[Math.floor((tokenValues.length - 1) * r)] || 0);
+  const yearTokens = calendarData.reduce((acc, d) => acc + (Number(d.tokens) || 0), 0);
+  const activeDays = calendarData.filter((d) => Number(d.tokens) > 0).length;
 
-  const stats = [
-    {
-      label: '库中总试卷数',
-      value: `${papers.length} 份`,
-      icon: 'description',
-      color: 'text-primary',
-      change: '涵盖真题克隆与智能组卷'
-    },
-    {
-      label: '自动核对平均得分',
-      value: avgScore === null ? '—' : `${avgScore} 分`,
-      icon: 'military_tech',
-      color: 'text-primary',
-      change: submissions.length > 0 ? `基于 ${submissions.length} 次交卷记录` : '完成首次模考后显示'
-    },
-    {
-      label: '错题收录与攻坚',
-      value: `${notebookItems.length} 题`,
-      icon: 'warning',
-      color: 'text-tertiary',
-      change: '支持靶向变式组卷'
-    },
-    {
-      label: '已完成模考总数',
-      value: `${submissions.length} 次`,
-      icon: 'fact_check',
-      color: 'text-secondary',
-      change: '历次作答均可回溯'
-    }
-  ];
+  const openBook = (book, { videoTab = false } = {}) => {
+    playPaperSlideSound();
+    try {
+      if (book?.id) sessionStorage.setItem('examcraft_active_course_book_id', book.id);
+      if (videoTab) sessionStorage.setItem('examcraft_course_mobile_tab', 'video');
+      else sessionStorage.removeItem('examcraft_course_mobile_tab');
+    } catch {}
+    onNavigate?.('courses');
+  };
+
+  const openVocabCategory = (categoryKey) => {
+    setVocabCategory(categoryKey);
+    onNavigate?.('vocabulary');
+  };
+
+  const displayName = currentUser?.nickname || currentUser?.username || '同学';
+  const greeting = getGreetingByHour();
 
   return (
-    <div className="flex flex-col w-full pb-16">
-      <div className="w-full min-w-0 max-w-[1400px] mx-auto px-3 sm:px-margin-desktop py-4 sm:py-space-xl flex flex-col gap-6 sm:gap-space-2xl">
-        {/* Welcome Hero Banner */}
-        <section className="bg-surface-container-lowest rounded-2xl p-4 sm:p-space-xl shadow-sm border border-outline-variant/30 relative overflow-hidden flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-space-xl">
-          <div className="space-y-space-xs z-10 max-w-2xl">
-            <div className="inline-flex items-center gap-space-xs px-2.5 py-0.5 rounded-full bg-primary-fixed text-primary font-label-mono text-label-mono">
-              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              <span>EXAMCRAFT AI WORKBENCH {APP_VERSION.toUpperCase()}</span>
-            </div>
-            <h1 className="font-headline-xl text-[26px] leading-8 sm:text-headline-xl text-on-surface font-semibold tracking-tight">
-              从组卷、模考到错题复盘
+    <div className="flex min-w-0 flex-col w-full pb-20 lg:pb-10">
+      <div className="w-full min-w-0 max-w-[1360px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 sm:pt-7 space-y-4 sm:space-y-6">
+        {/* 1. Calm Personal Study Desk Greeting Bar */}
+        <header className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-[20px] sm:text-[26px] font-bold tracking-tight text-on-surface leading-tight truncate">
+              {greeting}，{displayName}
             </h1>
-            <p className="font-body-lg text-body-lg text-on-surface-variant">
-              导入试卷或生成练习，进入考场作答；交卷后查看得分与逐题反馈，再把错题加入题集继续练习。
+            <p className="text-xs sm:text-[13px] text-on-surface-variant mt-0.5 flex items-center gap-2 truncate">
+              {currentUser?.targetExam ? (
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-secondary shrink-0" aria-hidden="true" />
+                  <span className="truncate">{currentUser.targetExam}</span>
+                </span>
+              ) : (
+                <span>刷书 · 互动视频课 · 背单词 · 刷卷复盘</span>
+              )}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 min-[420px]:grid-cols-2 md:flex gap-2 sm:gap-space-sm z-10 shrink-0">
-            <motion.button
-              type="button"
-              onClick={() => onNavigate('exam-generator')}
-              whileHover={{ y: -1, scale: 1.015 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: 'spring', bounce: 0.2 }}
-              className="px-space-xl py-3 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-headline-sm text-headline-sm shadow-md transition-colors cursor-pointer flex items-center gap-2 justify-center"
-            >
-              <span className="material-symbols-outlined text-[20px]">add_circle</span>
-              <span>进入智能组卷</span>
-            </motion.button>
-            <motion.button
-              type="button"
-              onClick={() => onNavigate('question-bank')}
-              whileHover={{ y: -1, scale: 1.015 }}
-              whileTap={{ scale: 0.96 }}
-              transition={{ type: 'spring', bounce: 0.2 }}
-              className="px-space-lg py-3 rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface font-headline-sm text-headline-sm transition-colors cursor-pointer flex items-center gap-2 justify-center border border-outline-variant/30"
-            >
-              <span className="material-symbols-outlined text-[20px]">warning</span>
-              <span>复盘错题本</span>
-            </motion.button>
-          </div>
-        </section>
+          {/* Mobile compact CTA */}
+          <button
+            type="button"
+            onClick={() => onNavigate?.('exam-generator')}
+            className="sm:hidden shrink-0 inline-flex items-center gap-1 h-9 px-3 rounded-xl bg-primary text-on-primary text-xs font-semibold shadow-xs active:scale-95 transition cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add_circle</span>
+            <span>组卷</span>
+          </button>
 
-        {/* Stats 4 Cards */}
-        <section className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-space-md">
-          {stats.map((s) => (
-            <motion.div
-              key={s.label}
-              whileHover={{ y: -2 }}
-              transition={{ type: 'spring', bounce: 0.15 }}
-              className="min-w-0 bg-surface-container-lowest p-3 sm:p-space-lg rounded-xl shadow-sm hover:shadow-md border border-outline-variant/30 flex flex-col justify-between transition-shadow"
+          {/* Desktop subtle quick pills */}
+          <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate?.('courses')}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface-container-lowest hover:bg-surface-container border border-outline-variant/35 text-xs font-medium text-on-surface transition-colors cursor-pointer"
             >
-              <div className="flex items-center justify-between">
-                <span className="min-w-0 font-label-md text-[11px] leading-tight sm:text-label-md text-on-surface-variant">{s.label}</span>
-                <span className={`material-symbols-outlined text-[20px] sm:text-[24px] ${s.color}`}>{s.icon}</span>
-              </div>
-              <div className="mt-2 sm:mt-space-md">
-                <p className="font-headline-xl text-[23px] leading-7 sm:text-headline-xl font-bold text-on-surface font-mono">{s.value}</p>
-                <p className="font-label-sm text-label-sm text-on-surface-variant mt-1 flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                  {s.change}
-                </p>
-              </div>
-            </motion.div>
-          ))}
-        </section>
-
-        {isAdmin ? (
-        <section className="min-w-0 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-3 sm:p-space-lg shadow-sm" aria-label="AI Token 用量">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-[22px]">token</span>
-              <div>
-                <h2 className="font-headline-sm text-headline-sm font-semibold text-on-surface">平台 AI 用量与钱包监控</h2>
-                <p className="text-label-sm text-on-surface-variant">管理员专属全局调用统计 · 每 15 秒更新</p>
-              </div>
-            </div>
-            <button type="button" onClick={() => onNavigate('admin')} className="text-label-sm text-primary hover:underline cursor-pointer">前往管理后台配置 →</button>
-          </div>
-          <div className="mt-space-md grid grid-cols-2 lg:grid-cols-5 gap-2">
-            {[
-              ['今日 Token', modelStatus?.today ? Number(modelStatus.today.tokens || 0).toLocaleString() : '读取中…'],
-              ['今日输入 / 输出', modelStatus?.today ? `${Number(modelStatus.today.inputTokens || 0).toLocaleString()} / ${Number(modelStatus.today.outputTokens || 0).toLocaleString()}` : '—'],
-              ['今日费用估算', modelStatus?.today?.pricedCalls ? `¥${Number(modelStatus.today.estimatedCostCny || 0).toFixed(4)}` : '暂无单价'],
-              ['累计 Token', modelStatus?.allTime ? Number(modelStatus.allTime.tokens || 0).toLocaleString() : '读取中…'],
-              ['累计费用估算', modelStatus?.allTime?.pricedCalls ? `¥${Number(modelStatus.allTime.estimatedCostCny || 0).toFixed(4)}` : '暂无单价']
-            ].map(([label, value]) => (
-              <div key={label} className="min-w-0 rounded-lg bg-surface-container-low px-3 py-2.5">
-                <p className="truncate text-label-sm text-on-surface-variant">{label}</p>
-                <p className="mt-1 truncate font-label-mono text-body-md font-bold text-on-surface" title={value}>{value}</p>
-              </div>
-            ))}
-          </div>
-          <div className="mt-space-lg border-t border-outline-variant/20 pt-space-md">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-label-md font-semibold text-on-surface">近一年 Token 日历</h3>
-                <p className="mt-0.5 text-label-sm text-on-surface-variant">
-                  {modelStatus ? `${yearTokens.toLocaleString()} tokens · ${activeDays} 天有调用` : '正在读取每日用量…'}
-                </p>
-              </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-on-surface-variant" aria-label="颜色越深，Token 消耗越多">
-                <span>少</span>
-                {['bg-surface-container-high', 'bg-emerald-200 dark:bg-emerald-950/80', 'bg-emerald-400 dark:bg-emerald-800', 'bg-emerald-600 dark:bg-emerald-600', 'bg-emerald-800 dark:bg-emerald-400'].map((color) => (
-                  <span key={color} className={`h-3 w-3 rounded-[3px] border border-outline-variant/30 ${color}`} />
-                ))}
-                <span>多</span>
-              </div>
-            </div>
-            {calendarWeeks.length > 0 ? (
-              <div className="overflow-x-auto pb-1">
-                <div className="min-w-[790px]">
-                  <div className="mb-1 grid grid-flow-col auto-cols-[12px] gap-[3px] pl-7 text-[10px] text-on-surface-variant">
-                    {calendarWeeks.map((week, weekIndex) => {
-                      const firstDate = week.find(Boolean)?.date;
-                      const monthStart = week.find((day) => day?.date.endsWith('-01'))?.date;
-                      const nextMonthSoon = calendarWeeks.slice(1, 4).some((w) => w.some((d) => d?.date.endsWith('-01')));
-                      const labelDate = monthStart || (weekIndex === 0 && !nextMonthSoon ? firstDate : null);
-                      return <span key={`month-${weekIndex}`} className="overflow-visible whitespace-nowrap">{labelDate ? `${Number(labelDate.slice(5, 7))}月` : ''}</span>;
-                    })}
-                  </div>
-                  <div className="flex gap-[3px]">
-                    <div className="mr-1 grid grid-rows-7 gap-[3px] text-[10px] leading-3 text-on-surface-variant">
-                      {['一', '', '三', '', '五', '', '日'].map((label, index) => <span key={`weekday-${index}`} className="h-3 w-5">{label}</span>)}
-                    </div>
-                    <div className="grid grid-flow-col grid-rows-7 auto-cols-[12px] gap-[3px]">
-                      {calendarWeeks.flatMap((week, weekIndex) => week.map((day, dayIndex) => {
-                        if (!day) return <span key={`empty-${weekIndex}-${dayIndex}`} className="h-3 w-3" aria-hidden="true" />;
-                        const tokens = Number(day.tokens) || 0;
-                        const level = tokens === 0 ? 0 : tokens <= tokenThresholds[0] ? 1 : tokens <= tokenThresholds[1] ? 2 : tokens <= tokenThresholds[2] ? 3 : 4;
-                        const shades = ['bg-surface-container-high', 'bg-emerald-200 dark:bg-emerald-950/80', 'bg-emerald-400 dark:bg-emerald-800', 'bg-emerald-600 dark:bg-emerald-600', 'bg-emerald-800 dark:bg-emerald-400'];
-                        const dateLabel = TOKEN_DAY_FORMATTER.format(new Date(`${day.date}T00:00:00Z`));
-                        return <span key={day.date} className={`h-3 w-3 rounded-[3px] border border-outline-variant/30 ${shades[level]}`} title={`${dateLabel} · ${tokens.toLocaleString()} tokens · ${day.calls || 0} 次调用`} aria-label={`${dateLabel}，${tokens.toLocaleString()} tokens`} />;
-                      }))}
-                    </div>
-                  </div>
-                  <p className="mt-2 text-[11px] text-on-surface-variant">颜色按有调用日期的 Token 消耗分布加深。历史从已有本机记录开始，之后按天持续保存。</p>
-                </div>
-              </div>
-            ) : <p className="py-6 text-center text-label-sm text-on-surface-variant">读取日历用量中…</p>}
-          </div>
-          {modelStatus?.model?.providerMode === 'deepseek-official' && (
-            <p className="mt-3 flex items-center gap-1.5 text-label-sm text-secondary">
-              <span className="material-symbols-outlined text-[16px]">account_balance_wallet</span>
-              DeepSeek 钱包 {modelStatus.balance?.balances?.find((item) => item.currency === 'CNY')
-                ? `¥${modelStatus.balance.balances.find((item) => item.currency === 'CNY').totalBalance.toFixed(2)}`
-                : (modelStatus.balanceError || '余额查询中')}
-            </p>
-          )}
-        </section>
-        ) : (
-        <section className="min-w-0 rounded-xl border border-outline-variant/30 bg-surface-container-lowest p-4 sm:p-space-lg shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3" aria-label="引擎就绪状态">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${modelStatus?.model?.hasApiKey ? 'bg-secondary/12 text-secondary' : 'bg-surface-container text-on-surface-variant'}`}>
-              <span className="material-symbols-outlined text-[22px]">neurology</span>
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-headline-sm text-sm sm:text-base font-semibold text-on-surface">
-                {modelStatus?.model?.hasApiKey ? `AI 智能考练引擎已就绪 (${modelStatus.model.modelName})` : '当前为纯本地离线解析模式'}
-              </h2>
-              <p className="text-xs text-on-surface-variant truncate">
-                {modelStatus?.model?.hasApiKey ? '平台已统一配置智能组卷、草稿助教与智能阅卷能力，无需个人额外配置密钥。' : '支持 0 Token 纯本地试卷解析与全真模考；如需开启 AI 批阅请联系管理员。'}
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button type="button" onClick={() => onNavigate('exam-generator')} className="px-3 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-semibold hover:bg-primary-container cursor-pointer transition-colors">
-              开始智能组卷
+              <span className="material-symbols-outlined text-[16px] text-primary" aria-hidden="true">auto_stories</span>
+              <span>书架</span>
             </button>
-            <button type="button" onClick={() => onNavigate('settings')} className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface text-xs font-semibold cursor-pointer transition-colors">
-              偏好设置
+            <button
+              type="button"
+              onClick={() => openVocabCategory('ebbinghaus_due')}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface-container-lowest hover:bg-surface-container border border-outline-variant/35 text-xs font-medium text-on-surface transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">style</span>
+              <span>背单词</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('question-bank')}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface-container-lowest hover:bg-surface-container border border-outline-variant/35 text-xs font-medium text-on-surface transition-colors cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px] text-rose-500" aria-hidden="true">warning</span>
+              <span>错题本</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate?.('exam-generator')}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs font-semibold shadow-xs transition-all active:scale-[0.98] cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[16px]" aria-hidden="true">add_circle</span>
+              <span>智能组卷</span>
             </button>
           </div>
-        </section>
-        )}
+        </header>
 
-        {/* Quick Launch & Recommendation Deck */}
-        <section className="grid grid-cols-1 lg:grid-cols-3 gap-space-xl">
-          {/* Recommended Exam */}
-          <div className="lg:col-span-2 bg-surface-container-lowest p-space-xl rounded-xl shadow-sm border border-outline-variant/30 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between pb-space-xs border-b border-surface-container">
-                <div className="flex items-center gap-2">
-                  <span className="material-symbols-outlined text-primary text-[20px]">recommend</span>
-                  <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
-                    最近试卷
-                  </h3>
+        {/* 2. Main Bento Row: Primary "Continue Learning" Card (2/3) + Today's Checklist (1/3) */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+          {/* Left Hero Bento: Continue Learning */}
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.25 }}
+            className="lg:col-span-7 xl:col-span-8 relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-surface-container-lowest via-surface-container-lowest to-primary/[0.06] dark:from-surface-container-lowest dark:via-surface-container-lowest dark:to-primary/[0.12] border border-outline-variant/35 shadow-sm p-5 sm:p-7 flex flex-col justify-between gap-5"
+          >
+            {/* Ambient corner glow */}
+            <div className="pointer-events-none absolute -top-20 -right-20 w-64 h-64 rounded-full bg-primary/10 blur-3xl" aria-hidden="true" />
+
+            {primaryBook ? (
+              <>
+                <div className="relative z-10 flex items-start justify-between gap-4">
+                  <div className="min-w-0 space-y-2.5 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-semibold">
+                        <span className="material-symbols-outlined text-[13px]" aria-hidden="true">menu_book</span>
+                        <span>继续学习 · {primaryBook.subject}</span>
+                      </span>
+                      {primaryBookMarker && (
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold ${
+                          primaryBookMarker.type === 'bookmark'
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : 'bg-surface-container text-on-surface-variant'
+                        }`}>
+                          <span className={`material-symbols-outlined text-[12px] ${primaryBookMarker.type === 'bookmark' ? 'material-symbols-fill' : ''}`} aria-hidden="true">
+                            {primaryBookMarker.type === 'bookmark' ? 'bookmark' : 'history'}
+                          </span>
+                          <span>{primaryBookMarker.label}</span>
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <h2 className="text-xl sm:text-[26px] font-bold tracking-tight text-on-surface leading-snug line-clamp-2">
+                        《{primaryBook.title}》
+                      </h2>
+                      <p className="text-xs sm:text-sm text-on-surface-variant truncate">
+                        {primaryBookMarker?.title
+                          ? `上次停在：${primaryBookMarker.title}`
+                          : (primaryBook.subtitle || '点击即可回到书页大纲与配套互动视频课堂')}
+                      </p>
+                    </div>
+
+                    <div className="pt-1 max-w-md space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-on-surface-variant">
+                        <span>学习进度</span>
+                        <span className="tabular-nums font-semibold text-on-surface">
+                          {primaryBookProgress.done} / {primaryBookProgress.total} 节 · {primaryBookProgress.percent}%
+                        </span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-surface-container-high overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-primary transition-all duration-500"
+                          style={{ width: `${primaryBookProgress.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Mini decorative hardcover thumbnail on tablet/desktop */}
+                  <button
+                    type="button"
+                    onClick={() => openBook(primaryBook)}
+                    className={`hidden sm:flex shrink-0 w-[96px] h-[128px] rounded-xl bg-gradient-to-br ${getThemeForSubject(primaryBook.subject).coverClass} p-3 flex-col justify-between text-white shadow-lg border border-white/15 hover:-translate-y-0.5 transition-transform cursor-pointer relative overflow-hidden`}
+                    title={`打开《${primaryBook.title}》`}
+                  >
+                    <div className="absolute left-0 top-0 bottom-0 w-2 bg-black/20" aria-hidden="true" />
+                    <span className="text-[10px] font-mono opacity-85 truncate pl-1">{primaryBook.subject}</span>
+                    <span className="text-[12px] font-bold leading-snug line-clamp-3 text-left pl-1">{primaryBook.title}</span>
+                    <span className="material-symbols-outlined text-[16px] text-amber-200 self-end">auto_stories</span>
+                  </button>
                 </div>
+
+                {/* Primary Actions: thumb-friendly on mobile */}
+                <div className="relative z-10 grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => openBook(primaryBook)}
+                    className="h-11 sm:h-10 px-4 sm:px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]" aria-hidden="true">menu_book</span>
+                    <span>继续刷书</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openBook(primaryBook, { videoTab: true })}
+                    className="h-11 sm:h-10 px-4 sm:px-5 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/40 text-on-surface text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.98] cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px] text-primary" aria-hidden="true">play_circle</span>
+                    <span>看互动课堂</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('courses')}
+                    className="hidden sm:inline-flex items-center gap-1 px-2.5 h-10 text-xs font-medium text-on-surface-variant hover:text-primary transition-colors cursor-pointer"
+                  >
+                    <span>全部 {books.length} 本书册</span>
+                    <span className="material-symbols-outlined text-[15px]">chevron_right</span>
+                  </button>
+                </div>
+              </>
+            ) : (
+              /* Clean onboarding when user has no books yet */
+              <div className="relative z-10 flex flex-col justify-between gap-5 my-auto py-2">
+                <div className="space-y-2">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-primary/10 text-primary text-[11px] font-semibold">
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">auto_awesome</span>
+                    <span>开始你的学习书桌</span>
+                  </span>
+                  <h2 className="text-xl sm:text-2xl font-bold text-on-surface tracking-tight">
+                    放上第一本课程书册，或导入真题开练
+                  </h2>
+                  <p className="text-xs sm:text-sm text-on-surface-variant max-w-xl leading-relaxed">
+                    自习室支持 AI 联网生成标准教材大纲与互动视频课堂；考场支持 1:1 还原真题 PDF 与随题草稿推导。
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 sm:flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('courses')}
+                    className="h-11 sm:h-10 px-4 sm:px-5 rounded-xl bg-primary hover:bg-primary-container text-on-primary text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">library_add</span>
+                    <span>去建课程书</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate?.('exam-generator')}
+                    className="h-11 sm:h-10 px-4 sm:px-5 rounded-xl bg-surface-container-low hover:bg-surface-container border border-outline-variant/40 text-on-surface text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px] text-primary">add_circle</span>
+                    <span>智能组卷</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </motion.div>
+
+          {/* Right Bento (PC): Today's Checklist */}
+          <div className="hidden lg:flex lg:col-span-5 xl:col-span-4 rounded-3xl bg-surface-container-lowest border border-outline-variant/35 shadow-sm p-6 flex-col justify-between gap-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">task_alt</span>
+                <h2 className="text-[15px] font-bold text-on-surface">今日清单</h2>
+              </div>
+              <span className="text-[11px] font-mono text-outline">每日清零</span>
+            </div>
+
+            <div className="space-y-2.5 flex-1 flex flex-col justify-center">
+              {/* Item 1: Vocab */}
+              <button
+                type="button"
+                onClick={() => openVocabCategory('ebbinghaus_due')}
+                className="w-full p-3.5 rounded-2xl bg-surface-container-low/80 hover:bg-surface-container border border-outline-variant/25 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-secondary/12 text-secondary flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">style</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-on-surface">背单词</span>
+                      <span className="font-mono tabular-nums text-[11px] font-semibold text-secondary">
+                        {vocabSummary.todayReviewed} / {vocabSummary.dailyTarget}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full rounded-full bg-surface-container-high overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-secondary transition-all duration-300"
+                        style={{ width: `${vocabSummary.percent}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-[18px] text-outline group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0">
+                  chevron_right
+                </span>
+              </button>
+
+              {/* Item 2: Mistakes due */}
+              <button
+                type="button"
+                onClick={() => onNavigate?.('question-bank')}
+                className="w-full p-3.5 rounded-2xl bg-surface-container-low/80 hover:bg-surface-container border border-outline-variant/25 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">alarm_on</span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-on-surface">错题复盘</div>
+                    <div className="text-[11px] text-on-surface-variant truncate tabular-nums">
+                      {mistakeSummary.dueCount > 0
+                        ? `今日待重做 ${mistakeSummary.dueCount} 题`
+                        : (notebookItems.length > 0 ? '今日待重做已清零' : '暂无收录错题')}
+                    </div>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-[18px] text-outline group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0">
+                  chevron_right
+                </span>
+              </button>
+
+              {/* Item 3: Temp vocab inbox */}
+              <button
+                type="button"
+                onClick={() => openVocabCategory('inbox_temp')}
+                className="w-full p-3.5 rounded-2xl bg-surface-container-low/80 hover:bg-surface-container border border-outline-variant/25 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer group"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                    <span className="material-symbols-outlined text-[19px]" aria-hidden="true">inbox</span>
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-on-surface">临时生词箱</div>
+                    <div className="text-[11px] text-on-surface-variant truncate tabular-nums">
+                      {vocabSummary.inboxCount > 0
+                        ? `${vocabSummary.inboxCount} 个例句生词待整理`
+                        : '查到的例句生词会收在这里'}
+                    </div>
+                  </div>
+                </div>
+                <span className="material-symbols-outlined text-[18px] text-outline group-hover:text-primary group-hover:translate-x-0.5 transition-all shrink-0">
+                  chevron_right
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Mobile 2x2 Quick Action Grid (Thumb-first, replaces stacked checklist) */}
+          <div className="lg:hidden grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => openVocabCategory('ebbinghaus_due')}
+              className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/35 shadow-2xs text-left flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="w-8 h-8 rounded-xl bg-secondary/12 text-secondary flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">style</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-secondary">
+                  {vocabSummary.todayReviewed}/{vocabSummary.dailyTarget}
+                </span>
+              </div>
+              <div>
+                <div className="text-[13px] font-bold text-on-surface">背单词</div>
+                <div className="text-[11px] text-on-surface-variant truncate">待复习 {vocabSummary.dueCount} 词</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate?.('question-bank')}
+              className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/35 shadow-2xs text-left flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="w-8 h-8 rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">alarm_on</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-rose-600 dark:text-rose-400">
+                  {mistakeSummary.dueCount}
+                </span>
+              </div>
+              <div>
+                <div className="text-[13px] font-bold text-on-surface">错题复盘</div>
+                <div className="text-[11px] text-on-surface-variant truncate">
+                  {mistakeSummary.dueCount > 0 ? `今日待重做 ${mistakeSummary.dueCount} 题` : '今日已清零'}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigate?.('paper-library')}
+              className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/35 shadow-2xs text-left flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="w-8 h-8 rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-300 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">description</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                  {sealedCount > 0 ? `${sealedCount} 待续` : papers.length}
+                </span>
+              </div>
+              <div>
+                <div className="text-[13px] font-bold text-on-surface">刷卷子</div>
+                <div className="text-[11px] text-on-surface-variant truncate">共 {papers.length} 份试卷</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openVocabCategory('inbox_temp')}
+              className="p-3.5 rounded-2xl bg-surface-container-lowest border border-outline-variant/35 shadow-2xs text-left flex flex-col justify-between gap-2 active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="w-8 h-8 rounded-xl bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]" aria-hidden="true">inbox</span>
+                </span>
+                <span className="font-mono tabular-nums text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                  {vocabSummary.inboxCount}
+                </span>
+              </div>
+              <div>
+                <div className="text-[13px] font-bold text-on-surface">临时生词箱</div>
+                <div className="text-[11px] text-on-surface-variant truncate">
+                  {vocabSummary.inboxCount > 0 ? '待移入或移除' : '暂无待整理'}
+                </div>
+              </div>
+            </button>
+          </div>
+        </section>
+
+        {/* 3. Secondary Bento Row: Recent Papers & Bookshelf Preview */}
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
+          {/* Exam Papers & Sealed Sessions */}
+          <div className="lg:col-span-7 rounded-2xl sm:rounded-3xl bg-surface-container-lowest border border-outline-variant/35 shadow-sm p-4 sm:p-6 flex flex-col gap-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">assignment</span>
+                <h2 className="text-[15px] font-bold text-on-surface">考场与待续试卷</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate?.('paper-library')}
+                className="text-xs font-medium text-primary hover:underline cursor-pointer"
+              >
+                全部试卷 →
+              </button>
+            </div>
+
+            {priorityPapers.length === 0 ? (
+              <div className="py-8 px-4 rounded-2xl bg-surface-container-low/60 border border-dashed border-outline-variant/35 text-center space-y-2.5 my-auto">
+                <span className="material-symbols-outlined text-[30px] text-outline" aria-hidden="true">description</span>
+                <p className="text-xs text-on-surface-variant">还没有导入或生成的试卷</p>
                 <button
                   type="button"
-                  onClick={() => onNavigate('paper-library')}
-                  className="text-label-md text-primary hover:underline cursor-pointer"
+                  onClick={() => onNavigate?.('exam-generator')}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold cursor-pointer"
                 >
-                  试卷库全部 &rarr;
+                  <span className="material-symbols-outlined text-[15px]">add_circle</span>
+                  <span>创建第一份试卷</span>
                 </button>
               </div>
-
-              <div className="mt-space-md space-y-space-md">
-                {papers.length === 0 ? (
-                  <div className="py-8 text-center flex flex-col items-center justify-center p-6 bg-surface-container-low rounded-xl border border-dashed border-outline-variant/30">
-                    <span className="material-symbols-outlined text-[32px] text-primary mb-2 opacity-80">note_add</span>
-                    <p className="text-body-md font-medium text-on-surface">暂无试卷</p>
-                    <p className="text-body-sm text-on-surface-variant mt-1 mb-4">
-                      进入「智能组卷」大厅快速导入真题或通过 Markdown 智能转卷生成第一份试卷。
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('exam-generator')}
-                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-on-primary font-label-md font-semibold text-center transition-all cursor-pointer shadow-xs"
-                    >
-                      立即智能组卷
-                    </button>
-                  </div>
-                ) : (
-                  papers.slice(0, 2).map((paper) => (
+            ) : (
+              <div className="space-y-2.5">
+                {priorityPapers.map((paper) => {
+                  const isSealed = paper.status === '已封卷';
+                  const isOngoing = paper.status === '考试中';
+                  return (
                     <div
                       key={paper.id}
-                      className="p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex items-center justify-between gap-3 group border border-outline-variant/20"
+                      className="p-3 sm:p-3.5 rounded-2xl bg-surface-container-low/75 hover:bg-surface-container border border-outline-variant/25 flex items-center justify-between gap-3 transition-colors"
                     >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-sans text-[11px] font-medium ${
-                            paper.status === '已封卷'
-                              ? 'bg-amber-500/15 text-amber-700 border border-amber-500/30'
-                              : paper.status === '考试中'
-                              ? 'bg-primary/10 text-primary border border-primary/20'
-                              : 'bg-surface-container-lowest text-primary border border-outline-variant/20'
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            isSealed
+                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                              : isOngoing
+                                ? 'bg-primary/12 text-primary'
+                                : 'bg-surface-container-highest text-on-surface-variant'
                           }`}>
-                            {paper.status === '已封卷' && <span className="material-symbols-outlined text-[13px]" aria-hidden="true">lock</span>}
-                            {paper.status === '已封卷' ? '已封卷 (封盘)' : paper.status === '考试中' ? '考试中' : paper.source}
+                            {isSealed && <span className="material-symbols-outlined text-[11px]">lock</span>}
+                            <span>{isSealed ? '已封卷' : isOngoing ? '考试中' : (paper.subject || paper.source || '试卷')}</span>
                           </span>
-                          <h4 className="font-headline-sm text-headline-sm text-on-surface group-hover:text-primary transition-colors font-semibold truncate">
+                          <h3 className="text-[13px] sm:text-sm font-semibold text-on-surface truncate">
                             {paper.title}
-                          </h4>
+                          </h3>
                         </div>
-                        <p className="text-body-sm text-on-surface-variant font-sans">
-                          共 {paper.questionCount} 题 · 满分 {paper.totalScore} 分 · {paper.secondsLeft !== undefined ? `剩余考时 ~${Math.ceil(paper.secondsLeft / 60)}m` : `建议 ${paper.duration} 分钟`}
+                        <p className="text-[11px] text-on-surface-variant tabular-nums truncate">
+                          {paper.questionCount} 题 · 满分 {paper.totalScore} 分 · {paper.secondsLeft !== undefined ? `剩 ~${Math.ceil(paper.secondsLeft / 60)} 分钟` : `建议 ${paper.duration} 分钟`}
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() => onStartExam(paper)}
-                        className={`shrink-0 px-3.5 py-1.5 rounded-lg text-white font-sans text-[12px] font-semibold shadow-xs group-hover:scale-105 transition-transform cursor-pointer ${
-                          paper.status === '已封卷'
+                        onClick={() => onStartExam?.(paper)}
+                        className={`shrink-0 h-9 px-3.5 rounded-xl text-xs font-semibold text-white transition-all active:scale-95 cursor-pointer ${
+                          isSealed
                             ? 'bg-amber-500 hover:bg-amber-600'
                             : 'bg-primary hover:bg-primary-container'
                         }`}
                       >
-                        {paper.status === '已封卷' ? '启封继续' : paper.status === '考试中' ? '继续考试' : '开考'}
+                        {isSealed ? '启封继续' : isOngoing ? '继续' : '开考'}
                       </button>
                     </div>
-                  ))
-                )}
+                  );
+                })}
               </div>
-            </div>
-
-            <div className="mt-space-lg p-space-sm bg-surface-container-lowest rounded-lg border border-outline-variant/20 flex items-center gap-2 text-body-sm text-on-surface-variant">
-              <span className="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">lightbulb</span>
-              <span>提示：你可以直接拖曳历年期末考试或真题 PDF 进「智能组卷」，快速完成全卷结构还原。</span>
-            </div>
+            )}
           </div>
 
-          {/* Quick Learning Path */}
-          <div className="bg-surface-container-lowest p-space-xl rounded-xl shadow-sm border border-outline-variant/30 flex flex-col justify-between">
-            <div className="space-y-space-md">
-              <div className="flex items-center gap-2 pb-space-xs border-b border-surface-container">
-                <span className="material-symbols-outlined text-secondary text-[20px]">track_changes</span>
-                <h3 className="font-headline-sm text-headline-sm font-semibold text-on-surface">
-                  答题概况
-                </h3>
+          {/* Bookshelf Mini Preview */}
+          <div className="lg:col-span-5 rounded-2xl sm:rounded-3xl bg-surface-container-lowest border border-outline-variant/35 shadow-sm p-4 sm:p-6 flex flex-col justify-between gap-3.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[20px] text-primary" aria-hidden="true">auto_stories</span>
+                <h2 className="text-[15px] font-bold text-on-surface">最近常看</h2>
               </div>
-
-              {submissions.length === 0 ? (
-                <div className="py-6 text-center text-on-surface-variant flex flex-col items-center justify-center">
-                  <span className="material-symbols-outlined text-[32px] text-outline mb-2">analytics</span>
-                  <p className="text-body-sm font-medium text-on-surface">暂无模考态势数据</p>
-                  <p className="text-[12px] text-on-surface-variant mt-1 leading-relaxed">
-                    完成考试并交卷后，这里会根据实际作答记录汇总答题情况。
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3 font-label-sm">
-                  <div>
-                    <div className="flex justify-between text-on-surface mb-1">
-                      <span>选择题答对率</span>
-                      <span className="font-mono text-secondary font-semibold">
-                        {Math.round(
-                          (submissions.flatMap((s) => s.questions || []).filter((q) => q.type?.includes('选择') && q.isCorrect).length /
-                            Math.max(1, submissions.flatMap((s) => s.questions || []).filter((q) => q.type?.includes('选择')).length)) * 100
-                        )}%
-                      </span>
-                    </div>
-                    <div className="w-full bg-surface-container h-2 rounded-full overflow-hidden">
-                      <div
-                        className="bg-secondary h-full rounded-full"
-                        style={{
-                          width: `${Math.round(
-                            (submissions.flatMap((s) => s.questions || []).filter((q) => q.type?.includes('选择') && q.isCorrect).length /
-                              Math.max(1, submissions.flatMap((s) => s.questions || []).filter((q) => q.type?.includes('选择')).length)) * 100
-                          )}%`
-                        }}
-                      ></div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-on-surface mb-1">
-                      <span>自动核对得分率</span>
-                      <span className="font-mono text-primary font-semibold">
-                        {Math.round(
-                          (submissions.reduce((acc, s) => acc + (s.score || 0), 0) /
-                            Math.max(1, submissions.reduce((acc, s) => acc + (s.totalScore || 100), 0))) * 100
-                        )}%
-                      </span>
-                    </div>
-                    <div className="w-full bg-surface-container h-2 rounded-full overflow-hidden">
-                      <div
-                        className="bg-primary h-full rounded-full"
-                        style={{
-                          width: `${Math.round(
-                            (submissions.reduce((acc, s) => acc + (s.score || 0), 0) /
-                              Math.max(1, submissions.reduce((acc, s) => acc + (s.totalScore || 100), 0))) * 100
-                          )}%`
-                        }}
-                      ></div>
-                    </div>
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => onNavigate?.('courses')}
+                className="text-xs font-medium text-primary hover:underline cursor-pointer"
+              >
+                去书架 ({books.length}) →
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('question-bank')}
-              className="mt-space-lg w-full py-2 rounded-lg bg-surface-container hover:bg-surface-container-high text-primary font-label-md font-semibold text-center transition-colors cursor-pointer"
-            >
-              查看错题本
-            </button>
+            {sortedBooks.length === 0 ? (
+              <div className="py-8 px-4 rounded-2xl bg-surface-container-low/60 border border-dashed border-outline-variant/35 text-center space-y-2 my-auto">
+                <span className="material-symbols-outlined text-[30px] text-outline">menu_book</span>
+                <p className="text-xs text-on-surface-variant">书架还没有课程书册</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2.5 sm:gap-3 my-auto">
+                {sortedBooks.slice(0, 3).map((book) => {
+                  const theme = getThemeForSubject(book.subject);
+                  const marker = getBookMarkerLabel(book);
+                  const prog = getBookProgress(book);
+                  return (
+                    <button
+                      key={book.id}
+                      type="button"
+                      onClick={() => openBook(book)}
+                      className={`group relative rounded-xl bg-gradient-to-br ${theme.coverClass} p-2.5 sm:p-3 aspect-[3/4] flex flex-col justify-between text-left text-white shadow-md border border-white/10 hover:-translate-y-0.5 active:scale-[0.98] transition-all cursor-pointer overflow-hidden`}
+                    >
+                      <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-black/20" aria-hidden="true" />
+                      <span className="text-[10px] font-mono opacity-85 truncate pl-1">{book.subject}</span>
+                      <div className="pl-1 space-y-1">
+                        <div className="text-[11px] sm:text-xs font-bold leading-snug line-clamp-3">
+                          {book.title}
+                        </div>
+                      </div>
+                      <div className="pl-1 flex items-center justify-between gap-1 text-[9.5px] font-mono text-amber-200/95">
+                        <span className="truncate">
+                          {marker ? marker.label : `${prog.percent}%`}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="pt-2.5 border-t border-outline-variant/20 flex items-center justify-between text-xs text-on-surface-variant">
+              <button
+                type="button"
+                onClick={() => onNavigate?.('paper-library')}
+                className="inline-flex items-center gap-1.5 hover:text-primary transition-colors cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px] text-emerald-600 dark:text-emerald-400">bookmark_added</span>
+                <span className="tabular-nums">已存历史档案 {savedHistoryCount} 条</span>
+              </button>
+              <span className="font-mono text-[11px] text-outline tabular-nums">
+                累计交卷 {submissions.length} 次
+              </span>
+            </div>
           </div>
         </section>
+
+        {/* 4. Admin-Only Platform AI Usage & Token Calendar */}
+        {isAdmin && (
+          <section className="min-w-0 rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-4 sm:p-6 shadow-xs" aria-label="管理员用量监控">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[19px] text-primary">monitoring</span>
+                <h2 className="text-sm font-bold text-on-surface">平台 AI 用量与钱包（管理员）</h2>
+              </div>
+              <button type="button" onClick={() => onNavigate?.('admin')} className="text-xs text-primary hover:underline cursor-pointer">
+                管理后台 →
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 lg:grid-cols-5 gap-2">
+              {[
+                ['今日 Token', modelStatus?.today ? Number(modelStatus.today.tokens || 0).toLocaleString() : '—'],
+                ['今日输入/输出', modelStatus?.today ? `${Number(modelStatus.today.inputTokens || 0).toLocaleString()} / ${Number(modelStatus.today.outputTokens || 0).toLocaleString()}` : '—'],
+                ['今日估算', modelStatus?.today?.pricedCalls ? `¥${Number(modelStatus.today.estimatedCostCny || 0).toFixed(4)}` : '—'],
+                ['累计 Token', modelStatus?.allTime ? Number(modelStatus.allTime.tokens || 0).toLocaleString() : '—'],
+                ['DeepSeek 钱包', modelStatus?.balance?.balances?.find((i) => i.currency === 'CNY')
+                  ? `¥${modelStatus.balance.balances.find((i) => i.currency === 'CNY').totalBalance.toFixed(2)}`
+                  : (modelStatus?.balanceError || '—')]
+              ].map(([label, value]) => (
+                <div key={label} className="min-w-0 rounded-xl bg-surface-container-low px-3 py-2">
+                  <p className="truncate text-[11px] text-on-surface-variant">{label}</p>
+                  <p className="mt-0.5 truncate font-mono text-xs sm:text-sm font-bold text-on-surface tabular-nums">{value}</p>
+                </div>
+              ))}
+            </div>
+            {calendarWeeks.length > 0 && (
+              <div className="mt-4 pt-3 border-t border-outline-variant/20 overflow-x-auto pb-1">
+                <div className="flex items-center justify-between mb-2 text-[11px] text-on-surface-variant">
+                  <span>近一年 Token 日历 · {yearTokens.toLocaleString()} tokens / {activeDays} 天</span>
+                </div>
+                <div className="min-w-[760px]">
+                  <div className="grid grid-flow-col grid-rows-7 auto-cols-[12px] gap-[3px]">
+                    {calendarWeeks.flatMap((week, wi) => week.map((day, di) => {
+                      if (!day) return <span key={`e-${wi}-${di}`} className="h-3 w-3" aria-hidden="true" />;
+                      const tokens = Number(day.tokens) || 0;
+                      const level = tokens === 0 ? 0 : tokens <= tokenThresholds[0] ? 1 : tokens <= tokenThresholds[1] ? 2 : tokens <= tokenThresholds[2] ? 3 : 4;
+                      const shades = ['bg-surface-container-high', 'bg-emerald-200 dark:bg-emerald-950/80', 'bg-emerald-400 dark:bg-emerald-800', 'bg-emerald-600 dark:bg-emerald-600', 'bg-emerald-800 dark:bg-emerald-400'];
+                      const dateLabel = TOKEN_DAY_FORMATTER.format(new Date(`${day.date}T00:00:00Z`));
+                      return <span key={day.date} className={`h-3 w-3 rounded-[3px] border border-outline-variant/30 ${shades[level]}`} title={`${dateLabel} · ${tokens.toLocaleString()} tokens`} />;
+                    }))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </div>
   );

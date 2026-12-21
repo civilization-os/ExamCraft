@@ -316,7 +316,16 @@ export default function CourseBookPageView({
     }
   }, [book?.id]);
   const [rightPanel, setRightPanel] = useState(null); // null | 'tutor' | 'notes'
-  const [mobileBookTab, setMobileBookTab] = useState('reading'); // 'reading' | 'video' (used only on < lg)
+  const [mobileBookTab, setMobileBookTab] = useState(() => {
+    try {
+      const requested = sessionStorage.getItem('examcraft_course_mobile_tab');
+      if (requested === 'video' || requested === 'reading') {
+        sessionStorage.removeItem('examcraft_course_mobile_tab');
+        return requested;
+      }
+    } catch {}
+    return 'reading';
+  }); // 'reading' | 'video' (used only on < lg)
 
   // 随堂互动、遮罩背诵与错题收录状态
   const [showExampleAnalysis, setShowExampleAnalysis] = useState(false);

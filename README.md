@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/Release-v2.4.0-blue.svg?logo=github" alt="Release v2.4.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/Release-v2.5.0-blue.svg?logo=github" alt="Release v2.5.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0.0022 Mobile-First Redesign & PWA App Shell (v2.4.0) 🆕
+### 0.0023 Today Bento Study Desk & Contextual Vocab (v2.5.0) 🆕
+- **Today Bento Study Desk (`DashboardView.jsx` / `CourseBookPageView.jsx`)**: Replaces the legacy v1.0 static stats dashboard with a personalized "Continue Learning" workbench featuring resume/bookmark hero cards (one-tap into book or mobile video classroom tab), daily checklist (vocab progress, due mistakes, temp vocab inbox), sealed exam priority queue, recent hardcover bookshelf preview, and a thumb-first 2×2 mobile quick grid. Retains the admin-only Token usage heatmap.
+- **Example Sentence TTS, Clear Exit & Smart Word Lookup (`VocabularyFlashcardsView.jsx` / `SentenceWordInspector.jsx` / `useVocabularyStore.js` / `api-router.js`)**: Adds natural-speed sentence audio playback with toggle stop and auto-cancel on card change; adds explicit `返回词库` buttons + `Esc` exit when studying; introduces a 3s desktop hover dwell / mobile two-tap confirmation mini dictionary card returning `inContextMeaning` via `POST /api/model/lookup-word` (skipping the target flashcard word itself to avoid spoilers); and adds a global **`临时生词箱`** (`inbox_temp`) category with inline move-to-folder and remove actions.
+
+### 0.0022 Mobile-First Redesign & PWA App Shell (v2.4.0)
 - **PWA App Shell & Icons (`public/manifest.webmanifest` / `public/sw.js` / `index.html`)**: Adds 192/512/maskable/Apple touch icons, minimal shell-only service worker (never caches `/api/*` or `/classroom/*`), and dynamic `theme-color` syncing.
 - **Mobile-First Auth & Shared Bottom Sheet (`AuthView.jsx` / `MobileBottomSheet.jsx`)**: Hides the tall desktop showcase carousel on mobile for a crisp single-screen login/register card (`44px+` inputs & CTAs) and introduces a reusable bottom sheet component for `< sm` modals.
 - **Course Book `精讲正文 | 互动课堂` Switch (`CourseBookPageView.jsx` / `OpenMaicClassroomCard.jsx` / `CoursesView.jsx` / `SubjectBookShelfCard.jsx`)**: Keeps the OpenMAIC iframe mounted across tab switches to preserve playback progress, fits classroom height cleanly above the mobile bottom nav, and clears cover badge overlaps.

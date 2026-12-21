@@ -4966,6 +4966,7 @@ apiRouter.post('/model/lookup-word', async (req, res) => {
         phoneticUs: `/${cleanWord}/`,
         pos: '考研核心',
         definition: '考研英语真题高频核心词汇',
+        inContextMeaning: sentence ? '（未配置 AI 密钥，请前往设置启用后查看句内精准释义）' : '',
         contextTranslation: sentence ? '该词在真题句子语境中的核心考察切片。' : '',
         examInsight: '结合当前真题长难句语境把握其核心派生词与常见搭配。',
         examFrequency: 4
@@ -4987,7 +4988,8 @@ apiRouter.post('/model/lookup-word', async (req, res) => {
 4. 输出真实的国际英音音标与美音音标。
 5. 输出词根词缀构词助记（如：psycho- 心理 + -logist 专家学者）。
 6. 输出 1~2 个考研真题常考搭配或核心短语。
-7. 返回合法的单个 JSON 对象，不要包含 markdown 标记代码块：
+7. 结合上面的「真题例句语境参考」，用一句简洁自然的中文给出该词**在这句话里的具体含义**（字段名 inContextMeaning）。
+8. 返回合法的单个 JSON 对象，不要包含 markdown 标记代码块：
 {
   "word": "${cleanWord}",
   "phoneticUk": "/英音音标/",
@@ -4996,6 +4998,7 @@ apiRouter.post('/model/lookup-word', async (req, res) => {
     { "pos": "v.", "meaning": "标记，标注；在...上做记号；给...评分" },
     { "pos": "n.", "meaning": "记号，标记；分数，成绩" }
   ],
+  "inContextMeaning": "在这句话里表示：……",
   "mnemonic": "词根词缀助记",
   "collocation": "真题核心搭配",
   "examFrequency": 4
@@ -5033,6 +5036,7 @@ apiRouter.post('/model/lookup-word', async (req, res) => {
         pos: primaryPos,
         items: items,
         definition: definition,
+        inContextMeaning: String(parsed.inContextMeaning || '').trim(),
         mnemonic: parsed.mnemonic || '',
         collocation: parsed.collocation || '',
         examFrequency: parsed.examFrequency || 4

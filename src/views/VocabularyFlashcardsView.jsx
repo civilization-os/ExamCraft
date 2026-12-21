@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
 import { showAppToast } from '../utils/toast';
 import MobileBottomSheet from '../components/MobileBottomSheet';
+import SentenceWordInspector from '../components/SentenceWordInspector';
 
 export default function VocabularyFlashcardsView({ onNavigate }) {
   const {
@@ -22,6 +23,8 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     rateWord,
     addFolder,
     addWords,
+    removeWord,
+    moveWordToFolder,
     getFilteredWords,
     getCategoryCounts,
     getFolderCounts,
@@ -109,14 +112,20 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     setIsFlipped(false);
   }, [currentIndex, activeFolderId, activeCategory]);
 
-  // 音频发音 (Web Speech API)
-  const playPronunciation = useCallback((text, langType = 'us') => {
+  // 音频发音 (Web Speech API) — 再次点击同一按钮可停止播放
+  const playPronunciation = useCallback((text, langType = 'us', sourceKey = langType, rate = 0.88) => {
     if (!text || !window.speechSynthesis) return;
     try {
+      const wasSameActive = isPlayingAudio && activeVoiceType === sourceKey;
       window.speechSynthesis.cancel();
+      if (wasSameActive) {
+        setIsPlayingAudio(false);
+        setActiveVoiceType(null);
+        return;
+      }
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = langType === 'uk' ? 'en-GB' : 'en-US';
-      utterance.rate = 0.88;
+      utterance.rate = rate;
       utterance.pitch = 1.0;
 
       const voices = window.speechSynthesis.getVoices();
@@ -130,7 +139,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       }
 
       setIsPlayingAudio(true);
-      setActiveVoiceType(langType);
+      setActiveVoiceType(sourceKey);
       utterance.onend = () => {
         setIsPlayingAudio(false);
         setActiveVoiceType(null);
@@ -145,6 +154,23 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       setIsPlayingAudio(false);
       setActiveVoiceType(null);
     }
+  }, [isPlayingAudio, activeVoiceType]);
+
+  // 切词或离开页面时自动停止正在朗读的语音
+  useEffect(() => {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {}
+    setIsPlayingAudio(false);
+    setActiveVoiceType(null);
+  }, [currentWord?.id]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {}
+    };
   }, []);
 
   // 键盘快捷键监听
@@ -161,6 +187,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         }
         if (isStudyMode) {
           setIsStudyMode(false);
+          return;
+        }
+        if (viewPhase === 'studying') {
+          setViewPhase('home');
+          showToast('已返回词库主页');
           return;
         }
       }
@@ -291,6 +322,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
   const categories = [
     { key: 'all', label: '全部生词', icon: 'grid_view', count: counts.all },
+    { key: 'inbox_temp', label: '临时生词箱', icon: 'inbox', count: counts.inbox_temp || 0 },
     { key: 'ebbinghaus_due', label: '艾宾浩斯复盘 (待办)', icon: 'alarm', count: counts.ebbinghaus_due, alert: true },
     { key: 'kaoyan_core', label: '考研核心高频', icon: 'bookmark', count: counts.kaoyan_core },
     { key: 'ai_extracted', label: 'AI 错题提取生词', icon: 'auto_awesome', count: counts.ai_extracted },
@@ -577,8 +609,23 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5 flex-wrap">
-            {!isStudyMode && (
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+            {viewPhase === 'studying' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsStudyMode(false);
+                  setViewPhase('home');
+                  showToast('已返回词库主页');
+                }}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest hover:bg-surface-container text-xs font-semibold text-on-surface transition-all cursor-pointer shadow-2xs active:scale-[0.98]"
+              >
+                <span className="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                <span>返回词库</span>
+              </button>
+            )}
+
+            {!isStudyMode && viewPhase !== 'studying' && (
               <button
                 type="button"
                 onClick={handleExportPdf}
@@ -614,7 +661,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                 {isStudyMode ? 'fullscreen_exit' : 'bolt'}
               </span>
-              <span>{isStudyMode ? '退出沉浸复习 (Esc)' : '开始沉浸闪卡复习'}</span>
+              <span>{isStudyMode ? '退出沉浸 (Esc)' : (viewPhase === 'studying' ? '进入沉浸模式' : '开始沉浸闪卡复习')}</span>
             </button>
           </div>
         </div>
@@ -859,17 +906,56 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                                   {w.mastered ? '已掌握' : '待巩固'}
                                 </span>
                               </div>
-                              <p className="text-xs text-on-surface-variant mt-1 sm:pl-6 leading-relaxed">{w.definition}</p>
+                              <p className="text-xs text-on-surface-variant mt-1 sm:pl-6 leading-relaxed whitespace-pre-line">{w.definition}</p>
                             </div>
-                            <span
-                              className={`hidden sm:inline-block shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                                w.mastered
-                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                  : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                              }`}
-                            >
-                              {w.mastered ? '已掌握' : '待巩固'}
-                            </span>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {(activeCategory === 'inbox_temp' || w.tags?.includes('inbox_temp')) && (
+                                <>
+                                  <select
+                                    aria-label={`将 ${w.word} 移入词表`}
+                                    defaultValue=""
+                                    onChange={(e) => {
+                                      const targetId = e.target.value;
+                                      if (!targetId) return;
+                                      moveWordToFolder(w.id, targetId, true);
+                                      const targetName = folders.find((f) => f.id === targetId)?.name || '目标词表';
+                                      showToast(`已将「${w.word}」移入「${targetName}」`);
+                                      e.target.value = '';
+                                    }}
+                                    className="h-7 px-2 rounded-lg bg-primary/10 text-primary border border-primary/25 text-[11px] font-semibold cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+                                  >
+                                    <option value="">移入词表…</option>
+                                    {folders.map((f) => (
+                                      <option key={f.id} value={f.id}>{f.name}</option>
+                                    ))}
+                                  </select>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      removeWord(w.id);
+                                      showToast(`已移除「${w.word}」`);
+                                    }}
+                                    aria-label={`移除 ${w.word}`}
+                                    title="太简单或不需要，直接移除"
+                                    className="h-7 px-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-semibold inline-flex items-center gap-0.5 cursor-pointer transition-colors"
+                                  >
+                                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">delete</span>
+                                    <span>移除</span>
+                                  </button>
+                                </>
+                              )}
+                              <span
+                                className={`hidden sm:inline-block shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                  w.tags?.includes('inbox_temp')
+                                    ? 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                                    : w.mastered
+                                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                }`}
+                              >
+                                {w.tags?.includes('inbox_temp') ? '待整理' : (w.mastered ? '已掌握' : '待巩固')}
+                              </span>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1202,33 +1288,49 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 {/* 真题语境切片卡片 */}
                 {currentWord.contextSlice && (
                   <div className="mt-3 sm:mt-4 p-3 sm:p-4 rounded-2xl bg-primary/[0.04] border-l-4 border-primary shadow-2xs">
-                    <div className="flex items-center justify-between text-xs text-primary font-semibold mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[16px]" aria-hidden="true">book</span>
-                        <span>真题语境切片 ({currentWord.contextSlice.source})</span>
+                    <div className="flex items-center justify-between gap-2 text-xs text-primary font-semibold mb-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="material-symbols-outlined text-[16px] shrink-0" aria-hidden="true">book</span>
+                        <span className="truncate">真题语境切片 ({currentWord.contextSlice.source})</span>
                       </div>
-                      <span className="text-on-surface-variant font-mono text-[11px]">
-                        长难句难度 ★★★☆☆
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            playPronunciation(currentWord.contextSlice.sentence, 'us', 'sentence', 0.92);
+                          }}
+                          aria-label={activeVoiceType === 'sentence' && isPlayingAudio ? '停止朗读例句' : '朗读真题例句'}
+                          title={activeVoiceType === 'sentence' && isPlayingAudio ? '点击停止朗读' : '点击朗读整句真题例句'}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer active:scale-95 ${
+                            activeVoiceType === 'sentence' && isPlayingAudio
+                              ? 'bg-primary text-on-primary border-primary animate-pulse'
+                              : 'bg-surface-container-lowest/90 hover:bg-primary/10 text-primary border-primary/25'
+                          }`}
+                        >
+                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                            {activeVoiceType === 'sentence' && isPlayingAudio ? 'stop_circle' : 'volume_up'}
+                          </span>
+                          <span>{activeVoiceType === 'sentence' && isPlayingAudio ? '停止' : '朗读'}</span>
+                        </button>
+                        <span className="hidden sm:inline text-on-surface-variant font-mono text-[11px]">
+                          长难句难度 ★★★☆☆
+                        </span>
+                      </div>
                     </div>
 
-                    <p className="text-sm sm:text-base leading-relaxed text-on-surface font-serif select-text">
-                      "{(() => {
-                        const sentence = String(currentWord.contextSlice.sentence || '');
-                        const target = String(currentWord.word || '').trim();
-                        if (!target) return sentence;
-                        const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                        return sentence.split(new RegExp(`(${escaped})`, 'gi')).map((part, i) =>
-                          part.toLowerCase() === target.toLowerCase() ? (
-                            <mark key={i} className="bg-amber-200/90 text-amber-950 px-1 py-0.5 rounded font-semibold not-italic">
-                              {part}
-                            </mark>
-                          ) : (
-                            <span key={i}>{part}</span>
-                          )
-                        );
-                      })()}"
-                    </p>
+                    <SentenceWordInspector
+                      sentence={currentWord.contextSlice.sentence}
+                      highlightWord={currentWord.word}
+                      source={currentWord.contextSlice.source}
+                      translation={currentWord.contextSlice.translation}
+                      existingWords={words}
+                      onPlayWord={(wordText, accent, sourceKey) => playPronunciation(wordText, accent, sourceKey, 0.88)}
+                      onAddToInbox={(wordItem) => {
+                        addWords([wordItem], 'folder-default');
+                        showToast(`已将「${wordItem.word}」加入「临时生词箱」`);
+                      }}
+                    />
 
                     {showBackContent && (
                       <p className="text-xs text-on-surface-variant mt-2 font-sans select-text">
@@ -1318,10 +1420,10 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   <button
                     type="button"
                     onClick={() => { setIsStudyMode(false); setViewPhase('home'); }}
-                    className="text-[11px] text-on-surface-variant hover:text-primary font-medium cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-on-surface-variant hover:text-primary hover:bg-surface-container cursor-pointer transition-colors"
                   >
-                    <span className="sm:hidden">词库 · 可左右滑切词</span>
-                    <span className="hidden sm:inline">返回词库主页</span>
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">arrow_back</span>
+                    <span>返回词库</span>
                   </button>
                   <button
                     type="button"

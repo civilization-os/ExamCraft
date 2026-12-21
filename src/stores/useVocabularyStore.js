@@ -939,7 +939,9 @@ export const useVocabularyStore = create((set, get) => ({
         examFrequencyCount: item.examFrequencyCount || 5,
         examSource: item.examSource || 'AI智能提取',
         folderId: destFolder,
-        tags: ['kaoyan_core', 'ebbinghaus_due', 'ai_extracted'],
+        tags: Array.isArray(item.tags) && item.tags.length > 0
+          ? item.tags
+          : ['kaoyan_core', 'ebbinghaus_due', 'ai_extracted'],
         contextSlice: item.contextSlice || {
           source: '真题切片与语境例句',
           difficulty: 3,
@@ -985,9 +987,40 @@ export const useVocabularyStore = create((set, get) => ({
     } catch {}
   },
 
+  removeWord: (wordId) => {
+    const { words } = get();
+    const nextWords = words.filter((w) => w.id !== wordId);
+    set({ words: nextWords });
+    try {
+      localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(nextWords));
+    } catch {}
+  },
+
+  moveWordToFolder: (wordId, targetFolderId, graduateFromInbox = true) => {
+    if (!wordId || !targetFolderId) return;
+    const { words } = get();
+    const nextWords = words.map((w) => {
+      if (w.id !== wordId) return w;
+      const baseTags = Array.isArray(w.tags) ? w.tags : [];
+      const nextTags = graduateFromInbox
+        ? Array.from(new Set([...baseTags.filter((t) => t !== 'inbox_temp'), 'kaoyan_core', 'ebbinghaus_due']))
+        : baseTags;
+      return { ...w, folderId: targetFolderId, tags: nextTags };
+    });
+    set({ words: nextWords });
+    try {
+      localStorage.setItem(STORAGE_KEY_VOCAB, JSON.stringify(nextWords));
+    } catch {}
+  },
+
   getFilteredWords: () => {
     const { words, activeFolderId, activeCategory } = get();
     return words.filter((w) => {
+      // 临时生词箱跨词单全局可见，方便统一分拣或移除
+      if (activeCategory === 'inbox_temp') {
+        return Boolean(w.tags?.includes('inbox_temp'));
+      }
+
       // 文件夹过滤
       if (activeFolderId && w.folderId !== activeFolderId) {
         // 如果是默认生词本，显示全部或属于默认的
@@ -1020,6 +1053,7 @@ export const useVocabularyStore = create((set, get) => ({
 
     return {
       all: folderWords.length,
+      inbox_temp: words.filter((w) => w.tags?.includes('inbox_temp')).length,
       ebbinghaus_due: folderWords.filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length,
       kaoyan_core: folderWords.filter((w) => w.tags?.includes('kaoyan_core')).length,
       ai_extracted: folderWords.filter((w) => w.tags?.includes('ai_extracted')).length,
