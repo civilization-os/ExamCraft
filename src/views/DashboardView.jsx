@@ -1,10 +1,16 @@
 import React, { useMemo, useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { authFetch, getToken } from '../utils/auth';
-import { getThemeForSubject, LEGACY_DEMO_BOOK_IDS, normalizeCourseBook } from '../data/subjectBooks';
+import { BOOK_COVER_THEMES, getThemeForSubject, LEGACY_DEMO_BOOK_IDS, normalizeCourseBook } from '../data/subjectBooks';
 import { getLeitnerBoxSummary } from '../utils/mistakeEbbinghaus';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
+import { loadVocabAchievements } from '../utils/vocabAchievements';
 import { playPaperSlideSound } from '../utils/tactileSound';
+
+function resolveBookTheme(book) {
+  const key = book?.theme || getThemeForSubject(book?.subject);
+  return BOOK_COVER_THEMES[key] || BOOK_COVER_THEMES.indigo;
+}
 
 const TOKEN_DAY_FORMATTER = new Intl.DateTimeFormat('zh-CN', { timeZone: 'UTC', month: 'long', day: 'numeric' });
 const LEGACY_DEMO_BOOK_SET = new Set(LEGACY_DEMO_BOOK_IDS);
@@ -54,6 +60,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
   const isAdmin = currentUser?.role === 'admin';
   const [modelStatus, setModelStatus] = useState(null);
   const [books, setBooks] = useState(loadCourseBooks);
+  const [vocabAchieve, setVocabAchieve] = useState(loadVocabAchievements);
 
   // Pull real vocab progress & inbox count straight from Zustand store
   const vocabWords = useVocabularyStore((s) => s.words);
@@ -68,8 +75,13 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
 
   useEffect(() => {
     const onBooksUpdated = () => setBooks(loadCourseBooks());
+    const onAchieveUpdated = () => setVocabAchieve(loadVocabAchievements());
     window.addEventListener('examcraft-subject-books-updated', onBooksUpdated);
-    return () => window.removeEventListener('examcraft-subject-books-updated', onBooksUpdated);
+    window.addEventListener('examcraft-vocab-achievements-updated', onAchieveUpdated);
+    return () => {
+      window.removeEventListener('examcraft-subject-books-updated', onBooksUpdated);
+      window.removeEventListener('examcraft-vocab-achievements-updated', onAchieveUpdated);
+    };
   }, []);
 
   // Only poll model status when admin needs the token/wallet card
@@ -324,7 +336,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
                   <button
                     type="button"
                     onClick={() => openBook(primaryBook)}
-                    className={`hidden sm:flex shrink-0 w-[96px] h-[128px] rounded-xl bg-gradient-to-br ${getThemeForSubject(primaryBook.subject).coverClass} p-3 flex-col justify-between text-white shadow-lg border border-white/15 hover:-translate-y-0.5 transition-transform cursor-pointer relative overflow-hidden`}
+                    className={`hidden sm:flex shrink-0 w-[96px] h-[128px] rounded-xl bg-gradient-to-br ${resolveBookTheme(primaryBook).coverClass} p-3 flex-col justify-between text-white shadow-lg border border-white/15 hover:-translate-y-0.5 transition-transform cursor-pointer relative overflow-hidden`}
                     title={`打开《${primaryBook.title}》`}
                   >
                     <div className="absolute left-0 top-0 bottom-0 w-2 bg-black/20" aria-hidden="true" />
@@ -422,7 +434,14 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-on-surface">背单词</span>
+                      <span className="text-xs font-semibold text-on-surface flex items-center gap-1.5">
+                        <span>背单词</span>
+                        {vocabAchieve.streakDays > 0 && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-mono font-bold">
+                            连续{vocabAchieve.streakDays}天
+                          </span>
+                        )}
+                      </span>
                       <span className="font-mono tabular-nums text-[11px] font-semibold text-secondary">
                         {vocabSummary.todayReviewed} / {vocabSummary.dailyTarget}
                       </span>
@@ -506,7 +525,12 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
                 </span>
               </div>
               <div>
-                <div className="text-[13px] font-bold text-on-surface">背单词</div>
+                <div className="text-[13px] font-bold text-on-surface flex items-center gap-1">
+                  <span>背单词</span>
+                  {vocabAchieve.streakDays > 0 && (
+                    <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">·{vocabAchieve.streakDays}天</span>
+                  )}
+                </div>
                 <div className="text-[11px] text-on-surface-variant truncate">待复习 {vocabSummary.dueCount} 词</div>
               </div>
             </button>
@@ -677,7 +701,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
             ) : (
               <div className="grid grid-cols-3 gap-2.5 sm:gap-3 my-auto">
                 {sortedBooks.slice(0, 3).map((book) => {
-                  const theme = getThemeForSubject(book.subject);
+                  const theme = resolveBookTheme(book);
                   const marker = getBookMarkerLabel(book);
                   const prog = getBookProgress(book);
                   return (

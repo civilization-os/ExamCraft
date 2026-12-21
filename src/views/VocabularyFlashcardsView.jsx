@@ -4,6 +4,14 @@ import { useVocabularyStore } from '../stores/useVocabularyStore';
 import { showAppToast } from '../utils/toast';
 import MobileBottomSheet from '../components/MobileBottomSheet';
 import SentenceWordInspector from '../components/SentenceWordInspector';
+import { playCardFlipSound, playStampSound } from '../utils/tactileSound';
+import {
+  VOCAB_BADGE_DEFINITIONS,
+  getLast14DaysStrip,
+  loadVocabAchievements,
+  recordInboxOrganized,
+  recordVocabSessionComplete
+} from '../utils/vocabAchievements';
 
 export default function VocabularyFlashcardsView({ onNavigate }) {
   const {
@@ -57,6 +65,11 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [previewSearch, setPreviewSearch] = useState('');
   const [previewLetter, setPreviewLetter] = useState('ALL');
   const [previewPage, setPreviewPage] = useState(1);
+  const [comboCount, setComboCount] = useState(0);
+  const [sessionMaxCombo, setSessionMaxCombo] = useState(0);
+  const [achievements, setAchievements] = useState(loadVocabAchievements);
+  const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState([]);
+  const [showBadgeWall, setShowBadgeWall] = useState(false);
   const swipeStartRef = React.useRef(null);
 
   const showToast = (msg) => {
@@ -87,25 +100,65 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     setSessionWords(list);
     setSessionIndex(0);
     setSessionResults({});
+    setComboCount(0);
+    setSessionMaxCombo(0);
+    setNewlyUnlockedBadges([]);
     setSessionStartTime(Date.now());
     setIsFlipped(false);
     setViewPhase('studying');
   }, [filteredWords]);
 
-  // 背诵中评级并推进（到达最后一个词时进入完成页）
+  // 背诵中评级并推进（到达最后一个词时进入完成页并记录打卡与勋章）
   const handleSessionRate = useCallback((wordId, level) => {
     rateWord(wordId, level);
-    setSessionResults((prev) => ({ ...prev, [wordId]: level }));
+    const nextResults = { ...sessionResults, [wordId]: level };
+    setSessionResults(nextResults);
     setIsFlipped(false);
+
+    // 第一层即时微反馈：轻音效 + 震动 + 连胜计数
+    let nextMaxCombo = sessionMaxCombo;
+    if (level >= 3) {
+      const nextCombo = comboCount + 1;
+      setComboCount(nextCombo);
+      nextMaxCombo = Math.max(sessionMaxCombo, nextCombo);
+      setSessionMaxCombo(nextMaxCombo);
+      if (level === 4) playStampSound();
+      else playCardFlipSound();
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(level === 4 ? 14 : 8);
+        }
+      } catch {}
+    } else {
+      setComboCount(0);
+      playCardFlipSound();
+    }
+
     if (viewPhase === 'studying') {
       if (sessionIndex + 1 >= sessionWords.length) {
         setIsStudyMode(false);
+        // 结算最新掌握总数与到期数
+        const latestState = useVocabularyStore.getState();
+        const latestWords = latestState.words || [];
+        const masteredTotal = latestWords.filter((w) => w.mastered || w.tags?.includes('mastered')).length;
+        const dueRemaining = latestWords.filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length;
+        const goalMet = (latestState.studyStats?.todayReviewed || 0) >= (latestState.studyPlan?.dailyTarget || 30);
+        const { state: nextAch, newlyUnlocked } = recordVocabSessionComplete({
+          count: sessionWords.length,
+          maxCombo: nextMaxCombo,
+          masteredTotal,
+          dueRemaining,
+          goalMet
+        });
+        setAchievements(nextAch);
+        setNewlyUnlockedBadges(newlyUnlocked);
+        playStampSound();
         setViewPhase('completed');
       } else {
         setSessionIndex((prev) => prev + 1);
       }
     }
-  }, [rateWord, viewPhase, sessionIndex, sessionWords.length]);
+  }, [rateWord, viewPhase, sessionIndex, sessionWords.length, sessionResults, comboCount, sessionMaxCombo]);
 
   // 切换单词或分类时自动重置翻面至正面
   useEffect(() => {
@@ -693,6 +746,82 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               </div>
             </div>
 
+            {/* 连续打卡 14 天小圆点条 + 研词勋章墙 */}
+            {(() => {
+              const strip14 = getLast14DaysStrip(achievements.historyDays);
+              const unlockedCount = Object.keys(achievements.unlockedAt || {}).length;
+              return (
+                <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/12 text-amber-700 dark:text-amber-300 text-xs font-bold font-mono">
+                        <span className="material-symbols-outlined text-[15px]" aria-hidden="true">local_fire_department</span>
+                        <span>连续打卡 {achievements.streakDays || 0} 天</span>
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant">
+                        累计完成 <strong className="text-on-surface font-mono">{achievements.sessionsCompleted || 0}</strong> 组 · 最高连胜 <strong className="text-on-surface font-mono">{achievements.maxCombo || 0}</strong> 词
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowBadgeWall((prev) => !prev)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-primary cursor-pointer transition-colors"
+                    >
+                      <span className="material-symbols-outlined text-[15px]" aria-hidden="true">workspace_premium</span>
+                      <span>研词勋章 {unlockedCount}/{VOCAB_BADGE_DEFINITIONS.length}</span>
+                    </button>
+                  </div>
+
+                  {/* 近 14 天打卡圆点 */}
+                  <div className="flex items-center justify-between gap-1 overflow-x-auto scrollbar-none pt-0.5">
+                    {strip14.map((day) => (
+                      <div key={day.key} className="flex flex-col items-center gap-1 shrink-0 min-w-[20px]" title={`${day.label}${day.goalMet ? ' · 已达成' : day.active ? ' · 已背词' : ' · 未打卡'}`}>
+                        <div
+                          className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border transition-all ${
+                            day.goalMet
+                              ? 'bg-emerald-500 border-emerald-600 shadow-2xs'
+                              : day.active
+                                ? 'bg-amber-400 border-amber-500'
+                                : 'bg-surface-container border-outline-variant/30'
+                          } ${day.isToday ? 'ring-2 ring-primary/40 ring-offset-1 ring-offset-surface-container-lowest' : ''}`}
+                        />
+                        <span className={`text-[9px] font-mono leading-none ${day.isToday ? 'text-primary font-bold' : 'text-outline'}`}>
+                          {day.isToday ? '今' : day.label.split('/')[1]}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* 勋章墙（点击展开） */}
+                  {showBadgeWall && (
+                    <div className="pt-3 border-t border-surface-container/60 grid grid-cols-2 sm:grid-cols-4 gap-2.5 animate-in fade-in duration-150">
+                      {VOCAB_BADGE_DEFINITIONS.map((b) => {
+                        const unlockedDate = achievements.unlockedAt?.[b.id];
+                        const isUnlocked = Boolean(unlockedDate);
+                        return (
+                          <div
+                            key={b.id}
+                            className={`p-3 rounded-xl border flex flex-col gap-1 transition-all ${
+                              isUnlocked
+                                ? `bg-gradient-to-br ${b.accent}`
+                                : 'bg-surface-container-low/60 border-outline-variant/25 opacity-55 grayscale'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{b.icon}</span>
+                              {isUnlocked && <span className="text-[10px] font-mono opacity-80">{unlockedDate.slice(5)}</span>}
+                            </div>
+                            <div className="text-xs font-bold leading-tight mt-0.5">{b.title}</div>
+                            <div className="text-[10px] opacity-80 leading-snug">{b.desc}</div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* 今日进度 + 艾宾浩斯阶段分布看板 */}
             {(() => {
               const s1 = filteredWords.filter((w) => (w.ebbinghausStage || 1) === 1 && !w.mastered).length;
@@ -918,8 +1047,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                                       const targetId = e.target.value;
                                       if (!targetId) return;
                                       moveWordToFolder(w.id, targetId, true);
+                                      const { state: nextAch, newlyUnlocked } = recordInboxOrganized();
+                                      setAchievements(nextAch);
                                       const targetName = folders.find((f) => f.id === targetId)?.name || '目标词表';
-                                      showToast(`已将「${w.word}」移入「${targetName}」`);
+                                      if (newlyUnlocked.length > 0) {
+                                        showToast(`已移入「${targetName}」 · 解锁勋章「${newlyUnlocked[0].title}」`);
+                                      } else {
+                                        showToast(`已将「${w.word}」移入「${targetName}」`);
+                                      }
                                       e.target.value = '';
                                     }}
                                     className="h-7 px-2 rounded-lg bg-primary/10 text-primary border border-primary/25 text-[11px] font-semibold cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1026,47 +1161,101 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   animate={{ opacity: 1, scale: 1 }}
                   className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-6 sm:p-8 shadow-md space-y-6"
                 >
-                  {/* 顶部标题 */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-surface-container/60">
+                  {/* 顶部标题 + 盖章打卡仪式感 */}
+                  <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-surface-container/60">
                     <div className="flex items-center gap-3.5">
-                      <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                        <span className="material-symbols-outlined text-[28px]">task_alt</span>
-                      </div>
+                      <motion.div
+                        initial={{ scale: 0.6, rotate: -18, opacity: 0 }}
+                        animate={{ scale: 1, rotate: -6, opacity: 1 }}
+                        transition={{ type: 'spring', stiffness: 360, damping: 18 }}
+                        className="w-16 h-16 rounded-2xl border-[2.5px] border-emerald-600/80 dark:border-emerald-400/80 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 flex flex-col items-center justify-center shrink-0 shadow-sm"
+                        aria-hidden="true"
+                      >
+                        <span className="material-symbols-outlined text-[24px]">task_alt</span>
+                        <span className="text-[9px] font-bold tracking-wider">
+                          {todayPlan.isGoalMet ? '已达成' : '已打卡'}
+                        </span>
+                      </motion.div>
                       <div>
-                        <h2 className="text-xl font-bold text-on-surface">本轮背诵已完成！</h2>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h2 className="text-xl font-bold text-on-surface">本轮背诵已完成！</h2>
+                          {achievements.streakDays > 0 && (
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold font-mono">
+                              <span className="material-symbols-outlined text-[13px]">local_fire_department</span>
+                              <span>连续 {achievements.streakDays} 天</span>
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-on-surface-variant mt-0.5">
                           共完成 <strong className="text-on-surface">{total}</strong> 个词汇自测 · 总用时{' '}
                           <strong className="text-on-surface">{mins > 0 ? `${mins}分${secs}秒` : `${secs}秒`}</strong>
+                          {counts.ebbinghaus_due === 0 && (
+                            <span className="ml-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">· 今日待复习已全部清零</span>
+                          )}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => setViewPhase('home')}
-                        className="px-4 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-on-surface cursor-pointer transition-colors"
+                        className="px-3.5 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low hover:bg-surface-container text-xs font-semibold text-on-surface cursor-pointer transition-colors"
                       >
-                        返回词库主页
+                        返回词库
                       </button>
+                      {(counts.inbox_temp || 0) > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCategory('inbox_temp');
+                            setViewPhase('home');
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-indigo-500/12 hover:bg-indigo-500/20 border border-indigo-400/35 text-indigo-700 dark:text-indigo-300 text-xs font-semibold cursor-pointer transition-colors"
+                        >
+                          整理生词箱 ({counts.inbox_temp}) →
+                        </button>
+                      )}
                       {weakWords.length > 0 && (
                         <button
                           type="button"
                           onClick={() => startSession(weakWords)}
-                          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer transition-colors shadow-xs"
+                          className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold cursor-pointer transition-colors shadow-xs"
                         >
-                          仅巩固未掌握词 ({weakWords.length} 词)
+                          巩固未掌握 ({weakWords.length})
                         </button>
                       )}
                       <button
                         type="button"
                         onClick={() => startSession(sessionWords)}
-                        className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer transition-colors shadow-xs"
+                        className="px-3.5 py-2 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold cursor-pointer transition-colors shadow-xs"
                       >
-                        再背一轮 ({total} 词)
+                        再背一轮 ({total})
                       </button>
                     </div>
                   </div>
+
+                  {/* 新解锁勋章提示条 */}
+                  {newlyUnlockedBadges.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/12 via-emerald-500/10 to-indigo-500/10 border border-amber-400/35 flex flex-wrap items-center gap-3"
+                    >
+                      <span className="text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1 shrink-0">
+                        <span className="material-symbols-outlined text-[16px]">workspace_premium</span>
+                        <span>新解锁勋章</span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {newlyUnlockedBadges.map((b) => (
+                          <span key={b.id} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-lowest border border-amber-400/40 text-xs font-bold text-on-surface shadow-2xs">
+                            <span className="material-symbols-outlined text-[15px] text-amber-600 dark:text-amber-400">{b.icon}</span>
+                            <span>{b.title}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </motion.div>
+                  )}
 
                   {/* 核心指标看板 */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1075,17 +1264,17 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       <div className="text-2xl font-bold font-mono text-primary mt-1">{sessionMasteryRate}%</div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
+                      <div className="text-[11px] text-on-surface-variant">最高连胜</div>
+                      <div className="text-2xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">{sessionMaxCombo} 词</div>
+                    </div>
+                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
                       <div className="text-[11px] text-on-surface-variant">平均每词耗时</div>
                       <div className="text-2xl font-bold font-mono text-on-surface mt-1">{avgSec}s</div>
                     </div>
                     <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
-                      <div className="text-[11px] text-on-surface-variant">待巩固词汇</div>
-                      <div className="text-2xl font-bold font-mono text-rose-600 dark:text-rose-400 mt-1">{weakWords.length} 词</div>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-surface-container-low border border-outline-variant/30">
-                      <div className="text-[11px] text-on-surface-variant">今日累计进度</div>
+                      <div className="text-[11px] text-on-surface-variant">今日累计背词</div>
                       <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                        {studyStats.todayReviewed} / {words.length}
+                        {studyStats.todayReviewed} / {todayPlan.dailyTarget}
                       </div>
                     </div>
                   </div>
@@ -1520,6 +1709,12 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 <span className="font-mono font-semibold">
                   {Object.keys(sessionResults).length} / {sessionWords.length}
                 </span>
+                {comboCount >= 3 && (
+                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-bold font-mono animate-in zoom-in-95 duration-150">
+                    <span className="material-symbols-outlined text-[13px]" aria-hidden="true">local_fire_department</span>
+                    <span>连胜 {comboCount} 词</span>
+                  </span>
+                )}
                 <span className="text-outline-variant hidden sm:inline" aria-hidden="true">·</span>
                 <span className="text-secondary font-semibold">
                   记忆留存率: {retentionRate}%

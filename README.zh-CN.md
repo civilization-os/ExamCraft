@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.5.0"><img src="https://img.shields.io/badge/Release-v2.5.0-blue.svg?logo=github" alt="Release v2.5.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.6.0"><img src="https://img.shields.io/badge/Release-v2.6.0-blue.svg?logo=github" alt="Release v2.6.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0023 今日书桌 Bento 工作台与背词精读增强 (v2.5.0) 🆕
+### 0.0024 研词成就打卡系统与书桌精装封面修复 (v2.6.0) 🆕
+- **背单词三层正反馈与成就系统（`vocabAchievements.js` / `VocabularyFlashcardsView.jsx`）**：评分时触发轻触音效、手机震动与 `连胜 N 词` 火苗徽标；完成页升级为旋转盖章打卡卡（`已达成 / 已打卡`）、最高连胜战绩、新解锁勋章条与一键「整理生词箱」入口；词库主页新增**连续打卡天数、近 14 天小圆点条与 8 枚研词勋章墙**（破冰启程 / 三日连读 / 一周稳扎 / 百词斩获 / 例句淘金 / 清零强迫症 / 朝夕伴学 / 千词积淀）。
+- **书桌微缩书封修复与打卡联动（`DashboardView.jsx`）**：修复书桌主卡及「最近常看」小书封误取字符串主题名导致渲染纯白底的问题（改为正确解析 `BOOK_COVER_THEMES`）；把真实 `连续 N 天` 打卡进度同步展示在 PC 清单与手机 2×2 宫格。
+
+### 0.0023 今日书桌 Bento 工作台与背词精读增强 (v2.5.0)
 - **全新「今日书桌」主页（`DashboardView.jsx` / `CourseBookPageView.jsx`）**：彻底告别旧版静态统计看板，PC 端采用「继续学习主卡（支持书签/续读一键进书页或互动课堂）+ 今日清单（背词进度 / 错题待重做 / 临时生词箱）+ 考场封卷待续 + 最近常看小书封」Bento 布局；手机端重排为首屏续学大按钮 + 2×2 拇指宫格。移除重复的「AI 引擎就绪」横幅，保留管理员专属 Token 热力图。
 - **例句朗读、明确退出与防误触查词（`VocabularyFlashcardsView.jsx` / `SentenceWordInspector.jsx` / `useVocabularyStore.js` / `api-router.js`）**：真题例句支持自然语速 `朗读 / 停止`（切词自动停）；学习态补齐显眼 **`← 返回词库`** 按钮与 `Esc` 退出；扩展 `POST /api/model/lookup-word` 输出 **`inContextMeaning`（句内含义）**，支持**桌面悬停 3 秒 / 手机二段点击确认**查词小窗（跳过当前背诵目标词避免剧透），并新增跨词单的 **`临时生词箱`** 分类支持一键 `移入词表` 或 `移除`。
 
