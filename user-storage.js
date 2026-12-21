@@ -386,7 +386,17 @@ export function updateUserProfile(userId, { nickname, avatar, targetExam, motto 
   }
   const user = users[index];
   if (nickname !== undefined) user.nickname = String(nickname || '').trim().slice(0, 30);
-  if (avatar !== undefined) user.avatar = String(avatar || '').trim().slice(0, 50);
+  if (avatar !== undefined) {
+    const rawAvatar = String(avatar || '').trim();
+    if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawAvatar)) {
+      if (rawAvatar.length > 80_000) {
+        throw new Error('头像图片体积过大，请选择更小的图片重试');
+      }
+      user.avatar = rawAvatar;
+    } else {
+      user.avatar = rawAvatar.slice(0, 50) || 'scholar';
+    }
+  }
   if (targetExam !== undefined) user.targetExam = String(targetExam || '').trim().slice(0, 50);
   if (motto !== undefined) user.motto = String(motto || '').trim().slice(0, 100);
   user.updatedAt = Date.now();

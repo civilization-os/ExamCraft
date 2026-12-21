@@ -4,7 +4,88 @@ import { useVocabularyStore } from '../stores/useVocabularyStore';
 import { showAppToast } from '../utils/toast';
 import MobileBottomSheet from '../components/MobileBottomSheet';
 import SentenceWordInspector from '../components/SentenceWordInspector';
-import { playCardFlipSound, playStampSound } from '../utils/tactileSound';
+import CelebrationBurst from '../components/CelebrationBurst';
+import {
+  isTactileSoundEnabled,
+  playCardFlipSound,
+  playCorrectChime,
+  playVictoryFanfare,
+  playWrongThud,
+  setTactileSoundEnabled
+} from '../utils/tactileSound';
+
+// 生成确定性的四选一释义选项（优先同词性干扰项，保证挑战性）
+function hashStr(s = '') {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function buildQuizOptions(targetWord, allWords = []) {
+  if (!targetWord) return [];
+  const targetDef = String(targetWord.definition || '').split('\n')[0].trim();
+  const targetLower = String(targetWord.word || '').toLowerCase();
+  const targetPos = String(targetWord.pos || '').trim().toLowerCase();
+
+  const seenDefs = new Set([targetDef]);
+  const samePosPool = [];
+  const otherPool = [];
+
+  for (let i = 0; i < allWords.length; i += 1) {
+    const w = allWords[i];
+    if (!w || !w.definition) continue;
+    if (String(w.word || '').toLowerCase() === targetLower) continue;
+    const def = String(w.definition).split('\n')[0].trim();
+    if (!def || def.length < 2 || seenDefs.has(def)) continue;
+    seenDefs.add(def);
+    if (targetPos && String(w.pos || '').trim().toLowerCase() === targetPos) {
+      samePosPool.push({ id: w.id || w.word, word: w.word, pos: w.pos || '', definition: def });
+    } else {
+      otherPool.push({ id: w.id || w.word, word: w.word, pos: w.pos || '', definition: def });
+    }
+  }
+
+  const seed = hashStr(targetWord.id || targetLower);
+  const pickFrom = (arr, need) => {
+    if (arr.length === 0 || need <= 0) return [];
+    const out = [];
+    const step = Math.max(1, (seed % Math.max(2, arr.length - 1)) | 1);
+    let idx = seed % arr.length;
+    const used = new Set();
+    while (out.length < need && used.size < arr.length) {
+      if (!used.has(idx)) {
+        used.add(idx);
+        out.push(arr[idx]);
+      }
+      idx = (idx + step) % arr.length;
+    }
+    return out;
+  };
+
+  const distractors = pickFrom(samePosPool, 3);
+  if (distractors.length < 3) {
+    distractors.push(...pickFrom(otherPool, 3 - distractors.length));
+  }
+
+  const combined = [
+    { id: targetWord.id || targetLower, word: targetWord.word, pos: targetWord.pos || '', definition: targetDef, isCorrect: true },
+    ...distractors.map((d) => ({ ...d, isCorrect: false }))
+  ];
+
+  // Deterministic Fisher-Yates shuffle
+  let s = seed || 42;
+  for (let i = combined.length - 1; i > 0; i -= 1) {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    const j = s % (i + 1);
+    const tmp = combined[i];
+    combined[i] = combined[j];
+    combined[j] = tmp;
+  }
+  return combined;
+}
 import {
   VOCAB_BADGE_DEFINITIONS,
   getLast14DaysStrip,
@@ -70,6 +151,12 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [achievements, setAchievements] = useState(loadVocabAchievements);
   const [newlyUnlockedBadges, setNewlyUnlockedBadges] = useState([]);
   const [showBadgeWall, setShowBadgeWall] = useState(false);
+  const [studyModeType, setStudyModeType] = useState('quiz'); // 'quiz' (四选一选义) | 'flashcard' (主动回忆闪卡)
+  const [soundEnabled, setSoundEnabled] = useState(isTactileSoundEnabled);
+  const [quizChoice, setQuizChoice] = useState(null); // { optionId, isCorrect }
+  const [burstState, setBurstState] = useState({ key: 0, origin: null });
+  const [showerKey, setShowerKey] = useState(0);
+  const quizAdvanceTimerRef = React.useRef(null);
   const swipeStartRef = React.useRef(null);
 
   const showToast = (msg) => {
@@ -103,27 +190,47 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
     setComboCount(0);
     setSessionMaxCombo(0);
     setNewlyUnlockedBadges([]);
+    setQuizChoice(null);
+    setBurstState({ key: 0, origin: null });
+    setShowerKey(0);
+    if (quizAdvanceTimerRef.current) {
+      clearTimeout(quizAdvanceTimerRef.current);
+      quizAdvanceTimerRef.current = null;
+    }
     setSessionStartTime(Date.now());
     setIsFlipped(false);
     setViewPhase('studying');
   }, [filteredWords]);
 
+  // 切词时重置选义作答、爆点状态与定时器，避免翻页时重复播放礼花
+  useEffect(() => {
+    setQuizChoice(null);
+    setBurstState({ key: 0, origin: null });
+    if (quizAdvanceTimerRef.current) {
+      clearTimeout(quizAdvanceTimerRef.current);
+      quizAdvanceTimerRef.current = null;
+    }
+  }, [sessionIndex, currentWord?.id]);
+
+  useEffect(() => () => {
+    if (quizAdvanceTimerRef.current) clearTimeout(quizAdvanceTimerRef.current);
+  }, []);
+
   // 背诵中评级并推进（到达最后一个词时进入完成页并记录打卡与勋章）
-  const handleSessionRate = useCallback((wordId, level) => {
+  const handleSessionRate = useCallback((wordId, level, { skipSound = false } = {}) => {
     rateWord(wordId, level);
     const nextResults = { ...sessionResults, [wordId]: level };
     setSessionResults(nextResults);
     setIsFlipped(false);
 
-    // 第一层即时微反馈：轻音效 + 震动 + 连胜计数
+    // 第一层即时微反馈：清脆音效 + 震动 + 连胜计数
     let nextMaxCombo = sessionMaxCombo;
     if (level >= 3) {
       const nextCombo = comboCount + 1;
       setComboCount(nextCombo);
       nextMaxCombo = Math.max(sessionMaxCombo, nextCombo);
       setSessionMaxCombo(nextMaxCombo);
-      if (level === 4) playStampSound();
-      else playCardFlipSound();
+      if (!skipSound) playCorrectChime(nextCombo);
       try {
         if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
           navigator.vibrate(level === 4 ? 14 : 8);
@@ -131,7 +238,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       } catch {}
     } else {
       setComboCount(0);
-      playCardFlipSound();
+      if (!skipSound) playWrongThud();
     }
 
     if (viewPhase === 'studying') {
@@ -152,13 +259,76 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         });
         setAchievements(nextAch);
         setNewlyUnlockedBadges(newlyUnlocked);
-        playStampSound();
+        playVictoryFanfare();
+        setShowerKey(Date.now());
+        // 右上角 Message 通知：每日达成 & 新解锁勋章
+        const dailyWasMet = (latestState.studyStats?.todayReviewed || 0) >= (latestState.studyPlan?.dailyTarget || 30);
+        const dailyToastKey = `examcraft_daily_toast_${new Date().toISOString().split('T')[0]}`;
+        let alreadyToastedDaily = false;
+        try { alreadyToastedDaily = localStorage.getItem(dailyToastKey) === '1'; } catch {}
+        if (dailyWasMet && !alreadyToastedDaily) {
+          try { localStorage.setItem(dailyToastKey, '1'); } catch {}
+          showAppToast({
+            type: 'achievement',
+            title: '今日背词目标已达成！',
+            message: `连续打卡 ${nextAch.streakDays} 天 · 获得经验 +40 XP`,
+            duration: 5000
+          });
+        } else {
+          showAppToast({
+            type: 'success',
+            title: '本组背词已完成！',
+            message: `完成 ${sessionWords.length} 词 · 最高连胜 ${nextMaxCombo} 词 · +40 XP`,
+            duration: 4200
+          });
+        }
+        newlyUnlocked.forEach((b, idx) => {
+          window.setTimeout(() => {
+            showAppToast({
+              type: 'achievement',
+              title: `解锁新勋章 · ${b.title}`,
+              message: `${b.desc} · 经验 +30 XP`,
+              duration: 5200
+            });
+          }, (idx + 1) * 320);
+        });
+        try { window.dispatchEvent(new CustomEvent('examcraft-user-progress-updated')); } catch {}
         setViewPhase('completed');
       } else {
         setSessionIndex((prev) => prev + 1);
       }
     }
   }, [rateWord, viewPhase, sessionIndex, sessionWords.length, sessionResults, comboCount, sessionMaxCombo]);
+
+  const quizOptions = useMemo(
+    () => (studyModeType === 'quiz' ? buildQuizOptions(currentWord, words) : []),
+    [studyModeType, currentWord, words]
+  );
+
+  const handleSelectQuizOption = useCallback((opt, clickEvent = null) => {
+    if (!currentWord || quizChoice) return;
+    setQuizChoice({ optionId: opt.id, isCorrect: Boolean(opt.isCorrect) });
+    if (opt.isCorrect) {
+      const nextCombo = comboCount + 1;
+      playCorrectChime(nextCombo);
+      const rect = clickEvent?.currentTarget?.getBoundingClientRect?.();
+      const origin = clickEvent?.clientX
+        ? { x: clickEvent.clientX, y: clickEvent.clientY }
+        : rect
+          ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+          : null;
+      setBurstState({ key: Date.now(), origin });
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') navigator.vibrate(12);
+      } catch {}
+      quizAdvanceTimerRef.current = setTimeout(() => {
+        quizAdvanceTimerRef.current = null;
+        handleSessionRate(currentWord.id, nextCombo >= 3 ? 4 : 3, { skipSound: true });
+      }, 950);
+    } else {
+      playWrongThud();
+    }
+  }, [currentWord, quizChoice, comboCount, handleSessionRate]);
 
   // 切换单词或分类时自动重置翻面至正面
   useEffect(() => {
@@ -254,25 +424,36 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
       if (viewPhase !== 'studying') return;
 
-      if (e.key === '1') {
+      if (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4') {
         e.preventDefault();
-        if (currentWord) handleSessionRate(currentWord.id, 1);
-        showToast('已标记：完全忘记（1天后复现）');
-      } else if (e.key === '2') {
-        e.preventDefault();
-        if (currentWord) handleSessionRate(currentWord.id, 2);
-        showToast('已标记：模糊犹豫（3天后巩固）');
-      } else if (e.key === '3') {
-        e.preventDefault();
-        if (currentWord) handleSessionRate(currentWord.id, 3);
-        showToast('已标记：基本掌握（7天后检验）');
-      } else if (e.key === '4') {
-        e.preventDefault();
-        if (currentWord) handleSessionRate(currentWord.id, 4);
-        showToast('已标记：轻松秒杀（14天后归档）');
+        const num = Number(e.key);
+        if (studyModeType === 'quiz') {
+          if (!quizChoice && quizOptions[num - 1]) {
+            handleSelectQuizOption(quizOptions[num - 1]);
+          }
+          return;
+        }
+        if (currentWord) handleSessionRate(currentWord.id, num);
+        const labels = {
+          1: '已标记：完全忘记（1天后复现）',
+          2: '已标记：模糊犹豫（3天后巩固）',
+          3: '已标记：基本掌握（7天后检验）',
+          4: '已标记：轻松秒杀（14天后归档）'
+        };
+        showToast(labels[num]);
       } else if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
-        setIsFlipped((prev) => !prev);
+        if (studyModeType === 'quiz') {
+          if (quizChoice && currentWord) {
+            if (quizAdvanceTimerRef.current) {
+              clearTimeout(quizAdvanceTimerRef.current);
+              quizAdvanceTimerRef.current = null;
+            }
+            handleSessionRate(currentWord.id, quizChoice.isCorrect ? (comboCount + 1 >= 3 ? 4 : 3) : 1, { skipSound: true });
+          }
+        } else {
+          setIsFlipped((prev) => !prev);
+        }
       } else if (e.key === 'ArrowRight' || e.key === 'PageDown') {
         e.preventDefault();
         setSessionIndex((prev) => Math.min(sessionWords.length - 1, prev + 1));
@@ -286,7 +467,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentWord, handleSessionRate, viewPhase, sessionWords.length, isAiModalOpen, isNewFolderModalOpen, isStudyMode]);
+  }, [currentWord, handleSessionRate, viewPhase, sessionWords.length, isAiModalOpen, isNewFolderModalOpen, isStudyMode, studyModeType, quizChoice, quizOptions, handleSelectQuizOption, comboCount]);
 
   // AI 智能提取词汇
   const handleAiExtract = async () => {
@@ -1051,10 +1232,16 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                                       setAchievements(nextAch);
                                       const targetName = folders.find((f) => f.id === targetId)?.name || '目标词表';
                                       if (newlyUnlocked.length > 0) {
-                                        showToast(`已移入「${targetName}」 · 解锁勋章「${newlyUnlocked[0].title}」`);
+                                        showAppToast({
+                                          type: 'achievement',
+                                          title: `解锁新勋章 · ${newlyUnlocked[0].title}`,
+                                          message: `${newlyUnlocked[0].desc} · 经验 +30 XP`,
+                                          duration: 5000
+                                        });
                                       } else {
                                         showToast(`已将「${w.word}」移入「${targetName}」`);
                                       }
+                                      try { window.dispatchEvent(new CustomEvent('examcraft-user-progress-updated')); } catch {}
                                       e.target.value = '';
                                     }}
                                     className="h-7 px-2 rounded-lg bg-primary/10 text-primary border border-primary/25 text-[11px] font-semibold cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
@@ -1159,8 +1346,9 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 <motion.div
                   initial={{ opacity: 0, scale: 0.98 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-6 sm:p-8 shadow-md space-y-6"
+                  className="relative overflow-hidden bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-6 sm:p-8 shadow-md space-y-6"
                 >
+                  <CelebrationBurst triggerKey={showerKey} variant="shower" />
                   {/* 顶部标题 + 盖章打卡仪式感 */}
                   <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-surface-container/60">
                     <div className="flex items-center gap-3.5">
@@ -1357,6 +1545,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
           })()
         ) : currentWord ? (
           <div className="flex-1 flex flex-col justify-start sm:justify-center mt-3 sm:mt-6">
+            <CelebrationBurst triggerKey={burstState.key} origin={burstState.origin} variant="burst" />
             <motion.div
               key={currentWord.id}
               initial={{ opacity: 0, y: 10, scale: 0.99 }}
@@ -1385,12 +1574,58 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               }}
               className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-4 sm:p-8 shadow-md relative flex flex-col justify-between min-h-[340px] sm:min-h-[420px] touch-pan-y"
             >
-              {/* 卡片顶部元数据与翻面开关 */}
+              {/* 卡片顶部元数据、模式切换与音效开关 */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-container/60">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-[11px] font-mono font-bold tracking-wider text-outline uppercase">
                     第 {sessionWords.length > 0 ? `${sessionIndex + 1} / ${sessionWords.length}` : '0 / 0'} 词
                   </span>
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-surface-container-low border border-outline-variant/30">
+                    <button
+                      type="button"
+                      onClick={() => { setStudyModeType('quiz'); setQuizChoice(null); }}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        studyModeType === 'quiz'
+                          ? 'bg-primary text-on-primary shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      选义测验
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setStudyModeType('flashcard'); setQuizChoice(null); }}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        studyModeType === 'flashcard'
+                          ? 'bg-primary text-on-primary shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      闪卡自评
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !soundEnabled;
+                      setSoundEnabled(next);
+                      setTactileSoundEnabled(next);
+                      if (next) playCorrectChime(1);
+                    }}
+                    title={soundEnabled ? '点击关闭答题音效' : '点击开启答题音效'}
+                    aria-label={soundEnabled ? '关闭答题音效' : '开启答题音效'}
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      soundEnabled
+                        ? 'bg-secondary/10 text-secondary border-secondary/25'
+                        : 'bg-surface-container-low text-outline border-outline-variant/30'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+                      {soundEnabled ? 'volume_up' : 'volume_off'}
+                    </span>
+                    <span className="hidden sm:inline">{soundEnabled ? '音效开' : '静音'}</span>
+                  </button>
+                  {studyModeType === 'flashcard' && (
                   <button
                     type="button"
                     onClick={() => setAlwaysShowBack((prev) => !prev)}
@@ -1407,6 +1642,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     </span>
                     <span>{alwaysShowBack ? '全览模式' : '自测翻转'}</span>
                   </button>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2.5">
@@ -1521,7 +1757,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       }}
                     />
 
-                    {showBackContent && (
+                    {(showBackContent || quizChoice) && (
                       <p className="text-xs text-on-surface-variant mt-2 font-sans select-text">
                         <span className="font-semibold text-primary">【真题译文】</span>
                         {currentWord.contextSlice.translation}
@@ -1530,8 +1766,80 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                   </div>
                 )}
 
-                {/* 未翻面时的主动回忆引导区 */}
-                {!showBackContent ? (
+                {/* 四选一选义测验区 vs 主动回忆闪卡区 */}
+                {studyModeType === 'quiz' ? (
+                  <div className="mt-3 sm:mt-5 space-y-3 relative">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {quizOptions.map((opt, idx) => {
+                        const letter = ['A', 'B', 'C', 'D'][idx];
+                        const isPicked = quizChoice?.optionId === opt.id;
+                        const revealed = Boolean(quizChoice);
+                        let cls = 'bg-surface-container-low hover:bg-primary/5 border-outline-variant/40 hover:border-primary/45 text-on-surface';
+                        if (revealed) {
+                          if (opt.isCorrect) {
+                            cls = 'bg-emerald-500/15 border-emerald-500 text-emerald-900 dark:text-emerald-100 ring-1 ring-emerald-500/40';
+                          } else if (isPicked && !opt.isCorrect) {
+                            cls = 'bg-rose-500/15 border-rose-500 text-rose-900 dark:text-rose-100';
+                          } else {
+                            cls = 'bg-surface-container-low/50 border-outline-variant/25 text-on-surface-variant opacity-60';
+                          }
+                        }
+                        return (
+                          <button
+                            key={`${currentWord.id}-${opt.id}-${idx}`}
+                            type="button"
+                            disabled={revealed}
+                            onClick={(e) => handleSelectQuizOption(opt, e)}
+                            className={`w-full min-h-[54px] p-3.5 rounded-2xl border text-left flex items-start gap-2.5 transition-all cursor-pointer active:scale-[0.99] disabled:cursor-default ${cls}`}
+                          >
+                            <span className={`shrink-0 w-6 h-6 rounded-lg text-xs font-mono font-bold flex items-center justify-center ${
+                              revealed && opt.isCorrect
+                                ? 'bg-emerald-600 text-white'
+                                : revealed && isPicked && !opt.isCorrect
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-surface-container-lowest border border-outline-variant/40 text-on-surface-variant'
+                            }`}>
+                              {revealed && opt.isCorrect ? '✓' : revealed && isPicked && !opt.isCorrect ? '✕' : letter}
+                            </span>
+                            <span className="text-xs sm:text-[13px] font-medium leading-snug">
+                              {opt.pos && <span className="italic text-[11px] opacity-75 mr-1">{opt.pos}</span>}
+                              {opt.definition}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {quizChoice && (
+                      <div className={`p-3 rounded-2xl flex flex-wrap items-center justify-between gap-2 text-xs font-semibold animate-in fade-in duration-150 ${
+                        quizChoice.isCorrect
+                          ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-200 border border-emerald-400/35'
+                          : 'bg-rose-500/12 text-rose-800 dark:text-rose-200 border border-rose-400/35'
+                      }`}>
+                        <span>
+                          {quizChoice.isCorrect
+                            ? `回答正确！连胜 ${comboCount + 1} 词 · 即将自动进入下一词…`
+                            : `选错了，正确答案是「${currentWord.definition?.split('\n')[0]}」`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (quizAdvanceTimerRef.current) {
+                              clearTimeout(quizAdvanceTimerRef.current);
+                              quizAdvanceTimerRef.current = null;
+                            }
+                            handleSessionRate(currentWord.id, quizChoice.isCorrect ? (comboCount + 1 >= 3 ? 4 : 3) : 1, { skipSound: true });
+                          }}
+                          className={`px-3 py-1.5 rounded-xl text-white text-xs font-semibold cursor-pointer ${
+                            quizChoice.isCorrect ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-600 hover:bg-rose-700'
+                          }`}
+                        >
+                          {quizChoice.isCorrect ? '立即下一词 →' : '记住了，下一词 →'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : !showBackContent ? (
                   <div className="mt-3 sm:mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface-container-low/70 p-3.5 sm:p-6 text-center">
                     <p className="text-[11px] sm:text-xs text-on-surface-variant mb-2.5 sm:mb-3">
                       先结合真题语境尝试回忆词义与搭配，再点击揭晓答案
@@ -1624,6 +1932,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
                   </button>
                 </div>
+                {studyModeType === 'flashcard' && (
                 <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
                   {/* 1: 完全忘记 */}
                   <button
@@ -1693,6 +2002,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     <span className="text-[10px] sm:text-[11px] opacity-85">14天<span className="hidden sm:inline">后归档</span></span>
                   </button>
                 </div>
+                )}
               </div>
             </motion.div>
 

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { APP_VERSION, APP_RELEASE_NAME, APP_BUILD_DATE } from '../config/version';
+import React, { useState, useEffect, useRef } from 'react';
+import { APP_VERSION } from '../config/version';
 import { apiUpdateProfile, setGuestProfile, getGuestProfile } from '../utils/auth';
+import { computeUserProgress } from '../utils/userProgress';
 
 export const PRESET_AVATARS = [
   { id: 'scholar', label: '上岸学神', icon: 'school', gradient: 'from-blue-600 to-indigo-600' },
@@ -17,7 +18,68 @@ export const PRESET_AVATARS = [
   { id: 'target', label: '精准命中', icon: 'target', gradient: 'from-red-500 to-pink-600' }
 ];
 
+function compressAvatarFile(file, size = 160) {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      reject(new Error('仅支持 JPG、PNG 或 WebP 格式的图片'));
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      reject(new Error('原图超过 10MB，请选择小一些的图片'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('读取图片失败'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('图片解码失败，请换一张试试'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('浏览器不支持头像裁剪'));
+          return;
+        }
+        const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - side) / 2));
+        const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - side) / 2));
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        let dataUrl = canvas.toDataURL('image/webp', 0.84);
+        if (!dataUrl.startsWith('data:image/webp') || dataUrl.length > 76_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }
+        if (dataUrl.length > 78_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+        }
+        if (dataUrl.length > 78_000) {
+          reject(new Error('压缩后仍过大，请换一张较简洁的图片'));
+          return;
+        }
+        resolve(dataUrl);
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function isCustomAvatarDataUrl(val) {
+  return typeof val === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(val);
+}
+
 export function UserAvatar({ avatarId = 'scholar', className = 'w-9 h-9', iconSize = 'text-[20px]', textFallback = '' }) {
+  if (isCustomAvatarDataUrl(avatarId)) {
+    return (
+      <div
+        className={`rounded-full overflow-hidden bg-surface-container flex items-center justify-center shadow-xs shrink-0 select-none ${className}`}
+        title="自定义头像"
+      >
+        <img src={avatarId} alt="用户头像" className="w-full h-full object-cover" />
+      </div>
+    );
+  }
   const avatar = PRESET_AVATARS.find((a) => a.id === avatarId) || PRESET_AVATARS[0];
   return (
     <div
@@ -35,7 +97,11 @@ export function UserAvatar({ avatarId = 'scholar', className = 'w-9 h-9', iconSi
 
 export default function UserProfileModal({ isOpen, onClose, currentUser, onUserUpdated }) {
   const isGuest = !currentUser;
-  const guestData = getGuestProfile();
+  const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'edit'
+  const [isAvatarPickerOpen, setIsAvatarPickerOpen] = useState(false);
+  const [showXpRules, setShowXpRules] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef(null);
 
   const [avatar, setAvatar] = useState('scholar');
   const [nickname, setNickname] = useState('');
@@ -43,13 +109,10 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
   const [motto, setMotto] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [statusMsg, setStatusMsg] = useState({ text: '', type: '' });
-
-  // 统计数据
-  const [stats, setStats] = useState({ papers: 0, submissions: 0, mistakes: 0 });
+  const [progress, setProgress] = useState(() => computeUserProgress());
 
   useEffect(() => {
     if (!isOpen) return;
-
     if (currentUser) {
       setAvatar(currentUser.avatar || 'scholar');
       setNickname(currentUser.nickname || currentUser.username || '');
@@ -58,18 +121,13 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
     } else {
       const g = getGuestProfile();
       setAvatar(g.avatar || 'scholar');
-      setNickname(g.nickname || '考研学神 (游客模式)');
+      setNickname(g.nickname || '备考学子');
       setTargetExam(g.targetExam || '2026 考研数学 + 408 统考');
       setMotto(g.motto || '日拱一卒，功不唐捐，高分上岸！');
     }
-
-    try {
-      const papers = (JSON.parse(localStorage.getItem('examcraft_papers') || '[]')).length;
-      const subs = (JSON.parse(localStorage.getItem('examcraft_submissions') || '[]')).length;
-      const nb = (JSON.parse(localStorage.getItem('examcraft_notebook_data') || '{}')?.items || []).length;
-      setStats({ papers, submissions: subs, mistakes: nb });
-    } catch {}
-
+    setProgress(computeUserProgress());
+    setActiveTab('overview');
+    setIsAvatarPickerOpen(false);
     setStatusMsg({ text: '', type: '' });
   }, [isOpen, currentUser]);
 
@@ -100,15 +158,14 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
       if (currentUser) {
         const updated = await apiUpdateProfile(payload);
         onUserUpdated?.(updated);
-        setStatusMsg({ text: '个人资料已同步至云端！', type: 'success' });
+        setStatusMsg({ text: '个人资料已同步至云端', type: 'success' });
       } else {
-        const updated = setGuestProfile(payload);
+        setGuestProfile(payload);
         onUserUpdated?.(null);
-        setStatusMsg({ text: '备考档案已保存到本地！', type: 'success' });
+        setStatusMsg({ text: '备考档案已保存到本地', type: 'success' });
       }
-      setTimeout(() => {
-        onClose();
-      }, 700);
+      setIsAvatarPickerOpen(false);
+      setTimeout(() => setActiveTab('overview'), 450);
     } catch (err) {
       setStatusMsg({ text: err.message || '保存失败，请重试', type: 'error' });
     } finally {
@@ -116,7 +173,28 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
     }
   };
 
-  const currentAvatarObj = PRESET_AVATARS.find((a) => a.id === avatar) || PRESET_AVATARS[0];
+  const handleAvatarFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingAvatar(true);
+    setStatusMsg({ text: '', type: '' });
+    try {
+      const compressed = await compressAvatarFile(file, 160);
+      setAvatar(compressed);
+      setIsAvatarPickerOpen(false);
+      setStatusMsg({ text: '已裁剪头像，点击「保存资料」生效', type: 'success' });
+    } catch (err) {
+      setStatusMsg({ text: err?.message || '头像处理失败', type: 'error' });
+    } finally {
+      setIsUploadingAvatar(false);
+    }
+  };
+
+  const currentAvatarObj = isCustomAvatarDataUrl(avatar)
+    ? { id: avatar, label: '自定义照片' }
+    : (PRESET_AVATARS.find((a) => a.id === avatar) || PRESET_AVATARS[0]);
+  const xpLeft = progress.nextMinXp ? Math.max(0, progress.nextMinXp - progress.xp) : 0;
 
   const quickTargetOptions = [
     '2026 考研数学一 + 408 统考',
@@ -128,217 +206,386 @@ export default function UserProfileModal({ isOpen, onClose, currentUser, onUserU
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in"
+      className="fixed inset-0 z-[90] bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4 animate-fade-in"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose?.(); }}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="user-profile-modal-title"
-        className="bg-surface-container-lowest border border-outline-variant/50 rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh] animate-scale-up"
+        className="w-full sm:max-w-[540px] max-h-[90dvh] rounded-t-[26px] sm:rounded-3xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xl overflow-hidden flex flex-col animate-scale-up"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* 顶部标题栏 */}
-        <div className="px-5 py-3.5 bg-surface-container-low/80 border-b border-outline-variant/30 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center" aria-hidden="true">
-              <span className="material-symbols-outlined text-[19px]">account_circle</span>
-            </div>
-            <div>
-              <h3 id="user-profile-modal-title" className="text-[14px] font-semibold text-on-surface">个人信息与备考档案</h3>
-              <p className="text-[11px] text-on-surface-variant">个性化头像、备考目标与战绩看板</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            aria-label="关闭个人资料弹窗"
-            onClick={onClose}
-            className="p-1.5 rounded-lg hover:bg-surface-container text-outline hover:text-on-surface transition cursor-pointer"
-            title="关闭"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
-          </button>
+        {/* Mobile drag handle */}
+        <div className="sm:hidden flex justify-center pt-2.5 pb-0.5 shrink-0 bg-gradient-to-r from-primary/[0.08] via-surface-container-lowest to-amber-500/[0.08]" aria-hidden="true">
+          <div className="w-10 h-1 rounded-full bg-outline-variant/70" />
         </div>
 
-        {/* 内容主体 */}
-        <div className="p-5 flex flex-col gap-4 overflow-y-auto flex-1 text-[13px]">
-          {/* 头像选择区域 */}
-          <div className="flex flex-col gap-2">
-            <label className="text-[12px] font-semibold text-on-surface flex items-center justify-between">
-              <span>选择个性化备考头像：</span>
-              <span className="text-[11px] font-normal text-primary">当前选用：{currentAvatarObj.label}</span>
-            </label>
-            <div className="grid grid-cols-4 sm:grid-cols-6 gap-2.5 p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/30">
-              {PRESET_AVATARS.map((item) => {
-                const isSelected = avatar === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setAvatar(item.id)}
-                    className={`flex flex-col items-center gap-1 p-2 rounded-xl transition cursor-pointer group ${
-                      isSelected
-                        ? 'bg-surface-container-highest ring-2 ring-primary shadow-xs'
-                        : 'hover:bg-surface-container'
-                    }`}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-full bg-gradient-to-tr ${item.gradient} text-white flex items-center justify-center shadow-xs transition-transform group-hover:scale-105`}
-                    >
-                      <span className="material-symbols-outlined text-[22px]">{item.icon}</span>
-                    </div>
-                    <span className={`text-[10px] leading-tight truncate w-full text-center ${isSelected ? 'font-bold text-primary' : 'text-on-surface-variant'}`}>
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+        {/* Hero Profile Banner */}
+        <div className="relative px-5 pt-4 sm:pt-5 pb-4 bg-gradient-to-br from-primary/[0.10] via-surface-container-lowest to-amber-500/[0.09] border-b border-outline-variant/25 shrink-0">
+          <button
+            type="button"
+            aria-label="关闭个人主页"
+            onClick={onClose}
+            className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full hover:bg-surface-container text-on-surface-variant hover:text-on-surface flex items-center justify-center transition cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">close</span>
+          </button>
 
-          {/* 基本信息输入 */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
-              <label htmlFor="profile-nickname-input" className="text-[11px] font-medium text-on-surface-variant">
-                考生昵称 / 真实姓名：
-              </label>
-              <input
-                id="profile-nickname-input"
-                type="text"
-                value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
-                maxLength={24}
-                placeholder="例如：张三上岸中"
-                className="px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-[13px]"
+          <div className="flex items-center gap-4 pr-8">
+            {/* Avatar with subtle edit badge */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('edit');
+                setIsAvatarPickerOpen(true);
+              }}
+              title="点击更换头像"
+              className="relative group shrink-0 cursor-pointer rounded-full focus:outline-none focus:ring-2 focus:ring-primary"
+            >
+              <UserAvatar
+                avatarId={avatar}
+                className="w-16 h-16 ring-2 ring-surface-container-lowest shadow-md group-hover:scale-[1.03] transition-transform"
+                iconSize="text-[30px]"
               />
-            </div>
+              <span className="absolute -bottom-0.5 -right-0.5 w-6 h-6 rounded-full bg-surface-container-lowest border border-outline-variant/45 text-on-surface shadow-sm flex items-center justify-center">
+                <span className="material-symbols-outlined text-[13px]" aria-hidden="true">edit</span>
+              </span>
+            </button>
 
-            <div className="flex flex-col gap-1">
-              <label className="text-[11px] font-medium text-on-surface-variant">
-                登录账号 / 绑定邮箱：
-              </label>
-              <div className="px-3 py-2 rounded-xl border border-outline-variant/30 bg-surface-container-low/70 text-on-surface-variant text-[12px] flex items-center justify-between select-none">
-                <span className="truncate">{currentUser ? currentUser.username : '游客身份（本地离线）'}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant shrink-0">
-                  {currentUser?.role === 'admin' ? '管理员' : currentUser ? '注册用户' : '游客'}
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <h3 id="user-profile-modal-title" className="text-[17px] sm:text-lg font-bold text-on-surface truncate leading-tight">
+                  {nickname || currentUser?.username || '备考同学'}
+                </h3>
+                <span className="px-1.5 py-0.5 rounded-md bg-primary text-on-primary font-mono text-[10px] font-bold leading-none">
+                  Lv.{progress.level}
+                </span>
+                <span className="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-semibold leading-none">
+                  {progress.title}
                 </span>
               </div>
+              <p className="text-[11px] text-on-surface-variant truncate flex items-center gap-1.5">
+                <span>{targetExam || '备考中'}</span>
+                {progress.streakDays > 0 && (
+                  <>
+                    <span className="opacity-40">·</span>
+                    <span className="inline-flex items-center gap-0.5 text-amber-600 dark:text-amber-400 font-semibold font-mono shrink-0">
+                      <span className="material-symbols-outlined text-[12px]">local_fire_department</span>
+                      <span>连续 {progress.streakDays} 天</span>
+                    </span>
+                  </>
+                )}
+              </p>
+              <p className="text-[11px] text-outline truncate italic">
+                “{motto || '日拱一卒，功不唐捐'}”
+              </p>
             </div>
           </div>
 
-          {/* 目标考向 */}
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between">
-              <label htmlFor="profile-target-exam-input" className="text-[11px] font-medium text-on-surface-variant">备战目标考向：</label>
-              <span className="text-[10px] text-outline">支持点击快捷标签填入</span>
-            </div>
-            <input
-              id="profile-target-exam-input"
-              type="text"
-              value={targetExam}
-              onChange={(e) => setTargetExam(e.target.value)}
-              maxLength={40}
-              placeholder="例如：2026 考研数学一 + 408 统考"
-              className="px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-[13px]"
-            />
-            <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-              {quickTargetOptions.map((opt) => (
+          {/* Sleek XP Bar */}
+          <div className="mt-4 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-mono">
+              <span className="text-on-surface-variant flex items-center gap-1.5">
+                <span>经验值 <strong className="text-on-surface">{progress.xp.toLocaleString()} XP</strong></span>
                 <button
-                  key={opt}
                   type="button"
-                  onClick={() => setTargetExam(opt)}
-                  className="px-2 py-0.5 rounded-md text-[10px] font-mono bg-surface-container hover:bg-primary/10 hover:text-primary transition cursor-pointer text-on-surface-variant"
+                  onClick={() => setShowXpRules((v) => !v)}
+                  className="font-sans text-[10px] px-1.5 py-0.5 rounded-md bg-surface-container/90 hover:bg-primary/10 text-on-surface-variant hover:text-primary transition cursor-pointer"
                 >
-                  {opt}
+                  {showXpRules ? '收起规则' : '经验规则'}
                 </button>
-              ))}
+              </span>
+              <span className="text-primary font-semibold">
+                {progress.isMax ? '已达成最高等级' : `距 Lv.${progress.level + 1} 还差 ${xpLeft} XP`}
+              </span>
             </div>
-          </div>
-
-          {/* 备考宣言 / 签名 */}
-          <div className="flex flex-col gap-1">
-            <label htmlFor="profile-motto-input" className="text-[11px] font-medium text-on-surface-variant">备考座右铭 / 签名：</label>
-            <input
-              id="profile-motto-input"
-              type="text"
-              value={motto}
-              onChange={(e) => setMotto(e.target.value)}
-              maxLength={80}
-              placeholder="日拱一卒，功不唐捐，高分上岸！"
-              className="px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-[13px]"
-            />
-          </div>
-
-          {/* 备战战绩统计看板 */}
-          <div className="flex flex-col gap-1.5 pt-1">
-            <span className="text-[11px] font-medium text-on-surface-variant">我的备考战绩统计：</span>
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col items-center">
-                <span className="text-[10px] text-on-surface-variant">智能组卷库</span>
-                <span className="text-[16px] font-bold text-primary font-mono mt-0.5">{stats.papers} <span className="text-[10px] font-normal">份</span></span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col items-center">
-                <span className="text-[10px] text-on-surface-variant">实战考练记录</span>
-                <span className="text-[16px] font-bold text-secondary font-mono mt-0.5">{stats.submissions} <span className="text-[10px] font-normal">次</span></span>
-              </div>
-              <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/20 flex flex-col items-center">
-                <span className="text-[10px] text-on-surface-variant">错题重练集</span>
-                <span className="text-[16px] font-bold text-tertiary font-mono mt-0.5">{stats.mistakes} <span className="text-[10px] font-normal">题</span></span>
-              </div>
+            <div className="h-2 w-full rounded-full bg-surface-container-highest/75 overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-primary via-indigo-500 to-emerald-500 transition-all duration-500"
+                style={{ width: `${progress.progressPct}%` }}
+              />
             </div>
+            {showXpRules && (
+              <div className="mt-2 p-2.5 rounded-xl bg-surface-container-lowest/90 border border-outline-variant/30 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] text-on-surface-variant animate-in fade-in duration-150">
+                <div className="flex justify-between"><span>完成模考交卷</span><strong className="font-mono text-primary">+50 XP</strong></div>
+                <div className="flex justify-between"><span>背完 1 组词汇</span><strong className="font-mono text-primary">+40 XP</strong></div>
+                <div className="flex justify-between"><span>解锁 1 枚勋章</span><strong className="font-mono text-amber-600 dark:text-amber-400">+30 XP</strong></div>
+                <div className="flex justify-between"><span>连续打卡每日</span><strong className="font-mono text-amber-600 dark:text-amber-400">+20 XP</strong></div>
+                <div className="flex justify-between"><span>学完 1 个小节</span><strong className="font-mono text-secondary">+15 XP</strong></div>
+                <div className="flex justify-between"><span>收录/巩固错题</span><strong className="font-mono text-secondary">+10 XP</strong></div>
+                <div className="flex justify-between col-span-2 pt-1 border-t border-outline-variant/20">
+                  <span>每掌握（秒杀）1 个单词</span>
+                  <strong className="font-mono text-secondary">+5 XP</strong>
+                </div>
+              </div>
+            )}
           </div>
 
-          {statusMsg.text && (
-            <div
-              className={`p-2.5 rounded-xl text-[12px] flex items-center gap-1.5 ${
-                statusMsg.type === 'success'
-                  ? 'bg-secondary/10 text-secondary border border-secondary/20'
-                  : 'bg-error/10 text-error border border-error/20'
+          {/* Clean Segmented Tabs */}
+          <div className="mt-4 grid grid-cols-2 p-0.5 rounded-xl bg-surface-container/80 border border-outline-variant/25">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('overview');
+                setIsAvatarPickerOpen(false);
+              }}
+              className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-surface-container-lowest text-primary shadow-2xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
               }`}
             >
-              <span className="material-symbols-outlined text-[15px]">
-                {statusMsg.type === 'success' ? 'check_circle' : 'error'}
-              </span>
-              <span>{statusMsg.text}</span>
-            </div>
+              成长档案
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('edit')}
+              className={`py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                activeTab === 'edit'
+                  ? 'bg-surface-container-lowest text-primary shadow-2xs'
+                  : 'text-on-surface-variant hover:text-on-surface'
+              }`}
+            >
+              编辑资料
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-4">
+          {activeTab === 'overview' ? (
+            <>
+              {/* 4 Compact Stat Cards */}
+              <div className="grid grid-cols-4 gap-2 sm:gap-2.5 text-center">
+                {[
+                  ['已学节', progress.stats.lessons, 'text-primary'],
+                  ['已斩词', progress.stats.masteredWords, 'text-secondary'],
+                  ['已交卷', progress.stats.submissions, 'text-on-surface'],
+                  ['错题集', progress.stats.mistakes, 'text-rose-600 dark:text-rose-400']
+                ].map(([label, val, color]) => (
+                  <div key={label} className="py-2.5 px-2 rounded-2xl bg-surface-container-low/80 border border-outline-variant/25">
+                    <div className={`text-lg font-bold font-mono tabular-nums leading-tight ${color}`}>{val}</div>
+                    <div className="text-[10.5px] text-on-surface-variant mt-0.5">{label}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Full 12-Badge Showcase Wall */}
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                    <span className="material-symbols-outlined text-[16px] text-amber-600 dark:text-amber-400">workspace_premium</span>
+                    <span>成就勋章</span>
+                  </h4>
+                  <span className="text-[11px] font-mono text-on-surface-variant">
+                    已点亮 <strong className="text-on-surface">{progress.unlockedCount}</strong> / {progress.totalBadges}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                  {progress.badges.map((b) => (
+                    <div
+                      key={b.id}
+                      title={b.desc}
+                      className={`p-2.5 rounded-2xl border flex flex-col items-center text-center gap-1 transition-all ${
+                        b.unlocked
+                          ? `bg-gradient-to-br ${b.accent} shadow-2xs`
+                          : 'bg-surface-container-low/55 border-outline-variant/25 opacity-50 grayscale'
+                      }`}
+                    >
+                      <span className="material-symbols-outlined text-[22px]" aria-hidden="true">{b.icon}</span>
+                      <div className="text-[11px] font-bold leading-tight truncate w-full">{b.title}</div>
+                      <div className="text-[9.5px] opacity-80 leading-tight line-clamp-2">{b.desc}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : (
+            <form id="user-profile-edit-form" onSubmit={handleSave} className="space-y-4">
+              {/* Collapsible Avatar Selector (click to expand — never dominates screen!) */}
+              <div className="p-3 rounded-2xl bg-surface-container-low/70 border border-outline-variant/30 space-y-2.5">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleAvatarFileChange}
+                  className="hidden"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <UserAvatar avatarId={avatar} className="w-10 h-10" iconSize="text-[20px]" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-on-surface truncate">当前头像：{currentAvatarObj.label}</div>
+                      <div className="text-[11px] text-on-surface-variant">支持上传照片自动裁剪，或选预设形象</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isUploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/18 border border-primary/25 text-xs font-semibold text-primary cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">{isUploadingAvatar ? 'progress_activity' : 'upload'}</span>
+                      <span>{isUploadingAvatar ? '处理中…' : '上传照片'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsAvatarPickerOpen((v) => !v)}
+                      className="px-2.5 py-1.5 rounded-xl bg-surface-container-lowest hover:bg-surface-container border border-outline-variant/40 text-xs font-semibold text-on-surface-variant cursor-pointer"
+                    >
+                      {isAvatarPickerOpen ? '收起' : '预设'}
+                    </button>
+                  </div>
+                </div>
+
+                {isAvatarPickerOpen && (
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-2 pt-2 border-t border-outline-variant/20 animate-in fade-in duration-150">
+                    {PRESET_AVATARS.map((item) => {
+                      const isSelected = avatar === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setAvatar(item.id);
+                            setIsAvatarPickerOpen(false);
+                          }}
+                          className={`flex flex-col items-center gap-1 p-1.5 rounded-xl border transition cursor-pointer ${
+                            isSelected
+                              ? 'bg-primary/10 border-primary/50 ring-1 ring-primary/30'
+                              : 'bg-surface-container-lowest/70 border-transparent hover:bg-surface-container'
+                          }`}
+                        >
+                          <div className={`w-8 h-8 rounded-full bg-gradient-to-tr ${item.gradient} text-white flex items-center justify-center`}>
+                            <span className="material-symbols-outlined text-[16px]">{item.icon}</span>
+                          </div>
+                          <span className="text-[10px] text-on-surface-variant truncate w-full text-center">{item.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label htmlFor="profile-nickname-input" className="text-[11px] font-semibold text-on-surface-variant">
+                    昵称
+                  </label>
+                  <input
+                    id="profile-nickname-input"
+                    type="text"
+                    value={nickname}
+                    onChange={(e) => setNickname(e.target.value)}
+                    maxLength={24}
+                    placeholder="输入你的昵称"
+                    className="w-full h-10 px-3 rounded-xl border border-outline-variant/50 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-xs sm:text-[13px]"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-on-surface-variant">
+                    账号类型
+                  </label>
+                  <div className="h-10 px-3 rounded-xl border border-outline-variant/30 bg-surface-container-low/70 flex items-center justify-between text-xs text-on-surface-variant">
+                    <span className="truncate">{currentUser?.username || '离线游客'}</span>
+                    <span className="shrink-0 ml-2 px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-semibold">
+                      {isGuest ? '游客' : (currentUser?.role === 'admin' ? '管理员' : '注册用户')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="profile-target-input" className="text-[11px] font-semibold text-on-surface-variant">
+                  备考目标
+                </label>
+                <input
+                  id="profile-target-input"
+                  type="text"
+                  value={targetExam}
+                  onChange={(e) => setTargetExam(e.target.value)}
+                  maxLength={40}
+                  placeholder="例如：2026 考研数学二 + 408 统考"
+                  className="w-full h-10 px-3 rounded-xl border border-outline-variant/50 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-xs sm:text-[13px]"
+                />
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {quickTargetOptions.map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => setTargetExam(opt)}
+                      className="px-2 py-1 rounded-lg text-[10.5px] bg-surface-container hover:bg-primary/10 hover:text-primary transition cursor-pointer text-on-surface-variant"
+                    >
+                      {opt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="profile-motto-input" className="text-[11px] font-semibold text-on-surface-variant">
+                  个性签名
+                </label>
+                <input
+                  id="profile-motto-input"
+                  type="text"
+                  value={motto}
+                  onChange={(e) => setMotto(e.target.value)}
+                  maxLength={80}
+                  placeholder="日拱一卒，功不唐捐，高分上岸！"
+                  className="w-full h-10 px-3 rounded-xl border border-outline-variant/50 bg-surface-container-lowest focus:border-primary focus:ring-1 focus:ring-primary outline-hidden text-xs sm:text-[13px]"
+                />
+              </div>
+
+              {statusMsg.text && (
+                <div
+                  className={`p-2.5 rounded-xl text-xs flex items-center gap-1.5 ${
+                    statusMsg.type === 'success'
+                      ? 'bg-secondary/10 text-secondary border border-secondary/20'
+                      : 'bg-error/10 text-error border border-error/20'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">
+                    {statusMsg.type === 'success' ? 'check_circle' : 'error'}
+                  </span>
+                  <span>{statusMsg.text}</span>
+                </div>
+              )}
+            </form>
           )}
         </div>
 
-        {/* 底部按钮栏与版本号 */}
-        <div className="px-5 py-3 bg-surface-container-low/90 border-t border-outline-variant/30 flex items-center justify-between">
-          <div className="flex items-center gap-1.5 font-mono text-[11px] text-on-surface-variant">
-            <span className="material-symbols-outlined text-[14px] text-primary">verified</span>
+        {/* Clean Single-Line Footer (never wraps awkwardly on mobile) */}
+        <div className="px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-3 bg-surface-container-low/80 border-t border-outline-variant/25 flex items-center justify-between gap-3 shrink-0">
+          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-on-surface-variant whitespace-nowrap shrink-0">
+            <span className="material-symbols-outlined text-[14px] text-primary" aria-hidden="true">verified</span>
             <span>{APP_VERSION}</span>
-            <span className="hidden sm:inline text-outline/60">· {APP_RELEASE_NAME}</span>
-          </div>
+          </span>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
               disabled={isSaving}
-              className="px-3.5 py-1.5 rounded-xl border border-outline-variant/60 text-[12px] font-medium text-on-surface hover:bg-surface-container transition cursor-pointer"
+              className="h-9 px-4 rounded-xl border border-outline-variant/50 text-xs font-semibold text-on-surface hover:bg-surface-container transition cursor-pointer whitespace-nowrap"
             >
-              取消
+              关闭
             </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={isSaving}
-              className="px-4 py-1.5 rounded-xl bg-primary text-white text-[12px] font-semibold hover:bg-primary-hover shadow-xs transition cursor-pointer flex items-center gap-1.5"
-            >
-              {isSaving ? (
-                <>
-                  <span className="material-symbols-outlined text-[14px] animate-spin">progress_activity</span>
-                  <span>保存中…</span>
-                </>
-              ) : (
-                <>
-                  <span className="material-symbols-outlined text-[14px]">save</span>
-                  <span>保存档案</span>
-                </>
-              )}
-            </button>
+            {activeTab === 'edit' && (
+              <button
+                type="submit"
+                form="user-profile-edit-form"
+                disabled={isSaving}
+                className="h-9 px-4 rounded-xl bg-primary hover:bg-primary-hover text-on-primary text-xs font-semibold shadow-xs transition cursor-pointer inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+              >
+                <span className={`material-symbols-outlined text-[15px] ${isSaving ? 'animate-spin' : ''}`}>
+                  {isSaving ? 'progress_activity' : 'save'}
+                </span>
+                <span>{isSaving ? '保存中…' : '保存资料'}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>

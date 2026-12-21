@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.6.0"><img src="https://img.shields.io/badge/Release-v2.6.0-blue.svg?logo=github" alt="Release v2.6.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.7.0"><img src="https://img.shields.io/badge/Release-v2.7.0-blue.svg?logo=github" alt="Release v2.7.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,11 @@
 
 ## 🌟 Key Features
 
-### 0.0024 Vocab Streaks, Achievement Badges & Desk Cover Fix (v2.6.0) 🆕
+### 0.0025 Quiz Mode, Warm Chimes, Uncapped XP & Custom Avatar Profile (v2.7.0) 🆕
+- **4-Option Vocab Quiz, Warm Audio & Portal Confetti (`VocabularyFlashcardsView.jsx` / `tactileSound.js` / `CelebrationBurst.jsx`)**: Defaults vocabulary studying to a 4-option recognition quiz (`选义测验 | 闪卡自评`, keyboard `1–4`, matching POS distractors) with async `AudioContext.resume()` fix, warm lowpass-filtered marimba/felt-piano chimes, click-origin confetti bursts (fixed single-fire across card flips), and full-viewport shower celebrations.
+- **Top-Right Achievement Toasts, Uncapped XP/Levels & Custom Avatar Profile Hub (`userProgress.js` / `GlobalToastHost.jsx` / `UserProfileModal.jsx` / `Header.jsx` / `user-storage.js`)**: Adds golden top-right `achievement` Message toasts for daily goal completions and badge unlocks; uncapped leveling (`Lv.1–Lv.10` named tiers, `+4000 XP` per level beyond); a full redesigned Profile Hub (`成长档案 | 编辑资料`) with collapsible XP rules, 12-badge wall, `Lv.X` header chip, and client-side cropped custom photo avatar uploads (160×160 WebP/JPEG data URL, SVG rejected, synced across devices with zero extra volume config).
+
+### 0.0024 Vocab Streaks, Achievement Badges & Desk Cover Fix (v2.6.0)
 - **3-Layer Vocabulary Positive Feedback (`vocabAchievements.js` / `VocabularyFlashcardsView.jsx`)**: Adds tactile sound/vibration feedback and live combo pills (`连胜 N 词`), upgrades the completion screen with a stamped check-in card (`今日已达成` / `已打卡`), highest combo stat, newly unlocked badge showcase, and quick `整理生词箱` shortcut, plus a 14-day check-in dot strip, streak counter, and 8-badge wall (`破冰启程`, `三日连读`, `一周稳扎`, `百词斩获`, `例句淘金`, `清零强迫症`, `朝夕伴学`, `千词积淀`).
 - **Today Study Desk Book Cover Fix & Streak Sync (`DashboardView.jsx`)**: Fixes mini hardcover thumbnails rendering white (resolving `BOOK_COVER_THEMES[book.theme || getThemeForSubject(book.subject)]` instead of indexing a string key) and displays the live `连续 N 天` vocab streak directly inside the Study Desk checklist and mobile 2×2 grid.
 

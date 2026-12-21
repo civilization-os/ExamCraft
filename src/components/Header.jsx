@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { APP_VERSION } from '../config/version';
 import { ROOM_NAV_ITEMS, getActiveRoomByPath } from '../config/navigation';
 import { UserAvatar } from './UserProfileModal';
+import { computeUserProgress } from '../utils/userProgress';
 import { authFetch, getGuestProfile, getToken } from '../utils/auth';
 import {
   getThemePreference,
@@ -26,7 +27,20 @@ export default function Header({
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [effectiveTheme, setEffectiveTheme] = useState(() => resolveEffectiveTheme(getThemePreference()));
+  const [userLevelInfo, setUserLevelInfo] = useState(() => computeUserProgress());
   const headerRef = useRef(null);
+
+  useEffect(() => {
+    const refreshLevel = () => setUserLevelInfo(computeUserProgress());
+    window.addEventListener('examcraft-user-progress-updated', refreshLevel);
+    window.addEventListener('examcraft-vocab-achievements-updated', refreshLevel);
+    window.addEventListener('examcraft-subject-books-updated', refreshLevel);
+    return () => {
+      window.removeEventListener('examcraft-user-progress-updated', refreshLevel);
+      window.removeEventListener('examcraft-vocab-achievements-updated', refreshLevel);
+      window.removeEventListener('examcraft-subject-books-updated', refreshLevel);
+    };
+  }, [currentUser?.id]);
   const userMenuRef = useRef(null);
 
   useEffect(() => {
@@ -294,6 +308,9 @@ export default function Header({
                   <div className="hidden sm:flex lg:hidden xl:flex flex-col text-left">
                     <span className="text-xs font-semibold text-on-surface leading-tight flex items-center gap-1">
                       {currentUser.nickname || currentUser.username}
+                      <span className="px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9.5px] rounded font-mono font-bold">
+                        Lv.{userLevelInfo.level}
+                      </span>
                       {currentUser.role === 'admin' && (
                         <span className="px-1 py-0.2 bg-primary/10 text-primary text-[10px] rounded font-mono">
                           管理员

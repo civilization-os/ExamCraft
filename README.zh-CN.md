@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.6.0"><img src="https://img.shields.io/badge/Release-v2.6.0-blue.svg?logo=github" alt="Release v2.6.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.7.0"><img src="https://img.shields.io/badge/Release-v2.7.0-blue.svg?logo=github" alt="Release v2.7.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,11 @@
 
 ## 🌟 核心功能特色
 
-### 0.0024 研词成就打卡系统与书桌精装封面修复 (v2.6.0) 🆕
+### 0.0025 四选一选义测验、温润音效礼花与无上限个人成长档案 (v2.7.0) 🆕
+- **选义测验 + 温润音效 + 礼花爆点（`VocabularyFlashcardsView.jsx` / `tactileSound.js` / `CelebrationBurst.jsx`）**：背单词默认进入**四选一中文释义测验**（支持 `选义测验 | 闪卡自评` 切换与键盘 `1–4`）；修复 `AudioContext.resume()` 异步唤醒吞音问题，重调低通柔化的木琴/毛毡钢琴音效；补全点击位置原地爆开的彩色纸屑礼花（修复切词重播）与完成整组全屏礼花雨。
+- **右上角成就通知、无上限经验等级与个人主页（`userProgress.js` / `GlobalToastHost.jsx` / `UserProfileModal.jsx` / `Header.jsx` / `user-storage.js`）**：每日达成与新解锁勋章统一走右上角金色 Message 通知；经验等级取消 `Lv.10` 上限（之后每 `+4,000 XP` 升一级）；个人中心重做为**「成长档案 | 编辑资料」**双分页（内置折叠式「经验规则」、12 枚勋章墙、顶栏 `Lv.X` 徽标），并支持**自定义上传头像**（前端 `<canvas>` 居中裁剪压缩至 `160×160` WebP/JPEG，后端校验 MIME 与体积上限 `80 KB`，无需额外挂载目录）。
+
+### 0.0024 研词成就打卡系统与书桌精装封面修复 (v2.6.0)
 - **背单词三层正反馈与成就系统（`vocabAchievements.js` / `VocabularyFlashcardsView.jsx`）**：评分时触发轻触音效、手机震动与 `连胜 N 词` 火苗徽标；完成页升级为旋转盖章打卡卡（`已达成 / 已打卡`）、最高连胜战绩、新解锁勋章条与一键「整理生词箱」入口；词库主页新增**连续打卡天数、近 14 天小圆点条与 8 枚研词勋章墙**（破冰启程 / 三日连读 / 一周稳扎 / 百词斩获 / 例句淘金 / 清零强迫症 / 朝夕伴学 / 千词积淀）。
 - **书桌微缩书封修复与打卡联动（`DashboardView.jsx`）**：修复书桌主卡及「最近常看」小书封误取字符串主题名导致渲染纯白底的问题（改为正确解析 `BOOK_COVER_THEMES`）；把真实 `连续 N 天` 打卡进度同步展示在 PC 清单与手机 2×2 宫格。
 

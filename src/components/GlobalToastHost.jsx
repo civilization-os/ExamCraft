@@ -18,6 +18,11 @@ const TONE_MAP = {
     iconWrap: 'bg-error/12 text-error',
     icon: 'error'
   },
+  achievement: {
+    container: 'bg-gradient-to-r from-amber-50 via-surface-container-lowest to-emerald-50/70 dark:from-amber-950/60 dark:via-surface-container-lowest dark:to-emerald-950/40 border-amber-400/60 text-on-surface',
+    iconWrap: 'bg-amber-500/20 text-amber-700 dark:text-amber-300',
+    icon: 'workspace_premium'
+  },
   info: {
     container: 'bg-surface-container-lowest border-primary/30 text-on-surface',
     iconWrap: 'bg-primary/12 text-primary',
