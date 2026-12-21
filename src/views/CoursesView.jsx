@@ -980,16 +980,16 @@ export default function CoursesView({
   return (
     <div className="w-full max-w-[1560px] mx-auto px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 pb-20 lg:pb-8 space-y-5 sm:space-y-6">
       {/* Top Study Bookshelf Header (Warm, Uncluttered Library Banner) */}
-      <div className="rounded-2xl border border-amber-900/14 dark:border-slate-700/80 bg-gradient-to-br from-[#fffdf8] via-[#f8f3e7] to-[#efe7d6] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-5 sm:p-6 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1.5">
+      <div className="rounded-2xl border border-amber-900/14 dark:border-slate-700/80 bg-gradient-to-br from-[#fffdf8] via-[#f8f3e7] to-[#efe7d6] dark:from-slate-900 dark:via-slate-900 dark:to-slate-800/90 p-4 sm:p-6 shadow-xs">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 sm:gap-4">
+          <div className="space-y-1 sm:space-y-1.5">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-amber-900/70 dark:text-slate-400">
               <span className="inline-flex items-center gap-1 font-semibold text-amber-900 dark:text-amber-300">
                 <span className="material-symbols-outlined text-[14px]">auto_stories</span>
                 <span>自习室 · 科目书架</span>
               </span>
-              <span aria-hidden="true">·</span>
-              <span className="inline-flex items-center gap-1">
+              <span className="hidden sm:inline" aria-hidden="true">·</span>
+              <span className="hidden sm:inline-flex items-center gap-1">
                 <span className={`w-1.5 h-1.5 rounded-full ${modelConfig?.hasApiKey ? 'bg-emerald-600' : 'bg-slate-400'}`} aria-hidden="true" />
                 <span>
                   {modelConfig?.hasApiKey
@@ -998,18 +998,18 @@ export default function CoursesView({
                 </span>
               </span>
               {modelConfig?.hasWebSearch && (
-                <>
+                <span className="hidden sm:inline-flex items-center gap-2">
                   <span aria-hidden="true">·</span>
                   <span>
                     联网搜索：{modelConfig.effectiveSearchProvider === 'deepseek' ? 'DeepSeek' : 'Tavily'}
                   </span>
-                </>
+                </span>
               )}
             </div>
-            <h1 className="font-headline-sm text-2xl sm:text-[28px] font-bold text-slate-900 dark:text-white tracking-tight">
+            <h1 className="font-headline-sm text-xl sm:text-[28px] font-bold text-slate-900 dark:text-white tracking-tight">
               科目课程书架
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
+            <p className="hidden sm:block text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
               按科目陈列精装课程书册，点击任意书本即可展开书页大纲学习；支持联网检索标准教材目录并按章精讲。
             </p>
           </div>
@@ -1047,7 +1047,7 @@ export default function CoursesView({
 
         {/* Subject Filter Pills + Search */}
         <div className="mt-4 sm:mt-5 pt-3.5 sm:pt-4 border-t border-amber-900/10 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap sm:overflow-visible -mx-1 px-1">
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1 sm:pb-0 sm:flex-wrap sm:overflow-visible -mx-1 px-1">
             {['全部科目', ...allSubjects].map((sub) => {
               const isSelected = selectedSubject === sub;
               const count = sub === '全部科目'

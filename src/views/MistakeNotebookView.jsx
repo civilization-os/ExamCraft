@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { motion } from 'motion/react';
 import MathMarkdown from '../components/MathMarkdown';
+import MobileBottomSheet from '../components/MobileBottomSheet';
 import MistakeReviewDeckModal from '../components/tactile/MistakeReviewDeckModal';
 import OpenMaicClassroomCard, {
   buildMistakeOpenMaicPrompt,
@@ -131,6 +132,7 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
 
   // Modal States
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
+  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
   // AI Mistake Import State
@@ -273,9 +275,155 @@ export default function MistakeNotebookView({ onStartExamWithMistakes }) {
       <div className="h-0.5 w-full bg-gradient-to-r from-primary-container via-surface-tint to-secondary"></div>
 
       {/* Workbench Main Container */}
-      <div className="w-full min-w-0 px-3 sm:px-margin-desktop py-4 sm:py-space-xl flex flex-col lg:flex-row gap-4 sm:gap-space-xl">
-        {/* LEFT SIDEBAR: Question Bank Navigation */}
-        <aside className="w-full lg:w-[280px] flex-shrink-0 flex flex-col gap-space-lg">
+      <div className="w-full min-w-0 px-3 sm:px-margin-desktop py-3.5 sm:py-space-xl flex flex-col lg:flex-row gap-3 sm:gap-space-xl">
+        {/* MOBILE (< lg) Compact Horizontal Filter Chips + Bottom Sheet Trigger */}
+        <div className="lg:hidden flex items-center gap-2 -mx-0.5">
+          <div className="flex-1 flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+            {[
+              { id: 'all', label: '全部', count: mistakes.length },
+              { id: 'ebbinghaus_due', label: '待重做', count: leitnerSummary.dueCount },
+              { id: 'mistakes', label: '错题', count: mistakes.filter((m) => m.isCorrect === false).length },
+              { id: 'fav', label: '收藏', count: mistakes.filter((m) => m.starred).length },
+              { id: 'mastered', label: '已斩', count: leitnerSummary.masteredCount }
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => {
+                  setActiveCategory(chip.id);
+                  if (chip.id === 'ebbinghaus_due' || chip.id === 'mistakes' || chip.id === 'mastered') {
+                    setActiveEbbinghausBox(null);
+                  }
+                }}
+                className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                  activeCategory === chip.id
+                    ? 'bg-primary text-on-primary border-primary shadow-2xs'
+                    : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant/35'
+                }`}
+              >
+                <span>{chip.label}</span>
+                <span className={`font-mono text-[10px] ${activeCategory === chip.id ? 'opacity-90' : 'text-outline'}`}>
+                  {chip.count}
+                </span>
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsMobileFilterOpen(true)}
+            className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container-lowest border border-outline-variant/45 text-xs font-semibold text-on-surface shadow-2xs cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">folder_open</span>
+            <span>题集</span>
+          </button>
+        </div>
+
+        {/* MOBILE Bottom Sheet for Folders & Actions */}
+        <MobileBottomSheet
+          open={isMobileFilterOpen}
+          onClose={() => setIsMobileFilterOpen(false)}
+          title="题集与分类筛选"
+          subtitle={`共 ${collections.length} 个题集 · ${mistakes.length} 道收录题目`}
+          icon="collections_bookmark"
+          footer={
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileFilterOpen(false);
+                  setIsNewFolderModalOpen(true);
+                }}
+                className="h-10 rounded-xl bg-surface-container text-on-surface text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">add</span>
+                <span>新建题集</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileFilterOpen(false);
+                  setIsImportMistakeModalOpen(true);
+                }}
+                className="h-10 rounded-xl bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
+                <span>AI 导入错题</span>
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-on-surface-variant tracking-wider px-1">快速筛选</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'all', label: '全部题目', icon: 'dataset', count: mistakes.length },
+                  { id: 'ebbinghaus_due', label: '今日待重做', icon: 'alarm_on', count: leitnerSummary.dueCount },
+                  { id: 'mistakes', label: '重点错题', icon: 'warning', count: mistakes.filter((m) => m.isCorrect === false).length },
+                  { id: 'mastered', label: '已彻底斩题', icon: 'verified', count: leitnerSummary.masteredCount },
+                  { id: 'fav', label: '高频收藏', icon: 'bookmark', count: mistakes.filter((m) => m.starred).length },
+                  { id: 'ai', label: 'AI 变式推荐', icon: 'psychology', count: mistakes.filter((m) => m.isVariant).length }
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory(cat.id);
+                      setIsMobileFilterOpen(false);
+                    }}
+                    className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium border cursor-pointer ${
+                      activeCategory === cat.id
+                        ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                        : 'bg-surface-container-low text-on-surface border-outline-variant/25'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="material-symbols-outlined text-[16px]">{cat.icon}</span>
+                      <span className="truncate">{cat.label}</span>
+                    </span>
+                    <span className="font-mono text-[11px] opacity-80">{cat.count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-on-surface-variant tracking-wider px-1">我的题集文件夹</div>
+              <div className="space-y-1.5">
+                {collections.map((col) => {
+                  const isActive = activeColId === col.id;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveColId(col.id);
+                        setActiveCategory('all');
+                        setIsMobileFilterOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs border cursor-pointer ${
+                        isActive
+                          ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant/25'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span className="material-symbols-outlined text-[18px]">{col.icon || 'folder'}</span>
+                        <span className="truncate">{col.title}</span>
+                      </span>
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant/25">
+                        {getCollectionCount(col.id)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </MobileBottomSheet>
+
+        {/* LEFT SIDEBAR: Question Bank Navigation (Desktop lg+) */}
+        <aside className="hidden lg:flex w-full lg:w-[280px] flex-shrink-0 flex-col gap-space-lg">
           {/* Primary Classification Hub */}
           <div className="min-w-0 bg-surface-container-lowest p-3 sm:p-space-md rounded-xl shadow-sm border border-outline-variant/30 flex flex-col gap-space-xs">
             <div className="flex items-center justify-between px-space-xs pb-space-xs">

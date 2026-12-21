@@ -316,6 +316,7 @@ export default function CourseBookPageView({
     }
   }, [book?.id]);
   const [rightPanel, setRightPanel] = useState(null); // null | 'tutor' | 'notes'
+  const [mobileBookTab, setMobileBookTab] = useState('reading'); // 'reading' | 'video' (used only on < lg)
 
   // 随堂互动、遮罩背诵与错题收录状态
   const [showExampleAnalysis, setShowExampleAnalysis] = useState(false);
@@ -872,6 +873,10 @@ export default function CourseBookPageView({
 
   const handleJumpToOpenMaicScene = (sceneId, title) => {
     if (!sceneId) return;
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      setMobileBookTab('video');
+      setRightPanel(null);
+    }
     setOpenMaicTargetScene({ sceneId, nonce: Date.now() });
     showAppToast({
       type: 'info',
@@ -1335,8 +1340,9 @@ export default function CourseBookPageView({
       transition={{ duration: 0.16 }}
       className="w-full flex-1 flex flex-col study-desk-surface"
     >
-      {/* Slim Tactile Book Toolbar */}
-      <div className="sticky top-14 z-20 border-b border-amber-900/12 dark:border-slate-800 bg-[#f6f2e8]/95 dark:bg-slate-950/95 backdrop-blur-md px-3 sm:px-6 py-2 min-h-[46px] flex flex-wrap items-center justify-between gap-2">
+      {/* Slim Tactile Book Toolbar + Mobile (< lg) Segmented Switch inside one sticky wrapper so heights never drift */}
+      <div className="sticky top-14 z-20 border-b border-amber-900/12 dark:border-slate-800 bg-[#f6f2e8]/95 dark:bg-slate-950/95 backdrop-blur-md">
+      <div className="px-3 sm:px-6 py-2 min-h-[46px] flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
@@ -1479,6 +1485,40 @@ export default function CourseBookPageView({
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Mobile (< lg) Segmented Switch: 精讲正文 | 互动课堂 */}
+      <div className="lg:hidden border-t border-amber-900/10 dark:border-slate-800 px-3 py-1.5">
+        <div className="grid grid-cols-2 p-0.5 rounded-xl bg-amber-950/[0.06] dark:bg-slate-900 border border-amber-900/10 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={() => setMobileBookTab('reading')}
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              mobileBookTab === 'reading'
+                ? 'bg-white dark:bg-slate-800 text-primary shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">menu_book</span>
+            <span>精讲正文</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileBookTab('video')}
+            className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              mobileBookTab === 'video'
+                ? 'bg-white dark:bg-slate-800 text-primary shadow-xs'
+                : 'text-slate-600 dark:text-slate-300'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">play_circle</span>
+            <span>互动课堂</span>
+            {openMaicMeta?.classroomId && (
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+            )}
+          </button>
+        </div>
+      </div>
       </div>
 
       {/* Three-Pane Online Classroom Body */}
@@ -1765,7 +1805,11 @@ export default function CourseBookPageView({
         {/* PANE 2: Open Hardcover Textbook Page on Warm Study Desk */}
         <main
           onMouseUp={handleArticleSelection}
-          className="flex-1 min-w-0 px-3 sm:px-6 lg:px-10 py-5 sm:py-8 pb-24 lg:pb-14 overflow-x-hidden"
+          className={`flex-1 min-w-0 overflow-x-hidden ${
+            mobileBookTab === 'video'
+              ? 'px-2 pt-2.5 pb-20 lg:px-10 lg:py-8 lg:pb-14'
+              : 'px-3 sm:px-6 lg:px-10 py-4 sm:py-8 pb-24 lg:pb-14'
+          }`}
         >
           <AnimatePresence mode="wait" initial={false}>
             <motion.article
@@ -1774,10 +1818,14 @@ export default function CourseBookPageView({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: flipDirection > 0 ? -10 : 10 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="max-w-[840px] mx-auto textbook-page-sheet rounded-xl sm:rounded-2xl border border-amber-900/12 dark:border-slate-800 px-5 sm:px-10 lg:px-12 py-7 sm:py-10 space-y-8 sm:space-y-9 min-w-0"
+              className={`max-w-[840px] mx-auto min-w-0 ${
+                mobileBookTab === 'video'
+                  ? 'lg:textbook-page-sheet lg:rounded-2xl lg:border lg:border-amber-900/12 lg:dark:border-slate-800 lg:px-12 lg:py-10 lg:space-y-9'
+                  : 'textbook-page-sheet rounded-xl sm:rounded-2xl border border-amber-900/12 dark:border-slate-800 px-4 sm:px-10 lg:px-12 py-5 sm:py-10 space-y-6 sm:space-y-9'
+              }`}
             >
               {/* Running Book Header & Ink-Stamp Mastery Bar */}
-              <header className="space-y-3.5 pb-6 border-b border-amber-900/12 dark:border-slate-800">
+              <header className={`${mobileBookTab === 'video' ? 'hidden lg:block' : 'block'} space-y-3.5 pb-5 sm:pb-6 border-b border-amber-900/12 dark:border-slate-800`}>
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <span className="text-[11px] font-mono tracking-wide text-amber-900/65 dark:text-slate-400">
@@ -2028,25 +2076,53 @@ export default function CourseBookPageView({
                 )}
               </header>
 
-              {/* 1. Embedded Interactive Video Classroom Slot (OpenMAIC — Video First!) */}
-              <OpenMaicClassroomCard
-                bookId={book?.id}
-                subject={book?.subject}
-                bookTitle={book?.title}
-                chapterTitle={activeChapter?.title}
-                topic={activeTopic}
-                targetScene={openMaicTargetScene}
-                onMetaChange={setOpenMaicMeta}
-                onScenesLoaded={setOpenMaicScenesData}
-                onSyncNotes={(md) => {
-                  const currentText = (activeTopic?.notes || '').trim();
-                  handleTopicNotesChange(currentText ? `${currentText}\n\n---\n\n${md}` : md);
-                  setRightPanel('notes');
-                  setNotesSubTab('mine');
-                  setNotesViewMode('preview');
-                }}
-              />
+              {/* Mobile (< lg) quick jump banner from Reading -> Video Classroom */}
+              {mobileBookTab === 'reading' && (
+                <button
+                  type="button"
+                  onClick={() => setMobileBookTab('video')}
+                  className="lg:hidden w-full flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-[#1e3a8a]/[0.07] to-indigo-500/[0.06] dark:from-primary/15 dark:to-indigo-500/10 border border-primary/20 text-left active:scale-[0.99] transition-transform cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-primary text-white flex items-center justify-center shrink-0">
+                      <span className="material-symbols-outlined text-[18px]" aria-hidden="true">play_circle</span>
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                        {openMaicMeta?.classroomId ? '打开本节互动视频课堂' : '生成或绑定互动视频课堂'}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {openMaicMeta?.classroomId ? '独立全高视角，支持横屏全屏与逐页笔记' : '多角色语音讲解 · 动态板书 · 随堂互动'}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="material-symbols-outlined text-[18px] text-primary shrink-0" aria-hidden="true">chevron_right</span>
+                </button>
+              )}
 
+              {/* 1. Embedded Interactive Video Classroom Slot (OpenMAIC — Video First! Kept mounted across mobile tab switches via CSS to preserve playback progress) */}
+              <div className={mobileBookTab === 'reading' ? 'hidden lg:block' : 'block'}>
+                <OpenMaicClassroomCard
+                  bookId={book?.id}
+                  subject={book?.subject}
+                  bookTitle={book?.title}
+                  chapterTitle={activeChapter?.title}
+                  topic={activeTopic}
+                  targetScene={openMaicTargetScene}
+                  onMetaChange={setOpenMaicMeta}
+                  onScenesLoaded={setOpenMaicScenesData}
+                  mobileFitHeight
+                  onSyncNotes={(md) => {
+                    const currentText = (activeTopic?.notes || '').trim();
+                    handleTopicNotesChange(currentText ? `${currentText}\n\n---\n\n${md}` : md);
+                    setRightPanel('notes');
+                    setNotesSubTab('mine');
+                    setNotesViewMode('preview');
+                  }}
+                />
+              </div>
+
+              <div className={mobileBookTab === 'video' ? 'hidden lg:block space-y-8 sm:space-y-9' : 'space-y-6 sm:space-y-9'}>
               {/* 2. Video-Companion Study Guide & One-Line Memory Hook */}
               {(activeTopic.videoStudyGuide || activeTopic.memoryHook) && (
                 <section className="flex flex-col sm:flex-row gap-2.5 items-stretch">
@@ -2592,6 +2668,7 @@ export default function CourseBookPageView({
                   <span className="text-xs font-mono text-amber-900/55 dark:text-slate-400">已到达本书最后一节</span>
                 )}
               </footer>
+              </div>
             </motion.article>
           </AnimatePresence>
         </main>

@@ -322,15 +322,15 @@ export default function AuthView({
   const activeSlideData = SLIDES[currentSlide];
 
   return (
-    <div className="w-full min-h-dvh bg-surface text-on-surface flex flex-col justify-center items-stretch p-3 sm:p-4 lg:p-5 xl:p-6 selection:bg-primary-container selection:text-on-primary-container animate-fade-in">
-      <div className="w-full flex-1 flex flex-col lg:flex-row items-stretch justify-between gap-4 lg:gap-5 xl:gap-6 my-auto">
-        {/* LEFT COLUMN: Showcase & Feature Walkthrough Carousel (Large & Expansive) */}
+    <div className="w-full min-h-dvh bg-surface text-on-surface flex flex-col justify-between lg:justify-center items-stretch px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 lg:p-5 xl:p-6 selection:bg-primary-container selection:text-on-primary-container animate-fade-in">
+      <div className="w-full flex-1 flex flex-col lg:flex-row items-stretch justify-center lg:justify-between gap-4 lg:gap-5 xl:gap-6 my-auto">
+        {/* LEFT COLUMN: Showcase & Feature Walkthrough Carousel (Desktop only; mobile gets a clean single-screen form) */}
         <div
           onMouseEnter={() => setIsCarouselInteracting(true)}
           onMouseLeave={() => setIsCarouselInteracting(false)}
           onFocusCapture={() => setIsCarouselInteracting(true)}
           onBlurCapture={() => setIsCarouselInteracting(false)}
-          className="w-full lg:flex-1 flex flex-col justify-between rounded-3xl bg-inverse-surface text-inverse-on-surface p-6 sm:p-8 lg:p-9 xl:p-11 relative overflow-hidden shadow-2xl min-h-[580px] lg:min-h-0"
+          className="hidden lg:flex lg:flex-1 flex-col justify-between rounded-3xl bg-inverse-surface text-inverse-on-surface p-8 lg:p-9 xl:p-11 relative overflow-hidden shadow-2xl"
         >
           {/* Subtle Ambient Lighting Blobs */}
           <div className="absolute -top-32 -left-32 w-96 h-96 rounded-full bg-primary-container/20 blur-3xl pointer-events-none"></div>
@@ -537,19 +537,23 @@ export default function AuthView({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Authentication Workstation Card (Slimmer & Focused) */}
-        <div className="w-full lg:w-[400px] xl:w-[430px] shrink-0 flex flex-col justify-between bg-surface-container-lowest rounded-3xl p-6 sm:p-8 shadow-2xl relative border border-surface-container/60 min-h-[580px] lg:min-h-0">
+        {/* RIGHT COLUMN: Authentication Workstation Card (Mobile-first single screen, Desktop slim sidebar) */}
+        <div className="w-full max-w-[440px] mx-auto lg:mx-0 lg:max-w-none lg:w-[400px] xl:w-[430px] shrink-0 flex flex-col justify-between bg-surface-container-lowest rounded-3xl p-5 sm:p-8 shadow-xl lg:shadow-2xl relative border border-outline-variant/35 lg:border-surface-container/60 lg:min-h-0">
           {/* Top Utilities: Back Button if available */}
-          <div className="flex items-center justify-end w-full pb-2 min-h-[32px]">
+          <div className="flex items-center justify-between lg:justify-end w-full pb-2 min-h-[32px]">
+            <span className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/8 text-primary text-[11px] font-semibold">
+              <span className="w-1.5 h-1.5 rounded-full bg-secondary" aria-hidden="true" />
+              <span>刷书 · 互动课 · 背单词 · 考练</span>
+            </span>
             {allowBack && onBack && (
               <button
                 type="button"
                 onClick={onBack}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer border border-surface-container"
+                className="inline-flex items-center gap-1 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer border border-outline-variant/40 sm:border-surface-container"
                 title="返回工作台"
               >
                 <span className="material-symbols-outlined text-[16px]">arrow_back</span>
-                <span>返回工作台</span>
+                <span>返回</span>
               </button>
             )}
           </div>
@@ -591,17 +595,19 @@ export default function AuthView({
               </div>
             ) : (
               <div className="mb-5">
-                <div className="inline-flex items-center gap-2.5 mb-2">
-                  <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm">
-                    <span className="material-symbols-outlined text-[22px]">auto_awesome</span>
+                <div className="inline-flex items-center gap-3 mb-1.5">
+                  <div className="w-11 h-11 sm:w-10 sm:h-10 rounded-2xl sm:rounded-xl bg-primary flex items-center justify-center text-on-primary shadow-sm">
+                    <span className="material-symbols-outlined text-[24px] sm:text-[22px]">auto_awesome</span>
                   </div>
-                  <h1 className="text-2xl font-bold tracking-tight text-on-surface">
-                    ExamCraft AI
-                  </h1>
+                  <div>
+                    <h1 className="text-[22px] sm:text-2xl font-bold tracking-tight text-on-surface leading-tight">
+                      ExamCraft AI
+                    </h1>
+                    <p className="text-xs text-on-surface-variant font-medium mt-0.5">
+                      智能学习与在线考练工作台
+                    </p>
+                  </div>
                 </div>
-                <p className="text-xs sm:text-sm text-on-surface-variant font-medium">
-                  智能组卷与在线考练工作台
-                </p>
               </div>
             )}
 
@@ -615,7 +621,7 @@ export default function AuthView({
                     setErrorMsg('');
                     setSuccessMsg('');
                   }}
-                  className={`flex-1 py-2 text-center rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                  className={`flex-1 min-h-[42px] sm:min-h-0 py-2.5 sm:py-2 text-center rounded-lg text-[13px] sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${
                     tab === 'login'
                       ? 'bg-surface-container-lowest text-primary shadow-xs'
                       : 'text-on-surface-variant hover:text-on-surface'
@@ -630,7 +636,7 @@ export default function AuthView({
                     setErrorMsg('');
                     setSuccessMsg('');
                   }}
-                  className={`flex-1 py-2 text-center rounded-lg text-xs sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${
+                  className={`flex-1 min-h-[42px] sm:min-h-0 py-2.5 sm:py-2 text-center rounded-lg text-[13px] sm:text-sm font-semibold transition-all duration-200 cursor-pointer ${
                     tab === 'register'
                       ? 'bg-surface-container-lowest text-primary shadow-xs'
                       : 'text-on-surface-variant hover:text-on-surface'
@@ -891,12 +897,15 @@ export default function AuthView({
                       id="identity-input"
                       type="text"
                       autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      enterKeyHint="next"
                       value={username}
                       onChange={(e) => setUsername(e.target.value)}
                       placeholder={tab === 'register' ? '设置个性用户名（2~24 字符）' : '请输入用户名或注册邮箱'}
                       required
                       disabled={isLoading}
-                      className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-xs sm:text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
+                      className="w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 pl-10 sm:pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
                     />
                   </div>
                 </div>
@@ -919,13 +928,16 @@ export default function AuthView({
                       <input
                         id="security-email-input"
                         type="email"
+                        inputMode="email"
                         autoComplete="email"
+                        autoCapitalize="none"
+                        enterKeyHint="next"
                         value={email}
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="如 yourname@qq.com"
                         required
                         disabled={isLoading}
-                        className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-xs sm:text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
+                        className="w-full h-11 sm:h-10 pl-10 sm:pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
                       />
                     </div>
                   </div>
@@ -944,18 +956,19 @@ export default function AuthView({
                       id="password-input"
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={tab === 'register' ? 'new-password' : 'current-password'}
+                      enterKeyHint={tab === 'register' ? 'next' : 'done'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder={tab === 'register' ? '设置登录密码（至少 6 位）' : '请输入登录密码'}
                       required
                       disabled={isLoading}
-                      className="w-full h-10 pl-9 pr-10 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-xs sm:text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
+                      className="w-full min-h-[44px] sm:min-h-0 h-11 sm:h-10 pl-10 sm:pl-9 pr-11 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
                     />
                     <button
                       type="button"
                       aria-label="显示/隐藏密码"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 text-outline hover:text-on-surface cursor-pointer"
+                      className="absolute right-1 w-9 h-9 flex items-center justify-center rounded-lg text-outline hover:text-on-surface cursor-pointer"
                     >
                       <span className="material-symbols-outlined text-[18px]">
                         {showPassword ? 'visibility_off' : 'visibility'}
@@ -979,12 +992,13 @@ export default function AuthView({
                           id="confirm-password-input"
                           type={showPassword ? 'text' : 'password'}
                           autoComplete="new-password"
+                          enterKeyHint="done"
                           value={confirmPassword}
                           onChange={(e) => setConfirmPassword(e.target.value)}
                           placeholder="请再次输入登录密码"
                           required
                           disabled={isLoading}
-                          className="w-full h-10 pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-xs sm:text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
+                          className="w-full h-11 sm:h-10 pl-10 sm:pl-9 pr-3 rounded-xl bg-surface-container-low text-on-surface placeholder:text-outline text-sm focus:bg-surface-container-lowest focus:ring-2 focus:ring-primary focus:outline-none transition-all border border-surface-container"
                         />
                       </div>
                     </div>
@@ -993,7 +1007,7 @@ export default function AuthView({
                       <label className="block text-xs font-semibold text-on-surface">身份类型</label>
                       <div className="grid grid-cols-2 gap-2">
                         <label
-                          className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition-all ${
+                          className={`flex items-center gap-2 p-2.5 sm:p-2 rounded-xl border cursor-pointer transition-all min-h-[44px] sm:min-h-0 ${
                             role === 'teacher'
                               ? 'bg-primary/5 border-primary text-primary font-semibold'
                               : 'bg-surface-container-low border-surface-container text-on-surface'
@@ -1010,7 +1024,7 @@ export default function AuthView({
                           <span className="text-xs">教师 / 考务</span>
                         </label>
                         <label
-                          className={`flex items-center gap-2 p-2 rounded-xl border cursor-pointer transition-all ${
+                          className={`flex items-center gap-2 p-2.5 sm:p-2 rounded-xl border cursor-pointer transition-all min-h-[44px] sm:min-h-0 ${
                             role === 'student'
                               ? 'bg-primary/5 border-primary text-primary font-semibold'
                               : 'bg-surface-container-low border-surface-container text-on-surface'
@@ -1064,7 +1078,7 @@ export default function AuthView({
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="w-full h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] mt-2 cursor-pointer disabled:opacity-60"
+                  className="w-full h-12 sm:h-11 rounded-xl bg-primary hover:bg-primary-container text-on-primary font-semibold text-sm flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.99] mt-2 cursor-pointer disabled:opacity-60"
                 >
                   {isLoading ? (
                     <>
@@ -1086,13 +1100,13 @@ export default function AuthView({
                 </button>
 
                 {/* Direct Guest Mode Link */}
-                <div className="pt-3 text-center border-t border-surface-container/60">
+                <div className="pt-2 text-center border-t border-surface-container/60">
                   <button
                     type="button"
                     onClick={() => {
                       if (onGuest) onGuest();
                     }}
-                    className="text-xs text-primary hover:text-primary-container hover:underline font-semibold cursor-pointer inline-flex items-center gap-1"
+                    className="min-h-[40px] px-3 text-xs text-primary hover:text-primary-container hover:underline font-semibold cursor-pointer inline-flex items-center justify-center gap-1"
                   >
                     <span>免登录 · 立即以离线游客身份体验</span>
                     <span className="material-symbols-outlined text-[14px]">arrow_forward</span>

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
 import { showAppToast } from '../utils/toast';
+import MobileBottomSheet from '../components/MobileBottomSheet';
 
 export default function VocabularyFlashcardsView({ onNavigate }) {
   const {
@@ -38,6 +39,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [activeVoiceType, setActiveVoiceType] = useState(null); // 'uk' | 'us'
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
+  const [isMobileFolderSheetOpen, setIsMobileFolderSheetOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
   const [aiInputText, setAiInputText] = useState('');
   const [isAiAnalyzing, setIsAiAnalyzing] = useState(false);
@@ -52,6 +54,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
   const [previewSearch, setPreviewSearch] = useState('');
   const [previewLetter, setPreviewLetter] = useState('ALL');
   const [previewPage, setPreviewPage] = useState(1);
+  const swipeStartRef = React.useRef(null);
 
   const showToast = (msg) => {
     showAppToast({ type: 'info', title: msg, duration: 3000 });
@@ -298,9 +301,9 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
   return (
     <div className="flex-1 flex flex-col md:flex-row min-h-[calc(100dvh-3.5rem)] bg-background text-on-surface">
-      {/* 左侧：词库体系分类与文件夹导航栏 (沉浸模式或移动端非主页时收起) */}
+      {/* 左侧：词库体系分类与文件夹导航栏 (桌面 md+ 展示，移动端收拢进顶部胶囊 + BottomSheet) */}
       {!isStudyMode && (
-      <aside className={`w-full md:w-72 lg:w-80 border-r border-surface-container bg-surface-container-lowest/80 backdrop-blur-md flex-col shrink-0 select-none ${viewPhase !== 'home' ? 'hidden md:flex' : 'flex'}`}>
+      <aside className="hidden md:flex w-full md:w-72 lg:w-80 border-r border-surface-container bg-surface-container-lowest/80 backdrop-blur-md flex-col shrink-0 select-none">
         <div className="p-4 space-y-6 flex-1 flex flex-col overflow-y-auto">
           {/* Section 1: 词库体系分类 */}
           <div>
@@ -414,27 +417,160 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
       )}
 
       {/* 右侧：背单词核心操作台与艾宾浩斯闪卡 */}
-      <section className={`flex-1 flex flex-col p-4 sm:p-6 lg:p-8 mx-auto w-full ${isStudyMode ? 'max-w-4xl justify-center' : 'max-w-6xl'}`}>
+      <section className={`flex-1 flex flex-col p-3.5 sm:p-6 lg:p-8 mx-auto w-full ${viewPhase === 'studying' ? 'pb-48 sm:pb-6' : 'pb-20 sm:pb-6'} ${isStudyMode ? 'max-w-4xl justify-center' : 'max-w-6xl'}`}>
+        {/* Mobile (< md) Compact Vocab Category Strip + BottomSheet Trigger */}
+        {!isStudyMode && viewPhase === 'home' && (
+          <div className="md:hidden flex items-center gap-2 mb-3">
+            <div className="flex-1 flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+              {categories.map((cat) => {
+                const isActive = activeCategory === cat.key;
+                return (
+                  <button
+                    key={cat.key}
+                    type="button"
+                    onClick={() => setActiveCategory(cat.key)}
+                    className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-primary text-on-primary border-primary shadow-2xs'
+                        : 'bg-surface-container-lowest text-on-surface-variant border-outline-variant/35'
+                    }`}
+                  >
+                    <span>{cat.label}</span>
+                    <span className={`font-mono text-[10px] ${isActive ? 'opacity-90' : 'text-outline'}`}>
+                      {cat.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsMobileFolderSheetOpen(true)}
+              className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface-container-lowest border border-outline-variant/45 text-xs font-semibold text-on-surface shadow-2xs cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px] text-primary" aria-hidden="true">folder_open</span>
+              <span>词库</span>
+            </button>
+          </div>
+        )}
+
+        <MobileBottomSheet
+          open={isMobileFolderSheetOpen}
+          onClose={() => setIsMobileFolderSheetOpen(false)}
+          title="词单与分类筛选"
+          subtitle={`共 ${folders.length} 个词单 · ${words.length} 词`}
+          icon="menu_book"
+          footer={
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileFolderSheetOpen(false);
+                  setIsNewFolderModalOpen(true);
+                }}
+                className="h-10 rounded-xl bg-surface-container text-on-surface text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">add</span>
+                <span>新建词单</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileFolderSheetOpen(false);
+                  setIsAiModalOpen(true);
+                }}
+                className="h-10 rounded-xl bg-primary text-on-primary text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px]">auto_awesome</span>
+                <span>AI 导入词汇</span>
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-on-surface-variant tracking-wider px-1">词库体系分类</div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {categories.map((cat) => {
+                  const isActive = activeCategory === cat.key;
+                  return (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => {
+                        setActiveCategory(cat.key);
+                        setIsMobileFolderSheetOpen(false);
+                      }}
+                      className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium border cursor-pointer ${
+                        isActive
+                          ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant/25'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 truncate">
+                        <span className="material-symbols-outlined text-[16px]">{cat.icon}</span>
+                        <span className="truncate">{cat.label}</span>
+                      </span>
+                      <span className="font-mono text-[11px] opacity-80">{cat.count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-bold text-on-surface-variant tracking-wider px-1">我的词单文件夹</div>
+              <div className="space-y-1.5">
+                {folders.map((f) => {
+                  const isActive = activeFolderId === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveFolder(f.id);
+                        setIsMobileFolderSheetOpen(false);
+                      }}
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs border cursor-pointer ${
+                        isActive
+                          ? 'bg-primary/10 text-primary border-primary/30 font-semibold'
+                          : 'bg-surface-container-low text-on-surface border-outline-variant/25'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span className="material-symbols-outlined text-[18px]">{isActive ? 'folder_open' : 'folder'}</span>
+                        <span className="truncate">{f.name}</span>
+                      </span>
+                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant/25">
+                        {folderCounts[f.id] ?? 0}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </MobileBottomSheet>
+
         {/* Top Header Row */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-surface-container/60">
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 ${viewPhase === 'studying' ? 'pb-3 sm:pb-6' : 'pb-4 sm:pb-6'} border-b border-surface-container/60`}>
           <div>
-            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
+            <div className="flex items-center gap-2 mb-1 sm:mb-1.5 flex-wrap">
               <span className="px-2 py-0.5 rounded-md bg-primary-fixed text-on-primary-fixed text-[11px] font-bold tracking-wider font-mono">
                 {isStudyMode ? '沉浸背词模式' : '艾宾浩斯词库'}
               </span>
               <span className="text-xs text-on-surface-variant">
-                共收录 <strong className="text-on-surface font-semibold">{filteredWords.length}</strong> 词
+                共 <strong className="text-on-surface font-semibold">{filteredWords.length}</strong> 词
               </span>
               <span className="text-outline-variant">·</span>
               <span className="text-xs text-secondary font-semibold flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-secondary"></span>
-                今日待复习 {counts.ebbinghaus_due} 词
+                待复习 {counts.ebbinghaus_due} 词
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-bold text-on-surface tracking-tight">
+            <h1 className="text-lg sm:text-2xl font-bold text-on-surface tracking-tight">
               {activeFolder.name}
             </h1>
-            <p className="text-xs text-on-surface-variant mt-0.5">
+            <p className="hidden sm:block text-xs text-on-surface-variant mt-0.5">
               {isStudyMode
                 ? '已隐藏侧栏干扰，按 Space 翻面自测，按 1-4 快速评级并进入下一词（Esc 退出）。'
                 : '基于艾宾浩斯记忆遗忘曲线，可结合模考真题错题一键导入高频生词。'}
@@ -945,13 +1081,34 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
             );
           })()
         ) : currentWord ? (
-          <div className="flex-1 flex flex-col justify-center mt-6">
+          <div className="flex-1 flex flex-col justify-start sm:justify-center mt-3 sm:mt-6">
             <motion.div
               key={currentWord.id}
               initial={{ opacity: 0, y: 10, scale: 0.99 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.25, ease: 'easeOut' }}
-              className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-5 sm:p-8 shadow-md relative flex flex-col justify-between min-h-[420px]"
+              onTouchStart={(e) => {
+                const t = e.touches?.[0];
+                if (!t) return;
+                swipeStartRef.current = { x: t.clientX, y: t.clientY };
+              }}
+              onTouchEnd={(e) => {
+                const start = swipeStartRef.current;
+                swipeStartRef.current = null;
+                const t = e.changedTouches?.[0];
+                if (!start || !t) return;
+                const dx = t.clientX - start.x;
+                const dy = t.clientY - start.y;
+                if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+                if (dx < 0 && sessionIndex < sessionWords.length - 1) {
+                  setSessionIndex((p) => Math.min(sessionWords.length - 1, p + 1));
+                  setIsFlipped(false);
+                } else if (dx > 0 && sessionIndex > 0) {
+                  setSessionIndex((p) => Math.max(0, p - 1));
+                  setIsFlipped(false);
+                }
+              }}
+              className="bg-surface-container-lowest border border-outline-variant/40 rounded-3xl p-4 sm:p-8 shadow-md relative flex flex-col justify-between min-h-[340px] sm:min-h-[420px] touch-pan-y"
             >
               {/* 卡片顶部元数据与翻面开关 */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-surface-container/60">
@@ -991,9 +1148,9 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
               </div>
 
               {/* 核心词头、音标与词性释义 */}
-              <div className="py-6">
-                <div className="flex flex-wrap items-baseline gap-3 sm:gap-4 mb-3">
-                  <h2 className="text-4xl sm:text-5xl font-black font-serif text-on-surface tracking-tight select-text">
+              <div className="py-3 sm:py-6">
+                <div className="flex flex-wrap items-baseline gap-2.5 sm:gap-4 mb-2 sm:mb-3">
+                  <h2 className="text-3xl sm:text-5xl font-black font-serif text-on-surface tracking-tight select-text">
                     {currentWord.word}
                   </h2>
 
@@ -1044,7 +1201,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
                 {/* 真题语境切片卡片 */}
                 {currentWord.contextSlice && (
-                  <div className="mt-4 p-4 rounded-2xl bg-primary/[0.04] border-l-4 border-primary shadow-2xs">
+                  <div className="mt-3 sm:mt-4 p-3 sm:p-4 rounded-2xl bg-primary/[0.04] border-l-4 border-primary shadow-2xs">
                     <div className="flex items-center justify-between text-xs text-primary font-semibold mb-2">
                       <div className="flex items-center gap-1.5">
                         <span className="material-symbols-outlined text-[16px]" aria-hidden="true">book</span>
@@ -1084,8 +1241,8 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
 
                 {/* 未翻面时的主动回忆引导区 */}
                 {!showBackContent ? (
-                  <div className="mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface-container-low/70 p-6 text-center">
-                    <p className="text-xs text-on-surface-variant mb-3">
+                  <div className="mt-3 sm:mt-5 flex flex-col items-center justify-center rounded-2xl border border-dashed border-primary/30 bg-surface-container-low/70 p-3.5 sm:p-6 text-center">
+                    <p className="text-[11px] sm:text-xs text-on-surface-variant mb-2.5 sm:mb-3">
                       先结合真题语境尝试回忆词义与搭配，再点击揭晓答案
                     </p>
                     <button
@@ -1095,7 +1252,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     >
                       <span className="material-symbols-outlined text-[17px]" aria-hidden="true">flip</span>
                       <span>点击揭晓释义与助记</span>
-                      <kbd className="px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-mono">Space</kbd>
+                      <kbd className="hidden sm:inline px-1.5 py-0.5 rounded bg-white/20 text-[10px] font-mono">Space</kbd>
                     </button>
                   </div>
                 ) : (
@@ -1146,8 +1303,8 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 )}
               </div>
 
-              {/* 底部切换与艾宾浩斯记忆评级反馈按钮 (4 级梯度反馈) */}
-              <div className="pt-4 border-t border-surface-container/60 space-y-3">
+              {/* 底部切换与艾宾浩斯记忆评级反馈按钮 (手机端吸底拇指热区，桌面端跟随卡片) */}
+              <div className="fixed inset-x-0 bottom-[calc(54px+env(safe-area-inset-bottom))] z-30 bg-surface-container-lowest/96 backdrop-blur-md border-t border-outline-variant/35 px-3 py-2.5 shadow-[0_-6px_20px_rgba(15,23,42,0.08)] sm:static sm:z-auto sm:bg-transparent sm:backdrop-blur-none sm:px-0 sm:py-0 sm:pt-4 sm:shadow-none sm:border-t sm:border-surface-container/60 space-y-2 sm:space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
@@ -1163,7 +1320,8 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     onClick={() => { setIsStudyMode(false); setViewPhase('home'); }}
                     className="text-[11px] text-on-surface-variant hover:text-primary font-medium cursor-pointer"
                   >
-                    返回词库主页
+                    <span className="sm:hidden">词库 · 可左右滑切词</span>
+                    <span className="hidden sm:inline">返回词库主页</span>
                   </button>
                   <button
                     type="button"
@@ -1175,7 +1333,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     <span className="material-symbols-outlined text-[16px]" aria-hidden="true">chevron_right</span>
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="grid grid-cols-4 gap-1.5 sm:gap-2.5">
                   {/* 1: 完全忘记 */}
                   <button
                     type="button"
@@ -1183,13 +1341,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 1);
                       showToast('已标记：完全忘记（1天后复现）');
                     }}
-                    className="p-3 rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="min-h-[50px] p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-rose-200 bg-rose-50/70 hover:bg-rose-100 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.96] shadow-2xs"
                   >
-                    <span className="text-xs font-bold flex items-center gap-1">
-                      完全忘记
-                      <kbd className="px-1.5 py-0.2 rounded bg-rose-200/70 dark:bg-rose-800/60 text-[10px] font-mono">1</kbd>
+                    <span className="text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap">
+                      <span className="sm:hidden">不认识</span>
+                      <span className="hidden sm:inline">完全忘记</span>
+                      <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-rose-200/70 dark:bg-rose-800/60 text-[10px] font-mono">1</kbd>
                     </span>
-                    <span className="text-[11px] opacity-85">1天后复现 (重置)</span>
+                    <span className="text-[10px] sm:text-[11px] opacity-85">1天<span className="hidden sm:inline">后复现 (重置)</span></span>
                   </button>
 
                   {/* 2: 模糊犹豫 */}
@@ -1199,13 +1358,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 2);
                       showToast('已标记：模糊犹豫（3天后巩固）');
                     }}
-                    className="p-3 rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="min-h-[50px] p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:hover:bg-amber-900/50 dark:text-amber-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.96] shadow-2xs"
                   >
-                    <span className="text-xs font-bold flex items-center gap-1">
-                      模糊犹豫
-                      <kbd className="px-1.5 py-0.2 rounded bg-amber-200/70 dark:bg-amber-800/60 text-[10px] font-mono">2</kbd>
+                    <span className="text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap">
+                      <span className="sm:hidden">模糊</span>
+                      <span className="hidden sm:inline">模糊犹豫</span>
+                      <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-amber-200/70 dark:bg-amber-800/60 text-[10px] font-mono">2</kbd>
                     </span>
-                    <span className="text-[11px] opacity-85">3天后巩固</span>
+                    <span className="text-[10px] sm:text-[11px] opacity-85">3天<span className="hidden sm:inline">后巩固</span></span>
                   </button>
 
                   {/* 3: 基本掌握 */}
@@ -1215,13 +1375,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 3);
                       showToast('已标记：基本掌握（7天后检验）');
                     }}
-                    className="p-3 rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 dark:text-blue-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="min-h-[50px] p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 dark:border-blue-800/60 dark:bg-blue-950/40 dark:hover:bg-blue-900/50 dark:text-blue-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.96] shadow-2xs"
                   >
-                    <span className="text-xs font-bold flex items-center gap-1">
-                      基本掌握
-                      <kbd className="px-1.5 py-0.2 rounded bg-blue-200/70 dark:bg-blue-800/60 text-[10px] font-mono">3</kbd>
+                    <span className="text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap">
+                      <span className="sm:hidden">认识</span>
+                      <span className="hidden sm:inline">基本掌握</span>
+                      <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-blue-200/70 dark:bg-blue-800/60 text-[10px] font-mono">3</kbd>
                     </span>
-                    <span className="text-[11px] opacity-85">7天后检验</span>
+                    <span className="text-[10px] sm:text-[11px] opacity-85">7天<span className="hidden sm:inline">后检验</span></span>
                   </button>
 
                   {/* 4: 轻松秒杀 */}
@@ -1231,13 +1392,14 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                       handleSessionRate(currentWord.id, 4);
                       showToast('已标记：轻松秒杀（14天后归档）');
                     }}
-                    className="p-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.98] shadow-2xs"
+                    className="min-h-[50px] p-2 sm:p-3 rounded-xl sm:rounded-2xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 dark:text-emerald-200 transition-all cursor-pointer flex flex-col items-center justify-center gap-0.5 hover:scale-[1.02] active:scale-[0.96] shadow-2xs"
                   >
-                    <span className="text-xs font-bold flex items-center gap-1">
-                      轻松秒杀
-                      <kbd className="px-1.5 py-0.2 rounded bg-emerald-200/70 dark:bg-emerald-800/60 text-[10px] font-mono">4</kbd>
+                    <span className="text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap">
+                      <span className="sm:hidden">秒杀</span>
+                      <span className="hidden sm:inline">轻松秒杀</span>
+                      <kbd className="hidden sm:inline px-1.5 py-0.2 rounded bg-emerald-200/70 dark:bg-emerald-800/60 text-[10px] font-mono">4</kbd>
                     </span>
-                    <span className="text-[11px] opacity-85">14天后归档</span>
+                    <span className="text-[10px] sm:text-[11px] opacity-85">14天<span className="hidden sm:inline">后归档</span></span>
                   </button>
                 </div>
               </div>

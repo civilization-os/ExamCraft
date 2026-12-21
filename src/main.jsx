@@ -42,6 +42,13 @@ if (typeof window !== 'undefined') {
 
 applyTheme();
 
+// 注册轻量 App-Shell Service Worker（仅生产环境），支持添加到主屏幕独立启动
+if (typeof window !== 'undefined' && import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+}
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />

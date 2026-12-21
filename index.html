@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231e3a8a'/><path d='M9 9.5A2.5 2.5 0 0 1 11.5 7H22a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H11.5A2.5 2.5 0 0 1 9 22.5v-13zm2.5-.5a.5.5 0 0 0-.5.5V20c.34-.12.7-.19 1.07-.19H21V9h-9.5zm0 12.81a1.5 1.5 0 0 0 0 3H21v-3h-9.5z' fill='%23f9f6f0'/><path d='M13 12h6v1.8h-6zm0 3.6h4.5v1.8H13z' fill='%23f9f6f0'/></svg>" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f6f2ea" id="ec-theme-color" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="ExamCraft" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>ExamCraft AI · 智能学习与考练工作台</title>
     <script>
       (function () {
@@ -12,6 +19,8 @@
           var isDark = pref === 'dark' || (pref === 'system' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
           document.documentElement.classList.toggle('dark', isDark);
           document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+          var tc = document.getElementById('ec-theme-color');
+          if (tc) tc.setAttribute('content', isDark ? '#0b0f1a' : '#f6f2ea');
         } catch (e) {}
       })();
     </script>

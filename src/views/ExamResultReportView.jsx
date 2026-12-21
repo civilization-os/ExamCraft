@@ -577,7 +577,7 @@ export default function ExamResultReportView({
           </div>
         </div>
 
-        <div className="flex w-full sm:w-auto items-center justify-end space-x-1 sm:space-x-space-md">
+        <div className="flex w-full sm:w-auto items-center justify-end gap-1.5 sm:gap-space-md overflow-x-auto scrollbar-none pb-0.5 sm:pb-0">
           {markedVocabList.length > 0 && (
             <button
               type="button"
@@ -619,10 +619,13 @@ export default function ExamResultReportView({
           <button
             type="button"
             onClick={onRetakeExam}
-            className="hidden sm:inline-flex items-center space-x-1 px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-on-surface font-label-md text-label-md rounded-lg border border-outline-variant/40 transition-colors cursor-pointer"
+            aria-label="再做一次本卷"
+            title="再做一次本卷"
+            className="inline-flex items-center space-x-1 px-2.5 sm:px-3 py-1.5 bg-surface-container hover:bg-surface-container-high text-on-surface text-[11px] sm:font-label-md sm:text-label-md rounded-lg border border-outline-variant/40 transition-colors cursor-pointer shrink-0"
           >
             <span className="material-symbols-outlined text-[17px]">restart_alt</span>
-            <span>再做一次本卷</span>
+            <span className="hidden sm:inline">再做一次本卷</span>
+            <span className="sm:hidden">重做</span>
           </button>
           {onCopyToLibrary && (
             <button

@@ -454,6 +454,7 @@ export default function OpenMaicClassroomCard({
   cardDescription = '',
   defaultExpanded = false,
   compactMode = false,
+  mobileFitHeight = false,
   syncNotesLabel = '板书入笔记',
   targetScene = null,
   onMetaChange,
@@ -1422,7 +1423,7 @@ export default function OpenMaicClassroomCard({
             )}
 
             {resolvedMode === 'html' && hasOfflineHtml && !activeJobId ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white')}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white'))}>
                 <iframe
                   title={`OpenMAIC 离线互动课件 - ${topic?.title || ''}`}
                   src={htmlObjectUrl}
@@ -1466,7 +1467,7 @@ export default function OpenMaicClassroomCard({
                 </button>
               </div>
             ) : hasBoundClassroom && resolvedMode === 'live' ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white')}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none xl:h-[580px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white'))}>
                 <iframe
                   ref={iframeRef}
                   key={`${embeddedClassroomUrl}-${iframeReloadKey}`}

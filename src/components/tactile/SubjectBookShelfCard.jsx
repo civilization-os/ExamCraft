@@ -77,11 +77,11 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
             <div className="absolute inset-2 rounded-md border border-amber-200/25 pointer-events-none" aria-hidden="true" />
 
             {/* Top Subject Tag & Chapter Count */}
-            <div className="relative z-10 flex items-center justify-between gap-1">
-              <span className={`px-1.5 py-0.5 rounded bg-black/25 border border-white/15 font-label-mono text-[10px] font-bold ${theme.accentText}`}>
+            <div className="relative z-10 flex items-center justify-start sm:justify-between gap-1.5 pr-8 sm:pr-0">
+              <span className={`px-1.5 py-0.5 rounded bg-black/25 border border-white/15 font-label-mono text-[10px] font-bold ${theme.accentText} shrink-0`}>
                 {book.subject}
               </span>
-              <span className="text-[10px] font-mono text-white/70">
+              <span className="text-[10px] font-mono text-white/75 shrink-0">
                 {chapterCount} 章
               </span>
             </div>
@@ -134,7 +134,7 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
 
       {/* Edit & Delete Quick Actions on Hover */}
       {(onEdit || onDelete) && (
-        <div className="absolute -top-2 -right-2 z-20 flex items-center gap-1 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+        <div className="absolute -top-3 -right-2 sm:-top-2 z-20 flex items-center gap-1 opacity-95 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           {onEdit && (
             <button
               type="button"

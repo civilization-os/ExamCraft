@@ -4610,43 +4610,44 @@ export default function ExamRoomView({
       )}
 
       {/* Mobile-Only Bottom Sticky Action Bar (sm:hidden, completely isolated from Web) */}
-      <nav aria-label="移动端快速答题导航" className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-container-lowest/95 backdrop-blur-md border-t border-outline-variant/30 px-3 py-2 flex items-center justify-between shadow-lg pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      <nav aria-label="移动端快速答题导航" className="sm:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-container-lowest/96 backdrop-blur-md border-t border-outline-variant/35 px-2.5 pt-2 flex items-center justify-between gap-1.5 shadow-[0_-4px_18px_rgba(15,23,42,0.08)] pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <button
           type="button"
           disabled={currentQIndex === 0}
           onClick={() => setCurrentQIndex((i) => Math.max(0, i - 1))}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface text-[12px] font-sans font-medium border border-outline-variant/30 disabled:opacity-35 disabled:cursor-not-allowed active:scale-95 transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-0.5 min-h-[42px] px-3 rounded-xl bg-surface-container-low text-on-surface text-[12px] font-sans font-semibold border border-outline-variant/30 disabled:opacity-35 disabled:cursor-not-allowed active:scale-95 transition cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[16px]">chevron_left</span>
+          <span className="material-symbols-outlined text-[18px]">chevron_left</span>
           <span>上一题</span>
         </button>
 
         <button
           type="button"
           onClick={() => setIsMobileAnswerDrawerOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary border border-primary/25 text-[12px] font-sans font-semibold active:scale-95 transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 rounded-full bg-primary/10 text-primary border border-primary/25 text-[12px] font-sans font-semibold active:scale-95 transition cursor-pointer"
         >
-          <span className="material-symbols-outlined text-[16px]">grid_view</span>
-          <span>答题卡 ({answeredCount}/{questionList.length})</span>
+          <span className="material-symbols-outlined text-[17px]">grid_view</span>
+          <span>{answeredCount}/{questionList.length}</span>
         </button>
 
         <button
           type="button"
           onClick={() => setShowScratchpad(!showScratchpad)}
-          className={`p-1.5 rounded-lg border text-[12px] transition cursor-pointer ${showScratchpad ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30'}`}
+          aria-label="打开或关闭草稿纸"
+          className={`inline-flex items-center justify-center min-h-[42px] w-[42px] rounded-xl border text-[12px] transition cursor-pointer ${showScratchpad ? 'bg-primary text-on-primary border-primary' : 'bg-surface-container-low text-on-surface-variant border-outline-variant/30'}`}
           title="打开草稿纸"
         >
-          <span className="material-symbols-outlined text-[18px]">draw</span>
+          <span className="material-symbols-outlined text-[19px]">draw</span>
         </button>
 
         <button
           type="button"
           disabled={currentQIndex === questionList.length - 1}
           onClick={() => setCurrentQIndex((i) => Math.min(questionList.length - 1, i + 1))}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-primary text-on-primary text-[12px] font-sans font-semibold shadow-xs disabled:opacity-35 disabled:bg-surface-container-low disabled:text-on-surface-variant disabled:shadow-none disabled:cursor-not-allowed active:scale-95 transition cursor-pointer"
+          className="inline-flex items-center justify-center gap-0.5 min-h-[42px] px-3.5 rounded-xl bg-primary text-on-primary text-[12px] font-sans font-semibold shadow-xs disabled:opacity-35 disabled:bg-surface-container-low disabled:text-on-surface-variant disabled:shadow-none disabled:cursor-not-allowed active:scale-95 transition cursor-pointer"
         >
           <span>下一题</span>
-          <span className="material-symbols-outlined text-[16px]">chevron_right</span>
+          <span className="material-symbols-outlined text-[18px]">chevron_right</span>
         </button>
       </nav>
 
@@ -4660,8 +4661,11 @@ export default function ExamRoomView({
             role="dialog"
             aria-modal="true"
             aria-labelledby="exam-mobile-card-title"
-            className="w-full bg-surface-container-lowest rounded-t-2xl max-h-[75vh] flex flex-col shadow-2xl border-t border-outline-variant/30 animate-in slide-in-from-bottom duration-200"
+            className="w-full bg-surface-container-lowest rounded-t-[24px] max-h-[80dvh] flex flex-col shadow-2xl border-t border-outline-variant/30 pb-[env(safe-area-inset-bottom)] animate-in slide-in-from-bottom duration-200"
           >
+            <div className="flex justify-center pt-2 pb-0.5 shrink-0" aria-hidden="true">
+              <div className="w-10 h-1 rounded-full bg-outline-variant/70" />
+            </div>
             <div className="px-4 py-3 border-b border-surface-container flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-primary text-[20px]" aria-hidden="true">grid_view</span>

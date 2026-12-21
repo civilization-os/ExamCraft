@@ -26,6 +26,10 @@ export function applyTheme(preference = getThemePreference()) {
   const root = document.documentElement;
   root.classList.toggle('dark', effective === 'dark');
   root.style.colorScheme = effective;
+  const themeMeta = document.getElementById('ec-theme-color');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', effective === 'dark' ? '#0b0f1a' : '#f6f2ea');
+  }
   return effective;
 }
 
