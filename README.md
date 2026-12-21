@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.3.0"><img src="https://img.shields.io/badge/Release-v2.3.0-blue.svg?logo=github" alt="Release v2.3.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.4.0"><img src="https://img.shields.io/badge/Release-v2.4.0-blue.svg?logo=github" alt="Release v2.4.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,13 @@
 
 ## 🌟 Key Features
 
-### 0.0021 Silk-Ribbon Bookmarks, iPhone Landscape Fullscreen & Resilience (v2.3.0) 🆕
+### 0.0022 Mobile-First Redesign & PWA App Shell (v2.4.0) 🆕
+- **PWA App Shell & Icons (`public/manifest.webmanifest` / `public/sw.js` / `index.html`)**: Adds 192/512/maskable/Apple touch icons, minimal shell-only service worker (never caches `/api/*` or `/classroom/*`), and dynamic `theme-color` syncing.
+- **Mobile-First Auth & Shared Bottom Sheet (`AuthView.jsx` / `MobileBottomSheet.jsx`)**: Hides the tall desktop showcase carousel on mobile for a crisp single-screen login/register card (`44px+` inputs & CTAs) and introduces a reusable bottom sheet component for `< sm` modals.
+- **Course Book `精讲正文 | 互动课堂` Switch (`CourseBookPageView.jsx` / `OpenMaicClassroomCard.jsx` / `CoursesView.jsx` / `SubjectBookShelfCard.jsx`)**: Keeps the OpenMAIC iframe mounted across tab switches to preserve playback progress, fits classroom height cleanly above the mobile bottom nav, and clears cover badge overlaps.
+- **Vocab, Mistakes, Library & Exam Room Polish (`VocabularyFlashcardsView.jsx` / `MistakeNotebookView.jsx` / `PaperLibraryView.jsx` / `ExamRoomView.jsx` / `ExamResultReportView.jsx`)**: Adds swipe-to-navigate flashcards with pinned bottom thumb rating buttons, mobile filter bottom sheets, default list view for the paper library on `< sm`, upgraded `42px+` bottom exam controls, and a mobile retake shortcut in reports.
+
+### 0.0021 Silk-Ribbon Bookmarks, iPhone Landscape Fullscreen & Resilience (v2.3.0)
 - **Auto-Resume & Manual Silk-Ribbon Bookmarks (`CourseBookPageView.jsx` / `SubjectBookShelfCard.jsx`)**: Persists `lastRead` (topic + scroll offset) per account via `blobSync`, adds explicit `夹书签` / `回书签` controls with TOC indicators, and displays `书签` / `续读` badges with extended silk ribbons on bookshelf cards.
 - **True Mobile Fullscreen & Rotated Landscape Bridge (`OpenMaicClassroomCard.jsx` / `PlaybackChromeRoot.tsx` / `index.css`)**: Escapes transformed ancestors, removes the `32px` offset, hides ExamCraft header/nav without reloading the iframe, and syncs OpenMAIC's rotated `844×390` landscape fullscreen via `postMessage` on iPhone.
 - **Cascade Delete, Checkpoint Resume & Discussion Voice (`api-router.js` / `openmaic-embed-proxy.js` / `PaperLibraryView.jsx` / `CoursesView.jsx`)**: Adds opt-out cascade deletion for paper/book videos (preserving shared mistake videos), exposes `POST /api/openmaic/jobs/:jobId/retry` with a `从断点继续` button, and allowlists discussion TTS (`POST /api/generate/tts`) and usage stats (`GET /api/usage`) with cross-site blocking.
