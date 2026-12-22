@@ -65,6 +65,8 @@ export function buildOpenMaicPrompt({ subject, bookTitle, chapterTitle, topic })
     '2. 先用生活中的直观问题引入，再给出严谨定义与关键公式/机制；',
     '3. 重点剖析常见易错点，并穿插 2~3 道随堂互动选择题与即时点评；',
     '4. 语言简洁清晰，适合备考复习二刷，控制为 4~6 幕紧凑精讲。',
+    '核对定义域、量词、边界与符号，逐题独立验算。若资料有误请纠正。参考本节讲义：',
+    topic?.definition?.slice(0,1800),
     why,
     focus,
     pitfall
@@ -456,7 +458,7 @@ export default function OpenMaicClassroomCard({
   compactMode = false,
   mobileFitHeight = false,
   syncNotesLabel = '板书入笔记',
-  targetScene = null,
+  targetScene = null, wide=false, onSceneChange, onClassQuiz,
   onMetaChange,
   onBindingChange,
   onScenesLoaded,
@@ -502,6 +504,7 @@ export default function OpenMaicClassroomCard({
   const pollTimerRef = useRef(null);
   const cardSectionRef = useRef(null);
   const iframeRef = useRef(null);
+  const bridge = useRef(null);
   const loadedScenesClassroomRef = useRef('');
 
   // 初始化时拉取后端持久化绑定，并把本地已有绑定回写后端，实现跨浏览器同步
@@ -601,6 +604,26 @@ export default function OpenMaicClassroomCard({
     return `${effectiveClassroomUrl}${sep}${params.join('&')}`;
   }, [effectiveClassroomUrl, jumpSceneId]);
 
+  useEffect(()=>{
+    function receive(e){
+      if(!iframeRef.current || e.source!==iframeRef.current.contentWindow || e.origin!==window.location.origin)return;
+      const msg=e.data;
+      if(msg?.type==='examcraft:scene' && typeof msg.id==='string' && typeof msg.title==='string'){
+        bridge.current=e.source;
+        onSceneChange?.({id:msg.id,title:msg.title});
+      }
+      if(msg?.type==='examcraft:result' && typeof msg.id==='string' && typeof msg.sceneId==='string' && Array.isArray(msg.missed)){
+        const missed=msg.missed.filter(q=>['question','explanation','solution','response'].every(k=>typeof q?.[k]==='string'));
+        onClassQuiz?.({source:'课堂',id:msg.id,sceneId:msg.sceneId,score:msg.score,missed});
+      }
+    }
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[onSceneChange,onClassQuiz]);
+
+  useEffect(()=>{
+    if(!isExpanded) onSceneChange?.(null);
+  },[isExpanded,onSceneChange]);
   const hasBoundClassroom = Boolean(effectiveClassroomUrl);
   const hasOfflineHtml = Boolean(currentBinding.htmlContent && htmlObjectUrl);
   const activeJobId = currentBinding.pendingJobId || '';
@@ -673,8 +696,12 @@ export default function OpenMaicClassroomCard({
     if (!targetScene?.sceneId) return;
     setIsExpanded(true);
     setActiveSource('live');
-    setJumpSceneId(targetScene.sceneId);
-    setIframeReloadKey((k) => k + 1);
+    if(bridge.current && bridge.current===iframeRef.current?.contentWindow){
+      bridge.current.postMessage({type:'examcraft:jump',id:targetScene.sceneId},window.location.origin);
+    }else{
+      setJumpSceneId(targetScene.sceneId);
+      setIframeReloadKey((k) => k + 1);
+    }
     requestAnimationFrame(() => {
       cardSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
@@ -1423,7 +1450,7 @@ export default function OpenMaicClassroomCard({
             )}
 
             {resolvedMode === 'html' && hasOfflineHtml && !activeJobId ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white'))}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : wide ? 'w-full h-[74dvh] min-h-[440px] bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none bg-white' : 'w-full h-[500px] sm:h-[540px] bg-white'))}>
                 <iframe
                   title={`OpenMAIC 离线互动课件 - ${topic?.title || ''}`}
                   src={htmlObjectUrl}
@@ -1451,7 +1478,7 @@ export default function OpenMaicClassroomCard({
                   />
                 </div>
                 <p className="text-[11px] font-mono text-slate-400 mt-2.5">
-                  进度 {progressPct}% · 完成后自动进入核心课堂（已开启 DeepSeek TTS 语音）
+                  已完成 {progressPct}% · 可以继续阅读，生成完成后自动进入课堂
                 </p>
                 {genError && (
                   <p className="text-[11.5px] text-amber-300 mt-2 px-3 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30">
@@ -1467,7 +1494,7 @@ export default function OpenMaicClassroomCard({
                 </button>
               </div>
             ) : hasBoundClassroom && resolvedMode === 'live' ? (
-              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none xl:h-[580px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white'))}>
+              <div className={isTheater ? 'flex-1 min-h-0 bg-white' : wide ? 'w-full h-[74dvh] min-h-[440px] bg-white' : (compactMode ? 'w-full h-[460px] bg-white' : (mobileFitHeight ? 'w-full h-[calc(100dvh-275px)] min-h-[420px] max-h-[600px] sm:h-[540px] sm:max-h-none xl:h-[580px] bg-white' : 'w-full h-[500px] sm:h-[540px] xl:h-[580px] bg-white'))}>
                 <iframe
                   ref={iframeRef}
                   key={`${embeddedClassroomUrl}-${iframeReloadKey}`}
@@ -1577,7 +1604,7 @@ export default function OpenMaicClassroomCard({
 
                 {serverStatus === 'offline' && (
                   <p className="mt-3 text-[11px] text-amber-300/90">
-                    当前未检测到 {baseUrl} 上的 OpenMAIC 服务，请确认已启动后重试。
+                    无法连接 OpenMAIC。请检查课堂服务{embedOrigin || "及本地代理"}，启动后重试。现有讲义仍可阅读。
                   </p>
                 )}
               </div>

@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.8.0"><img src="https://img.shields.io/badge/Release-v2.8.0-blue.svg?logo=github" alt="Release v2.8.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.9.0"><img src="https://img.shields.io/badge/Release-v2.9.0-blue.svg?logo=github" alt="Release v2.9.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker Publish CI"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub Container Registry"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
@@ -26,7 +26,12 @@
 
 ## 🌟 Key Features
 
-### 0.0026 Exam Countdown, 36-Week Check-in Mosaic, 120 Badges, Daily 04:00 Quote & Avatar Cropper (v2.8.0) 🆕
+### 0.0027 Structured Lesson Cards, Real Ebbinghaus Vocab Scheduling, Question Identity & OpenMAIC Bridge (v2.9.0) 🆕
+- **Structured Lesson Cards & Unified Course Shelf (`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx` / `LessonTools.jsx` / `SubjectBookShelfCard.jsx` / `CoursesView.jsx` / `api-router.js`)**: Splits dense formal definitions into a highlighted core formula card plus a symmetric 2-column `KEY THEOREMS` grid (`高频必背` / `易错红线` badges), converts `01` intro to a left-accent editorial quote, upgrades derivations to a vertical timeline with `展开全部`, highlights exam method signals, tightens top chrome & AI lesson prompts, unifies shelf `书架 / 紧凑 / 列表` controls & reading tools with Tailwind tokens (`showAppToast` replacing `window.alert`/`prompt`), fixes `options?.` crash and uncleaned timers, and removes unused desk prototypes.
+- **Real Ebbinghaus Vocab Scheduling, Local Timezone & 3-Segment Progress Bar (`vocabSchedule.js` / `useVocabularyStore.js` / `VocabularyFlashcardsView.jsx` / `DashboardView.jsx` / `tests/vocab.test.js`)**: Fixes UTC rollover mismatch (`00:00–08:00` UTC+8) using local dates, introduces real `nextReviewAt` intervals (`1/3/7/14` days), stops marking all 6,547 untouched core words as due reviews, excludes `inbox_temp` from deck mastery denominators, renames `记忆留存率` to `总体掌握率`, and adds a 3-segment **`词库总进度`** bar (`已掌握 / 巩固中 / 未学新词`).
+- **Question Alignment Hardening, CI Tests & OpenMAIC Bridge (`questionIdentity.js` / `useExamSessionStore.js` / `user-storage.js` / `Dockerfile` / `services/openmaic/` / `scripts/start-local.mjs`)**: Unifies question alignment across client/cloud/server with 24 automated unit tests run during Docker build, fixes embedded mobile OpenMAIC play button placement, bridges scene changes & quiz scores via `postMessage`, and makes local startup tolerant of missing root `.env.local`.
+
+### 0.0026 Exam Countdown, 36-Week Check-in Mosaic, 120 Badges, Daily 04:00 Quote & Avatar Cropper (v2.8.0)
 - **Study Desk Countdown, Check-in & Full-Width 36-Week Mosaic Heatmap (`DashboardView.jsx` / `userProgress.js` / `blobSync.js`)**: Adds an editable exam countdown card, one-tap daily check-in (`+15 XP`, confetti + warm chime + top-right toast), and a fluid full-width 36-week GitHub-style mosaic heatmap (weekday axis, month ticks, auto-scroll to today on mobile, combining desk check-ins, vocab logs, and exam submissions). Adds `examcraft_daily_checkin_v1`, `examcraft_exam_countdown_v1`, and `examcraft_vocab_achievements_v1` to cross-device cloud sync (`blobSync.js`).
 - **Daily 04:00 AM Desk Quote (`api-router.js` / `DashboardView.jsx`)**: Adds `GET /api/model/daily-quote` rolling over at 04:00 (UTC+8) with shared file caching (`data/daily-quote.json`) and a warm fallback message when unconfigured.
 - **120 Categorized Badges (incl. Exam Score Milestones) & 14-Day Strip Fix (`userProgress.js` / `UserProfileModal.jsx` / `VocabularyFlashcardsView.jsx`)**: Expands achievements to **120 badges** across `背词 / 打卡 / 刷书 / 考练 / 错题 / 彩蛋`, including 12 exam score & objective accuracy milestones (`顺利及格` through `满分王者` / `客观全对`). Fixes the 14-day vocab dot strip so today (`今`) sits cleanly on the left without ring clipping on desktop or mobile.

@@ -1,3 +1,4 @@
+import { alignAnswers } from './src/utils/questionIdentity.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -643,59 +644,19 @@ export function saveUserExamSession(userId, session) {
     const baseList = authoritativePaperQuestions
       || (existing.answers.length >= session.answers.length ? existing.answers : session.answers);
 
-    const sessionMap = new Map();
-    session.answers.forEach((q, idx) => {
-      if (!q) return;
-      if (q.num !== undefined && q.num !== null && String(q.num).trim() !== '') {
-        const rawNum = String(q.num).trim();
-        const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-        sessionMap.set(`num_${rawNum}`, q);
-        if (Number.isFinite(numVal) && numVal > 0) {
-          sessionMap.set(`num_${numVal}`, q);
-          sessionMap.set(`num_${String(numVal).padStart(2, '0')}`, q);
-        }
-      }
-      if (session.answers.length === baseList.length) {
-        sessionMap.set(`idx_${idx}`, q);
-      }
-      if (q.id) sessionMap.set(String(q.id), q);
-    });
-
+    const incoming = alignAnswers(baseList, session.answers);
+    const previous = alignAnswers(baseList, existing.answers);
     finalAnswers = baseList.map((baseQ, idx) => {
-      let newQ = null;
-      // 1. 第一优先级：精确题号匹配 (num 绝无二义性)
-      if (baseQ.num !== undefined && baseQ.num !== null && String(baseQ.num).trim() !== '') {
-        const rawNum = String(baseQ.num).trim();
-        const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-        newQ = sessionMap.get(`num_${rawNum}`)
-          || (Number.isFinite(numVal) ? (sessionMap.get(`num_${numVal}`) || sessionMap.get(`num_${String(numVal).padStart(2, '0')}`)) : null);
-      }
-      // 2. 第二优先级：等长全卷位置索引对齐 (idx)
-      if (!newQ && session.answers.length === baseList.length && sessionMap.has(`idx_${idx}`)) {
-        const candidate = sessionMap.get(`idx_${idx}`);
-        const baseNumVal = Number.parseInt(String(baseQ.num || '').replace(/\D/g, ''), 10);
-        const candNumVal = Number.parseInt(String(candidate?.num || '').replace(/\D/g, ''), 10);
-        if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-          newQ = candidate;
-        }
-      }
-      // 3. 第三优先级：ID 匹配 (附带题号防碰撞校验)
-      if (!newQ && baseQ.id && sessionMap.has(String(baseQ.id))) {
-        const candidate = sessionMap.get(String(baseQ.id));
-        const baseNumVal = Number.parseInt(String(baseQ.num || '').replace(/\D/g, ''), 10);
-        const candNumVal = Number.parseInt(String(candidate?.num || '').replace(/\D/g, ''), 10);
-        if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-          newQ = candidate;
-        }
-      }
-
-      const oldQ = baseQ;
+      const newQ = incoming[idx];
+      const oldQ = previous[idx];
       const newAns = (newQ?.userAnswer || '').trim();
       const oldAns = (oldQ?.userAnswer || '').trim();
 
       // 若客户端由于切片未上报该题，完整保留云端已有的原题与作答
       if (!newQ) {
-        return oldQ;
+        if (!oldQ) return baseQ;
+        const { userAnswer, aiTranscription, stepScores, status, updatedAt } = oldQ;
+        return { ...baseQ, userAnswer, aiTranscription, stepScores, status, updatedAt };
       }
 
       const newQExplicitTime = Number(newQ?.updatedAt) || 0;
@@ -710,6 +671,9 @@ export function saveUserExamSession(userId, session) {
 
       // 1. 客户端有作答，云端为空白 -> 采纳客户端
       if (newAns && !oldAns) {
+        if (oldQExplicitTime > newQTime) {
+          return { ...baseQ, userAnswer: '', aiTranscription: '', stepScores: [], status: 'unanswered', updatedAt: oldQExplicitTime };
+        }
         return {
           ...baseQ,
           userAnswer: newAns,

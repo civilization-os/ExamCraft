@@ -19,7 +19,7 @@ RUN pnpm install
 COPY . .
 
 # 执行 Vite 生产构建，生成 dist 目录
-RUN pnpm run build
+RUN pnpm test && pnpm run build
 
 # 剔除开发依赖，精简生产 node_modules
 RUN pnpm prune --prod
@@ -43,6 +43,7 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/server.js ./server.js
 COPY --from=builder /app/openmaic-embed-proxy.js ./openmaic-embed-proxy.js
+COPY --from=builder /app/lesson-validation.js ./lesson-validation.js
 COPY --from=builder /app/api-router.js ./api-router.js
 COPY --from=builder /app/scratchpad-agent-engine.js ./scratchpad-agent-engine.js
 COPY --from=builder /app/cloudrun-storage.js ./cloudrun-storage.js

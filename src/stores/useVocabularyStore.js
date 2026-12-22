@@ -1,4 +1,14 @@
 import { create } from 'zustand';
+import {
+  addDaysToDateKey,
+  calculateRetentionRate,
+  computeNextReview,
+  getLocalDateKey,
+  isWordDueForReview,
+  isWordInbox,
+  isWordMastered,
+  isWordNew
+} from '../utils/vocabSchedule.js';
 
 const STORAGE_KEY_VOCAB = 'examcraft_vocab_data';
 const STORAGE_KEY_FOLDERS = 'examcraft_vocab_folders';
@@ -18,7 +28,7 @@ function readStoredStudyPlan() {
 }
 
 function getTodayStr() {
-  return new Date().toISOString().split('T')[0];
+  return getLocalDateKey();
 }
 
 function readStoredStudyStats() {
@@ -142,7 +152,7 @@ export const INITIAL_WORDS = [
       difficulty: 3,
       sentence: "Aging infrastructure leaves metropolitan transport grids exceptionally vulnerable to extreme meteorological disruptions.",
       highlightWord: 'vulnerable',
-      translation: '日益老化的基础设施让大都市的交通网络在极端气象灾害面前显得格外脆弱脆弱。'
+      translation: '日益老化的基础设施让大都市的交通网络在极端气象灾害面前显得格外脆弱。'
     },
     morphologyMnemonic: {
       title: '构词与联想记忆',
@@ -779,10 +789,13 @@ export const useVocabularyStore = create((set, get) => ({
       try {
         const mod = await import('../data/kaoyanCoreWords.json');
         const list = Array.isArray(mod.default) ? mod.default : [];
-        const extra = list.filter((w) => w.word && !existingWordSet.has(w.word.toLowerCase()));
         const currentWords = get().words;
+        const existingWordLowerSet = new Set(currentWords.map((w) => (w.word || '').toLowerCase()).filter(Boolean));
         const existingIds = new Set(currentWords.map((w) => w.id));
-        const missing = extra.filter((w) => !existingIds.has(w.id));
+        const missing = list.filter((w) => {
+          const lower = (w.word || '').toLowerCase();
+          return lower && !existingWordLowerSet.has(lower) && !existingIds.has(w.id);
+        });
         if (missing.length > 0) {
           const merged = [...currentWords, ...missing];
           set({ words: merged, coreWordsLoaded: true, isLoadingCoreWords: false });
@@ -843,16 +856,14 @@ export const useVocabularyStore = create((set, get) => ({
   // 4: 轻松秒杀 (14天后归档/掌握)
   rateWord: (wordId, ratingLevel) => {
     const { words, studyStats, nextCard } = get();
-    const nowStr = new Date().toISOString().split('T')[0];
+    const nowStr = getLocalDateKey();
+    const schedule = computeNextReview(ratingLevel);
 
     const updated = words.map((w) => {
       if (w.id !== wordId) return w;
 
-      let nextStage = ratingLevel;
-      let isMastered = ratingLevel === 4;
       let tags = Array.isArray(w.tags) ? [...w.tags] : [];
-
-      if (isMastered) {
+      if (schedule.mastered) {
         if (!tags.includes('mastered')) tags.push('mastered');
         tags = tags.filter((t) => t !== 'ebbinghaus_due');
       } else {
@@ -862,10 +873,11 @@ export const useVocabularyStore = create((set, get) => ({
 
       return {
         ...w,
-        ebbinghausStage: nextStage,
-        mastered: isMastered,
+        ebbinghausStage: schedule.stage,
+        mastered: schedule.mastered,
         reviewCount: (w.reviewCount || 0) + 1,
-        lastReviewedAt: nowStr,
+        lastReviewedAt: schedule.lastReviewedAt,
+        nextReviewAt: schedule.nextReviewAt,
         tags
       };
     });
@@ -900,7 +912,7 @@ export const useVocabularyStore = create((set, get) => ({
       name: name.trim(),
       count: 0,
       isDefault: false,
-      createdAt: new Date().toISOString().split('T')[0]
+      createdAt: getLocalDateKey()
     };
     const nextFolders = [...folders, newFolder];
     set({ folders: nextFolders, activeFolderId: newFolder.id });
@@ -1015,21 +1027,24 @@ export const useVocabularyStore = create((set, get) => ({
 
   getFilteredWords: () => {
     const { words, activeFolderId, activeCategory } = get();
+    const todayKey = getLocalDateKey();
     return words.filter((w) => {
       // 临时生词箱跨词单全局可见，方便统一分拣或移除
       if (activeCategory === 'inbox_temp') {
-        return Boolean(w.tags?.includes('inbox_temp'));
+        return isWordInbox(w);
       }
 
+      // 其余分类自动排除未分拣的临时生词，避免污染总词库进度
+      if (isWordInbox(w)) return false;
+
       // 文件夹过滤
-      if (activeFolderId && w.folderId !== activeFolderId) {
-        // 如果是默认生词本，显示全部或属于默认的
-        if (activeFolderId !== 'folder-default' && w.folderId !== activeFolderId) return false;
+      if (activeFolderId && activeFolderId !== 'folder-default' && w.folderId !== activeFolderId) {
+        return false;
       }
 
       // 体系分类过滤
       if (activeCategory === 'ebbinghaus_due') {
-        return w.tags?.includes('ebbinghaus_due') && !w.mastered;
+        return isWordDueForReview(w, todayKey);
       }
       if (activeCategory === 'kaoyan_core') {
         return w.tags?.includes('kaoyan_core');
@@ -1038,7 +1053,7 @@ export const useVocabularyStore = create((set, get) => ({
         return w.tags?.includes('ai_extracted');
       }
       if (activeCategory === 'mastered') {
-        return w.mastered || w.tags?.includes('mastered');
+        return isWordMastered(w);
       }
       return true;
     });
@@ -1046,52 +1061,59 @@ export const useVocabularyStore = create((set, get) => ({
 
   getCategoryCounts: () => {
     const { words, activeFolderId } = get();
+    const todayKey = getLocalDateKey();
     const folderWords = words.filter((w) => {
+      if (isWordInbox(w)) return false;
       if (activeFolderId === 'folder-default') return true;
       return w.folderId === activeFolderId;
     });
 
     return {
       all: folderWords.length,
-      inbox_temp: words.filter((w) => w.tags?.includes('inbox_temp')).length,
-      ebbinghaus_due: folderWords.filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length,
+      inbox_temp: words.filter(isWordInbox).length,
+      ebbinghaus_due: folderWords.filter((w) => isWordDueForReview(w, todayKey)).length,
       kaoyan_core: folderWords.filter((w) => w.tags?.includes('kaoyan_core')).length,
       ai_extracted: folderWords.filter((w) => w.tags?.includes('ai_extracted')).length,
-      mastered: folderWords.filter((w) => w.mastered || w.tags?.includes('mastered')).length
+      mastered: folderWords.filter(isWordMastered).length
     };
   },
 
-  // 动态计算每个文件夹的真实词数
+  // 动态计算每个文件夹的真实词数（排除临时生词箱；默认生词本与视图范围保持一致）
   getFolderCounts: () => {
     const { words } = get();
     const map = {};
-    words.forEach((w) => {
+    const studyable = words.filter((w) => !isWordInbox(w));
+    studyable.forEach((w) => {
       const fid = w.folderId || 'folder-default';
       map[fid] = (map[fid] || 0) + 1;
     });
+    map['folder-default'] = studyable.length;
     return map;
   },
 
-  // 动态计算记忆留存率（已掌握词 / 总词数）
-  getRetentionRate: () => {
-    const { words } = get();
-    if (words.length === 0) return 0;
-    const mastered = words.filter((w) => w.mastered || w.tags?.includes('mastered')).length;
-    return Math.round((mastered / words.length) * 1000) / 10;
+  // 动态计算记忆留存率（排除未整理的临时生词箱，支持按当前词单统计）
+  getRetentionRate: (scopeWords) => {
+    const list = Array.isArray(scopeWords) ? scopeWords : get().words;
+    return calculateRetentionRate(list);
   },
 
-  // 基于每日学习计划生成今日智能背诵队列（优先复习到期词，剩余名额补今日新词）
+  // 基于每日学习计划生成今日智能背诵队列（真艾宾浩斯到期复习词优先，剩余名额补未学新词）
   getTodayPlanQueue: (sourceWords) => {
-    const { studyPlan, studyStats, activeCategory, getFilteredWords } = get();
+    const { words, studyPlan, studyStats, activeCategory, getFilteredWords } = get();
+    const todayKey = getLocalDateKey();
     const dailyTarget = studyPlan?.dailyTarget || 30;
-    const todayReviewed = studyStats?.todayReviewed || 0;
-    const reviewedSet = new Set(studyStats?.reviewedIds || []);
-    const baseList = Array.isArray(sourceWords) ? sourceWords : getFilteredWords();
+    const todayReviewed = studyStats?.date === todayKey ? (studyStats?.todayReviewed || 0) : 0;
+    const reviewedSet = new Set(studyStats?.date === todayKey ? (studyStats?.reviewedIds || []) : []);
+    const rawBaseList = Array.isArray(sourceWords) ? sourceWords : getFilteredWords();
+    // 若在“到期复习”分类下暂无到期词，自动衔接未学新词，确保“开始今日学习”不会空队列
+    const baseList = rawBaseList.length > 0
+      ? rawBaseList
+      : (activeCategory === 'ebbinghaus_due' ? words.filter((w) => !isWordInbox(w) && !isWordMastered(w)) : rawBaseList);
 
     // 过滤出待学池（非已掌握，除非当前正在查看“已掌握”分类）
     const unmasteredPool = activeCategory === 'mastered'
       ? baseList
-      : baseList.filter((w) => !w.mastered);
+      : baseList.filter((w) => !isWordMastered(w));
 
     const remainingTotal = unmasteredPool.length;
     const remainingToday = Math.max(0, dailyTarget - todayReviewed);
@@ -1102,15 +1124,20 @@ export const useVocabularyStore = create((set, get) => ({
     const candidates = unmasteredPool.filter((w) => !reviewedSet.has(w.id));
     const pool = candidates.length > 0 ? candidates : unmasteredPool;
 
-    // 区分“需复习词（有复习记录或艾宾浩斯到期）”与“新词”
+    // 区分“真到期复习词”与“从未背过的新词”
     const dueReviewWords = pool
-      .filter((w) => (w.reviewCount || 0) > 0 || w.tags?.includes('ebbinghaus_due'))
-      .sort((a, b) => (b.examFrequency || 0) - (a.examFrequency || 0));
+      .filter((w) => isWordDueForReview(w, todayKey))
+      .sort((a, b) => {
+        const dueA = a.nextReviewAt || '0000-00-00';
+        const dueB = b.nextReviewAt || '0000-00-00';
+        if (dueA !== dueB) return dueA.localeCompare(dueB);
+        return (b.examFrequency || 0) - (a.examFrequency || 0);
+      });
     const newWords = pool
-      .filter((w) => !((w.reviewCount || 0) > 0 || w.tags?.includes('ebbinghaus_due')))
+      .filter(isWordNew)
       .sort((a, b) => (b.examFrequency || 0) - (a.examFrequency || 0));
 
-    // 当两类词都有时，优先安排最多 50% 复习词 + 其余新词；若某类不足则由另一类补齐
+    // 当两类词都有时，优先安排最多 50% 到期复习词 + 其余新词；若某类不足则由另一类补齐
     const maxReviewQuota = newWords.length > 0 ? Math.ceil(batchSize * 0.5) : batchSize;
     const pickedReviews = dueReviewWords.slice(0, maxReviewQuota);
     const remainingSlots = Math.max(0, batchSize - pickedReviews.length);
@@ -1118,11 +1145,15 @@ export const useVocabularyStore = create((set, get) => ({
     const stillLeft = Math.max(0, batchSize - pickedReviews.length - pickedNews.length);
     const extraReviews = stillLeft > 0 ? dueReviewWords.slice(pickedReviews.length, pickedReviews.length + stillLeft) : [];
 
-    const queue = [...pickedReviews, ...extraReviews, ...pickedNews];
+    // 若筛选后仍有空额（例如“已掌握”复习），从 pool 补齐
+    const chosenIds = new Set([...pickedReviews, ...extraReviews, ...pickedNews].map((w) => w.id));
+    const fallbackFill = (pickedReviews.length + extraReviews.length + pickedNews.length) < batchSize
+      ? pool.filter((w) => !chosenIds.has(w.id)).slice(0, batchSize - chosenIds.size)
+      : [];
+
+    const queue = [...pickedReviews, ...extraReviews, ...pickedNews, ...fallbackFill];
     const estimatedDays = remainingTotal > 0 ? Math.ceil(remainingTotal / dailyTarget) : 0;
-    const finishDate = new Date();
-    finishDate.setDate(finishDate.getDate() + estimatedDays);
-    const estimatedFinishDate = estimatedDays > 0 ? finishDate.toISOString().split('T')[0] : '已完成';
+    const estimatedFinishDate = estimatedDays > 0 ? addDaysToDateKey(todayKey, estimatedDays) : '已完成';
 
     return {
       queue,

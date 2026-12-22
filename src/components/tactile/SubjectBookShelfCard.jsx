@@ -6,7 +6,7 @@ import { playCardFlipSound } from '../../utils/tactileSound';
 /**
  * 书架上的单本 3D 精装科目书本卡片
  */
-export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete }) {
+export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete, mode, toggle }) {
   const theme = BOOK_COVER_THEMES[book.theme] || BOOK_COVER_THEMES.indigo;
   const chapterCount = Array.isArray(book.chapters) ? book.chapters.length : 0;
   const bookmarkLabel = book.bookmark?.label || '';
@@ -18,10 +18,89 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
       ? `续读 ${lastReadLabel}`
       : '';
 
+  const topics = (Array.isArray(book.chapters) ? book.chapters : []).flatMap((ch) => ch.topics || []);
+  const count = topics.filter((t) => t.completed || t.mastery === 'mastered').length;
+  const pct = topics.length > 0 ? Math.round((count / topics.length) * 100) : 0;
+
+  if (mode === '列表') {
+    return (
+      <div className="py-3 px-2 sm:px-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-xl hover:bg-amber-900/5 dark:hover:bg-slate-800/60 transition-colors">
+        <button
+          type="button"
+          onClick={() => onOpen(book)}
+          className="min-w-0 flex-1 text-left flex items-center gap-3 cursor-pointer"
+        >
+          <span className={`w-9 h-12 rounded-md bg-gradient-to-br ${theme.coverClass} border border-white/20 shadow-sm shrink-0 flex items-end justify-center pb-1 text-[9px] font-mono text-white/90`}>
+            {chapterCount}章
+          </span>
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {book.pinned && <span className="material-symbols-outlined text-[14px] text-primary shrink-0" title="已置顶">push_pin</span>}
+              {book.starred && <span className="material-symbols-outlined text-[14px] text-amber-500 shrink-0" title="已收藏">star</span>}
+              <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{book.title}</span>
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+              {book.subject} · {chapterCount} 章 · 已掌握 {count}/{topics.length}（{pct}%）{lastReadLabel ? ` · 续读 ${lastReadLabel}` : ''}
+            </div>
+          </div>
+        </button>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            aria-label={`收藏 ${book.title}`}
+            aria-pressed={!!book.starred}
+            onClick={() => toggle?.(book, 'starred')}
+            title={book.starred ? '取消收藏' : '收藏'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              book.starred ? 'text-amber-500 bg-amber-500/12' : 'text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[17px]">star</span>
+          </button>
+          <button
+            type="button"
+            aria-label={`置顶 ${book.title}`}
+            aria-pressed={!!book.pinned}
+            onClick={() => toggle?.(book, 'pinned')}
+            title={book.pinned ? '取消置顶' : '置顶'}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              book.pinned ? 'text-primary bg-primary/12' : 'text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-700'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">push_pin</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onEdit(book)}
+            className="w-8 h-8 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700 flex items-center justify-center cursor-pointer"
+            title="编辑书册"
+          >
+            <span className="material-symbols-outlined text-[16px]">edit</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(book)}
+            className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center cursor-pointer"
+            title="删除书册"
+          >
+            <span className="material-symbols-outlined text-[16px]">delete</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const isCompact = mode === '紧凑';
+  const motif = /数学|高数|数二/.test(book.subject + book.title)
+    ? 'M0 45Q40 -34 80 45T160 45M40 0V90M0 45H160'
+    : /计算机|数据结构|408/.test(book.subject + book.title)
+      ? 'M20 80L45 45L80 10L115 45L140 80M45 45L67 80M115 45L93 80'
+      : 'M0 10Q80 -10 80 40Q80 -10 160 10V80Q80 55 80 90Q80 55 0 80Z';
   return (
     <motion.div
       layout
-      className="group relative perspective-1200 flex flex-col items-center select-none"
+      className={`group relative perspective-1200 flex flex-col items-center select-none ${isCompact ? 'scale-[0.88] origin-bottom -mx-2 -my-1' : ''}`}
     >
       <motion.div
         role="button"
@@ -57,6 +136,9 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
         <div
           className={`relative z-10 w-full h-full rounded-r-xl rounded-l-sm bg-gradient-to-br ${theme.coverClass} border border-white/15 shadow-[4px_10px_22px_rgba(15,23,42,0.34)] flex overflow-hidden`}
         >
+          <svg aria-hidden="true" className="absolute w-full bottom-4 text-amber-100 opacity-20" viewBox="0 0 160 90">
+            {[0,4,8,12].map(i=><path key={i} d={motif} transform={'translate(0 '+i+')'} fill="none" stroke="currentColor"/>)}
+          </svg>
           {/* Subtle Bookcloth Texture Highlight */}
           <div
             className="absolute inset-0 pointer-events-none opacity-25 mix-blend-overlay"
@@ -72,13 +154,13 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
           </div>
 
           {/* Inner Cover Frame */}
-          <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between relative text-white">
+          <div className="flex-1 min-w-0 p-2.5 sm:p-3.5 flex flex-col justify-between relative text-white">
             {/* Subtle Gold Embossed Border */}
             <div className="absolute inset-2 rounded-md border border-amber-200/25 pointer-events-none" aria-hidden="true" />
 
             {/* Top Subject Tag & Chapter Count */}
             <div className="relative z-10 flex items-center justify-start sm:justify-between gap-1.5 pr-8 sm:pr-0">
-              <span className={`px-1.5 py-0.5 rounded bg-black/25 border border-white/15 font-label-mono text-[10px] font-bold ${theme.accentText} shrink-0`}>
+              <span className={`px-1.5 py-0.5 rounded bg-black/25 border border-white/15 font-label-mono text-[10px] font-bold ${theme.accentText} truncate`}>
                 {book.subject}
               </span>
               <span className="text-[10px] font-mono text-white/75 shrink-0">
@@ -165,6 +247,35 @@ export default function SubjectBookShelfCard({ book, onOpen, onEdit, onDelete })
           )}
         </div>
       )}
+      {/* Subtle Book Progress & Quick Star/Pin Strip */}
+      <div className="mt-2.5 flex items-center justify-center gap-1.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+        <span className="font-mono tabular-nums">已掌握 {count}/{topics.length}</span>
+        <span className="opacity-35">·</span>
+        <button
+          type="button"
+          aria-label={`收藏 ${book.title}`}
+          aria-pressed={!!book.starred}
+          onClick={() => toggle?.(book, 'starred')}
+          title={book.starred ? '取消收藏' : '收藏'}
+          className={`inline-flex items-center justify-center w-5 h-5 rounded-md transition-colors cursor-pointer ${
+            book.starred ? 'text-amber-500' : 'text-slate-400 hover:text-amber-500'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[14px]">star</span>
+        </button>
+        <button
+          type="button"
+          aria-label={`置顶 ${book.title}`}
+          aria-pressed={!!book.pinned}
+          onClick={() => toggle?.(book, 'pinned')}
+          title={book.pinned ? '取消置顶' : '置顶'}
+          className={`inline-flex items-center justify-center w-5 h-5 rounded-md transition-colors cursor-pointer ${
+            book.pinned ? 'text-primary' : 'text-slate-400 hover:text-primary'
+          }`}
+        >
+          <span className="material-symbols-outlined text-[13px]">push_pin</span>
+        </button>
+      </div>
     </motion.div>
   );
 }

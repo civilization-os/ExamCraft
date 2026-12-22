@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.8.0"><img src="https://img.shields.io/badge/Release-v2.8.0-blue.svg?logo=github" alt="Release v2.8.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.9.0"><img src="https://img.shields.io/badge/Release-v2.9.0-blue.svg?logo=github" alt="Release v2.9.0"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0026 考试倒计时、36 周打卡热力墙、120 枚成就、凌晨四点金句与头像裁剪 (v2.8.0) 🆕
+### 0.0027 讲义速查卡视觉精修、真艾宾浩斯排期、词库总进度条与题号加固 (v2.9.0) 🆕
+- **讲义视觉层级升级与书架/工具栏精修（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx` / `LessonTools.jsx` / `SubjectBookShelfCard.jsx` / `CoursesView.jsx` / `api-router.js`）**：将大段「正式定义」拆为高亮主公式卡 + 对称双栏 **`KEY THEOREMS` 速查卡**（自动标注 **`高频必背`** / **`易错红线`**）；`01` 导入改为轻量左细线引语；「推导脉络」升级垂直时间轴并支持 `展开全部`；「高频题型」强化 `看到信号 / 破题` 层级；升级 AI 讲义 Prompt 治干巴。统一书架 `书架 / 紧凑 / 列表` 与讲义工具栏 Tailwind 样式（去掉 `window.alert/prompt` 与 `zoom: 0.82`），修复 `options?.` 空指针与定时器清理，移除未上线书桌原型并让首页体积回落。
+- **真艾宾浩斯背词排期与词库总进度条（`vocabSchedule.js` / `useVocabularyStore.js` / `VocabularyFlashcardsView.jsx` / `DashboardView.jsx` / `tests/vocab.test.js`）**：统一本地日期修复东八区凌晨 `00:00–08:00` 跨天错乱；`rateWord()` 写入真实 `nextReviewAt`（`1/3/7/14` 天）；修复 6,547 个未学核心新词全被误判为「到期复习词」的问题；总掌握率与词单统计排除未整理的临时生词箱；新增 **`词库总进度`** 三段式进度条（已掌握 / 巩固中 / 未学新词）并将「记忆留存率」改为「总体掌握率」。
+- **题号防串题加固、单测门禁与 OpenMAIC 桥接（`questionIdentity.js` / `useExamSessionStore.js` / `user-storage.js` / `Dockerfile` / `services/openmaic/` / `scripts/start-local.mjs`）**：统一前后端题号对齐逻辑并接入 **24 条单元测试**（Docker 构建自动运行）；修复内嵌移动端 OpenMAIC 播放按钮遮挡并打通切幕/测验成绩 `postMessage` 回传；修复本地一键启动器缺少根目录 `.env.local` 退出问题。
+
+### 0.0026 考试倒计时、36 周打卡热力墙、120 枚成就、凌晨四点金句与头像裁剪 (v2.8.0)
 - **书桌倒计时、一键打卡与 36 周满宽马赛克热力墙（`DashboardView.jsx` / `userProgress.js` / `blobSync.js`）**：支持自定义考试目标与日期，一键「今日打卡」（`+15 XP`、礼花与柔和音效）；热力墙铺满桌面卡片并含星期轴与月份刻度，移动端自动右滚直达今日，融合打卡/背词/交卷记录。同时将 `examcraft_daily_checkin_v1`、`examcraft_exam_countdown_v1`、`examcraft_vocab_achievements_v1` 接入账号云同步白名单，PC 与手机登录同一账号自动互通。
 - **每日凌晨 04:00 书桌金句（`api-router.js` / `DashboardView.jsx`）**：新增 `GET /api/model/daily-quote`（UTC+8 凌晨 04:00 换新，全站共用 `data/daily-quote.json` 缓存，无密钥或异常自动回退兜底文案）。
 - **120 枚分类成就勋章（含考分成就）与 14 天打卡条优化（`userProgress.js` / `UserProfileModal.jsx` / `VocabularyFlashcardsView.jsx`）**：扩充至 **120 枚**（背词 51、打卡 12、刷书 12、考练 24、错题 10、彩蛋 11），新增 12 枚真实考分与正确率成就（`顺利及格`、`八十高分`、`满分王者`、`客观全对`、`连破八十`、`学霸常态` 等）；桌面端分类标签自动换行不裁切；背词 14 天圆点条改为 **`今` 置左、紧跟 `昨`** 并补足留白防描边裁切。

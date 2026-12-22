@@ -407,11 +407,7 @@ export default function ExamGeneratorView({ papers, onStartExam, onSavePaper, on
           if (data.questions && data.questions.length > 0) {
             const healed = data.questions.map(healQuestionOptions);
             accumulatedQuestions = deduplicateQuestions([...accumulatedQuestions, ...healed], meta.title);
-            const sorted = [...accumulatedQuestions].sort((a, b) => {
-              const numA = parseInt(String(a.num || a.id).replace(/\D/g, ''), 10) || 0;
-              const numB = parseInt(String(b.num || b.id).replace(/\D/g, ''), 10) || 0;
-              return numA - numB;
-            });
+            const sorted = accumulatedQuestions;
             const hasAi = usageSummary.completedCalls > 0;
             const computedMode = hasAi ? (usageSummary.fallbackCalls > 0 ? 'partial' : 'ai') : 'fallback';
             const computedTotalScore = sorted.reduce((sum, q) => sum + (Number(q.score) || 0), 0);

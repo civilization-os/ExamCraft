@@ -832,12 +832,26 @@ export function QuizView({ questions, sceneId, stageId }: QuizViewProps) {
       setResults(ordered);
       setPhase('reviewing');
       emitQuizReviewed(sceneId);
+      if (window.parent !== window && totalPoints > 0 && ordered.length === questions.length) {
+        const missed = questions.filter((q) => allResultsMap.get(q.id)?.status === 'incorrect')
+          .map((q) => ({
+            question: q.question,
+            response: String(answers[q.id] ?? ''),
+            solution: q.options?.filter((o) => answerIncludesOption(q, o.value))
+              .map((o) => o.value + '. ' + o.label).join(' / ') || q.analysis || '查看课堂讲评',
+            explanation: q.analysis || '',
+          }));
+        window.parent.postMessage({
+          type: 'examcraft:result', id: [stageId, sceneId, attemptId].join('/'), sceneId,
+          score: Math.round(100 * ordered.reduce((sum, r) => sum + r.earned, 0) / totalPoints), missed,
+        }, window.location.origin);
+      }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [phase, questions, answers, locale, sceneId, stageId, attemptId, runtimeWriter]);
+  }, [phase, questions, answers, locale, sceneId, stageId, attemptId, runtimeWriter, totalPoints]);
 
   const handleRetry = useCallback(async () => {
     if (!attemptId || retrying) return;

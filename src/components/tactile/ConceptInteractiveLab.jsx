@@ -1175,53 +1175,75 @@ export function ConceptDerivationStepper({ topic }) {
             推导脉络
           </h2>
         </div>
-        <div className="flex items-center gap-2 text-xs">
-          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 mr-1">
             {Math.min(revealedCount, steps.length)} / {steps.length} 步
           </span>
+          {revealedCount < steps.length && (
+            <button
+              type="button"
+              onClick={() => setRevealedCount(steps.length)}
+              className="px-2.5 py-1 rounded-lg bg-surface-container-lowest/80 dark:bg-slate-800 border border-amber-900/12 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-primary transition-colors cursor-pointer"
+            >
+              展开全部
+            </button>
+          )}
           {revealedCount > 1 && (
             <button
               type="button"
               onClick={() => setRevealedCount(1)}
-              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 px-2 py-1 rounded-md hover:bg-amber-900/5 transition-colors cursor-pointer"
+              className="text-slate-500 hover:text-slate-900 dark:hover:text-slate-200 px-2 py-1 rounded-lg hover:bg-amber-900/5 transition-colors cursor-pointer"
             >
               收起
             </button>
           )}
-          <button
-            type="button"
-            disabled={revealedCount >= steps.length}
-            onClick={() => setRevealedCount((prev) => Math.min(steps.length, prev + 1))}
-            className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-medium hover:bg-primary-hover disabled:opacity-35 transition-colors cursor-pointer shadow-2xs"
-          >
-            <span>{revealedCount >= steps.length ? '已全部展开' : '推演下一步'}</span>
-          </button>
+          {revealedCount < steps.length && (
+            <button
+              type="button"
+              onClick={() => setRevealedCount((prev) => Math.min(steps.length, prev + 1))}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-primary text-white font-semibold hover:bg-primary-hover transition-colors cursor-pointer shadow-2xs"
+            >
+              <span>推演下一步</span>
+            </button>
+          )}
         </div>
       </div>
 
-      <ol className="rounded-xl bg-[#fcf9f2] dark:bg-slate-800/45 border border-amber-900/12 dark:border-slate-700/80 divide-y divide-amber-900/8 dark:divide-slate-800">
+      {/* Editorial Vertical Timeline (no heavy outer box!) */}
+      <ol className="relative pl-3 space-y-3 before:content-[''] before:absolute before:left-[18px] before:top-3 before:bottom-3 before:w-px before:bg-primary/25">
         <AnimatePresence initial={false}>
-          {steps.slice(0, revealedCount).map((step, idx) => (
-            <motion.li
-              key={`${step.title}-${idx}`}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.18 }}
-              className="px-5 py-4 flex items-start gap-3.5"
-            >
-              <span className="w-6 h-6 rounded-full bg-primary/[0.09] border border-primary/20 text-primary dark:text-indigo-300 text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-0.5">
-                {idx + 1}
-              </span>
-              <div className="min-w-0 space-y-1 flex-1">
-                <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                  {step.title}
+          {steps.slice(0, revealedCount).map((step, idx) => {
+            const isLatest = idx === revealedCount - 1;
+            return (
+              <motion.li
+                key={`${step.title}-${idx}`}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18 }}
+                className="relative flex items-start gap-3.5 pl-1"
+              >
+                <span className={`relative z-10 w-6 h-6 rounded-full text-[11px] font-mono font-bold flex items-center justify-center shrink-0 mt-2 transition-colors ${
+                  isLatest
+                    ? 'bg-primary text-white shadow-sm ring-4 ring-primary/15'
+                    : 'bg-[#fcfaf3] dark:bg-slate-800 border border-primary/35 text-primary dark:text-indigo-300'
+                }`}>
+                  {idx + 1}
+                </span>
+                <div className={`min-w-0 flex-1 rounded-xl px-4 py-3 border space-y-1 transition-colors ${
+                  isLatest
+                    ? 'bg-primary/[0.04] dark:bg-primary/[0.09] border-primary/25'
+                    : 'bg-transparent border-transparent'
+                }`}>
+                  <div className="text-[14px] font-bold text-slate-900 dark:text-white">
+                    {step.title}
+                  </div>
+                  <div className="text-[14px] leading-7 text-slate-700 dark:text-slate-300">
+                    <MathMarkdown content={step.detail} />
+                  </div>
                 </div>
-                <div className="text-[14.5px] leading-7 text-slate-700 dark:text-slate-300">
-                  <MathMarkdown content={step.detail} />
-                </div>
-              </div>
-            </motion.li>
-          ))}
+              </motion.li>
+            );
+          })}
         </AnimatePresence>
       </ol>
     </section>

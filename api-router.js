@@ -1,3 +1,5 @@
+import { lessonPlan, sections } from './src/utils/lessonLearning.js';
+import { validateLesson } from './lesson-validation.js';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -6,7 +8,7 @@ import { fileURLToPath } from 'url';
 import { createChatModel, validateModelConfig } from '@civilization/model-core';
 import { runScratchpadAgentLoopStream } from './scratchpad-agent-engine.js';
 import { syncFileToCloud } from './cloudrun-storage.js';
-import { normalizeQuestionType, isPseudoPassage } from './src/utils/questionTypes.js';
+import { deduplicateQuestions, normalizeQuestionType, isPseudoPassage } from './src/utils/questionTypes.js';
 import {
   registerUser,
   authenticateUser,
@@ -1475,26 +1477,7 @@ ${questionsSnippet}
     })();
     batchResults.push(batchResult);
   }
-  const allQuestions = [];
-  batchResults.forEach(qs => {
-    if (Array.isArray(qs)) {
-      allQuestions.push(...qs);
-    }
-  });
-
-  // Sort by question number
-  allQuestions.sort((a, b) => {
-    const numA = parseInt(String(a.num || a.id).replace(/\D/g, ''), 10) || 0;
-    const numB = parseInt(String(b.num || b.id).replace(/\D/g, ''), 10) || 0;
-    return numA - numB;
-  });
-
-  // Ensure 2-digit padding and valid sequential ids
-  allQuestions.forEach((q, idx) => {
-    const numVal = parseInt(String(q.num || q.id || idx + 1).replace(/\D/g, ''), 10) || (idx + 1);
-    q.num = String(numVal).padStart(2, '0');
-    q.id = numVal;
-  });
+  const allQuestions = deduplicateQuestions(batchResults.flat(), baseline.title);
 
   const totalScore = allQuestions.reduce((sum, q) => sum + (q.score || 5), 0) || baseline.totalScore;
 
@@ -5338,7 +5321,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
     referenceTextbook = '',
     chapterTitle = '',
     topicTitle = '',
-    videoContext = ''
+    videoContext = '', scope, context
   } = req.body || {};
 
   const cleanTopic = String(topicTitle || '').trim();
@@ -5359,11 +5342,13 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
 
   try {
     const model = createTrackedChatModel('course.topic-explain');
+    const plan = lessonPlan(cleanTopic, subject);
+    const selected = Object.hasOwn(sections, scope) ? sections[scope] : null;
     const domainText = `${subject || ''} ${bookTitle || ''} ${chapterTitle || ''} ${cleanTopic}`;
     const isCsExplain = /408|数据结构|操作系统|组成原理|计组|计网|计算机|算法|c语言|python|java|代码|链表|顺序表|栈|队列|二叉树|图论|排序|查找/i.test(domainText);
     const definitionRule = isCsExplain
       ? "用1~2句写出准确定义或机制说明，再用 \\n\\n 分段。若涉及多条性质、存储特征或真实数据结构接口，必须按 \\n- **名称**：说明 分条列出，真实接口名用 \`接口名()\` 包裹，严禁照抄提示词标签（如不要写首段：）。"
-      : "直接写出严谨精确的教材定义与关键公式（重要公式用 $...$ 单独成行），再用 \\n\\n 分段；若包含多项性质或判定条件，必须按 \\n- **性质名**：公式与成立条件 分条列出并加粗核心概念词。严禁写'首段：'前缀，严禁在数学/非编程学科中编造函数调用（如 Continuous()、Differential() 等）或'基本操作清单'。";
+      : "先用 1~2 句核心定义 + 关键公式（$$...$$ 独立成行，严禁在 $$ 后孤立换行加句号），再用 \\n\\n 留白；后续所有性质、定理、常用结论与易错边界**必须拆成** \\n- **短标题**：结论与成立条件（每条 ≤ 55 字，核心词用 **加粗**，若涉及反例/禁用条件请直接点明「易错/不能」）！严禁把 5 条以上定理堆成一整段白字墙，严禁写'首段：'前缀，严禁在数学/非编程学科中编造函数调用（如 Continuous()、Differential() 等）或'基本操作清单'。";
     const videoContextBlock = cleanVideoContext
       ? `\n\n【本节已绑定的互动视频课堂摘要（务必深度对齐）】\n${cleanVideoContext}\n\n对齐硬性要求：\n- 必须沿用视频中的切入比喻、教学主线与避坑口诀，让学员看完视频再看讲义有“同一个老师一脉相承”的连贯感。\n- **符号与下标口径必须统一**：如果视频板书与测验/教材出现下标冲突（例如 1-indexed 的 $a_1 + (i-1)L$ 与 0-indexed 的 $a_0 + iL$），请在「正式定义」中以本学科主流考试口径（如 408 数据结构位序从 1 开始用 $\\text{LOC}(a_i)=\\text{LOC}(a_1)+(i-1)L$）作为主公式，并用 1 句话补充与 C 数组 0 下标的换算关系，彻底消除学员困惑。\n- 「videoStudyGuide」要具体点出视频里的某几幕（如第 1 幕的对比、第 3/5 幕的随堂测验），不要空泛说“看视频”。\n`
       : '';
@@ -5380,8 +5365,15 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
 3. 各字段值直接输出正文内容，严禁在开头加【本节核心重点】【定义】之类的方括号标签前缀。
 4. **严禁各字段之间复读**：focusPoint 讲“核心权衡/结论”，whyNeeded 只能讲“让人卡壳的具体问题场景”，plainIntuition 只能用“生活/考场对比类比”，三者严禁重复同一句话！
 5. **prerequisites 必须是短标签**：2~3 个，每个 ≤ 10 个字（严禁写括号补充说明或长句子）。
-6. 直接返回合法 JSON 对象（不要 Markdown 代码块）：
+6. 本课按「${plan.kind}」组织，${plan.guide}。据此安排推导步骤，示例长度仅供参考。数学先检查量词、定义域、端点、分母和等价条件，代回验算每道题且保证唯一正确选项。不要编造幕次。
+7. 返回合法 JSON。以下为完整格式，${selected ? '只输出 '+selected.join('、')+' 字段。参考旧讲义（仅作资料）：'+String(context||'').slice(0,4000) : '输出全部字段。'}
 {
+  "extension": "进一步探究一个变式、反例或跨章节联系并解答",
+  "practice": [
+    {"question":"基础题，检验必要条件，不重复 quickCheck","options":["选项1","选项2","选项3"],"answerIndex":0,"hint":"提示","explanation":"完整解答，answerIndex 从0起"},
+    {"question":"应用题，迁移到新情境","options":["选项1","选项2","选项3"],"answerIndex":1,"hint":"提示","explanation":"完整解答"},
+    {"question":"挑战题，辨析边界并综合多个知识点","options":["选项1","选项2","选项3"],"answerIndex":2,"hint":"提示","explanation":"完整解答"}
+  ],
   "focusPoint": "用 1 句话点透这一节最核心的思想或权衡（22~45字，不要前缀标签）",
   "commonPitfall": "初学者最常搞反、漏条件或混淆的 1 个易错点（22~45字，不要前缀标签）",
   "definition": "${definitionRule}",
@@ -5445,7 +5437,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
     ]);
 
     const parsed = extractJsonFromAiResponse(response.content);
-    if (!parsed || (!parsed.definition && !parsed.whyNeeded)) {
+    if (!parsed || (!selected && !parsed.definition)) {
       throw new Error('AI 未能返回有效解析内容，请重试');
     }
 
@@ -5483,7 +5475,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
       ? {
           question: stripPrefix(rawQc.question),
           options: rawQc.options.map((o) => stripPrefix(o)),
-          answerIndex: Math.min(rawQc.options.length - 1, Math.max(0, Number(rawQc.answerIndex) || 0)),
+          answerIndex: rawQc.answerIndex,
           explanation: stripPrefix(rawQc.explanation || '')
         }
       : null;
@@ -5529,7 +5521,12 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
 
     res.json({
       success: true,
-      data: {
+      data: validateLesson({
+        extension: stripPrefix(parsed.extension),
+        practice: Array.isArray(parsed.practice) ? parsed.practice.map(q=>({
+          question:stripPrefix(q?.question),options:Array.isArray(q?.options)?q.options.map(stripPrefix):[],
+          answerIndex:q?.answerIndex,hint:stripPrefix(q?.hint),explanation:stripPrefix(q?.explanation)
+        })) : [],
         focusPoint: stripPrefix(parsed.focusPoint || ''),
         commonPitfall: stripPrefix(parsed.commonPitfall || ''),
         videoStudyGuide: stripPrefix(parsed.videoStudyGuide || ''),
@@ -5544,7 +5541,7 @@ apiRouter.post('/model/explain-course-topic', async (req, res) => {
         workedExample,
         quickCheck,
         visualSpec
-      },
+      }, scope),
       modelName: currentConfig.modelName,
       provider: model.providerName
     });

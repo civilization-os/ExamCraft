@@ -86,6 +86,7 @@ function buildQuizOptions(targetWord, allWords = []) {
   }
   return combined;
 }
+import { getLocalDateKey, isWordDueForReview, isWordInbox, isWordMastered, isWordNew } from '../utils/vocabSchedule';
 import {
   VOCAB_BADGE_DEFINITIONS,
   getLast14DaysStrip,
@@ -247,8 +248,8 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         // 结算最新掌握总数与到期数
         const latestState = useVocabularyStore.getState();
         const latestWords = latestState.words || [];
-        const masteredTotal = latestWords.filter((w) => w.mastered || w.tags?.includes('mastered')).length;
-        const dueRemaining = latestWords.filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length;
+        const masteredTotal = latestWords.filter(isWordMastered).length;
+        const dueRemaining = latestWords.filter((w) => isWordDueForReview(w)).length;
         const goalMet = (latestState.studyStats?.todayReviewed || 0) >= (latestState.studyPlan?.dailyTarget || 30);
         const { state: nextAch, newlyUnlocked } = recordVocabSessionComplete({
           count: sessionWords.length,
@@ -263,7 +264,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
         setShowerKey(Date.now());
         // 右上角 Message 通知：每日达成 & 新解锁勋章
         const dailyWasMet = (latestState.studyStats?.todayReviewed || 0) >= (latestState.studyPlan?.dailyTarget || 30);
-        const dailyToastKey = `examcraft_daily_toast_${new Date().toISOString().split('T')[0]}`;
+        const dailyToastKey = `examcraft_daily_toast_${getLocalDateKey()}`;
         let alreadyToastedDaily = false;
         try { alreadyToastedDaily = localStorage.getItem(dailyToastKey) === '1'; } catch {}
         if (dailyWasMet && !alreadyToastedDaily) {
@@ -921,11 +922,78 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 <div className="text-[11px] text-outline mt-1">14天记忆归档</div>
               </div>
               <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs">
-                <div className="text-[11px] text-on-surface-variant font-medium">记忆留存率</div>
+                <div className="text-[11px] text-on-surface-variant font-medium">总体掌握率</div>
                 <div className="text-2xl font-bold text-primary mt-1 font-mono">{retentionRate}%</div>
                 <div className="text-[11px] text-outline mt-1">今日目标 {studyStats.todayReviewed}/{todayPlan.dailyTarget} 词</div>
               </div>
             </div>
+
+            {/* 词库总进度三段式进度条（已掌握 / 巩固中 / 未学新词） */}
+            {(() => {
+              const scopePool = activeCategory === 'inbox_temp'
+                ? words.filter((w) => !isWordInbox(w))
+                : filteredWords.filter((w) => !isWordInbox(w));
+              const total = scopePool.length;
+              const masteredCnt = scopePool.filter(isWordMastered).length;
+              const learningCnt = scopePool.filter((w) => !isWordMastered(w) && !isWordNew(w)).length;
+              const newCnt = Math.max(0, total - masteredCnt - learningCnt);
+              const masteredPct = total > 0 ? Math.round((masteredCnt / total) * 1000) / 10 : 0;
+              const learningPct = total > 0 ? Math.round((learningCnt / total) * 1000) / 10 : 0;
+              const studiedCnt = masteredCnt + learningCnt;
+              return (
+                <div className="p-4 rounded-2xl bg-surface-container-lowest border border-outline-variant/40 shadow-2xs space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-on-surface flex items-center gap-1.5">
+                      <span className="material-symbols-outlined text-[16px] text-emerald-600 dark:text-emerald-400" aria-hidden="true">trending_up</span>
+                      <span>词库总进度</span>
+                    </span>
+                    <span className="font-mono text-[11.5px] text-on-surface-variant tabular-nums">
+                      已攻克 <strong className="text-emerald-600 dark:text-emerald-400">{masteredCnt}</strong> / {total} 词 · <strong className="text-primary">{masteredPct}%</strong>
+                      {studiedCnt > masteredCnt && (
+                        <span className="text-amber-600 dark:text-amber-400 ml-1.5">（另 {learningCnt} 词巩固中）</span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="h-3 w-full rounded-full bg-surface-container overflow-hidden flex">
+                    {masteredCnt > 0 && (
+                      <div
+                        className="h-full bg-emerald-500 transition-all duration-500 min-w-[6px]"
+                        style={{ width: `${masteredPct}%` }}
+                        title={`已掌握 ${masteredCnt} 词 (${masteredPct}%)`}
+                      />
+                    )}
+                    {learningCnt > 0 && (
+                      <div
+                        className="h-full bg-amber-400 transition-all duration-500 min-w-[6px]"
+                        style={{ width: `${learningPct}%` }}
+                        title={`巩固中 ${learningCnt} 词 (${learningPct}%)`}
+                      />
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                        <span>已掌握 <strong className="font-mono text-on-surface">{masteredCnt}</strong></span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-amber-400" />
+                        <span>巩固中 <strong className="font-mono text-on-surface">{learningCnt}</strong></span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-surface-container-highest border border-outline-variant/40" />
+                        <span>未学新词 <strong className="font-mono text-on-surface">{newCnt}</strong></span>
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10.5px] text-outline tabular-nums">
+                      {todayPlan.estimatedDays > 0
+                        ? `按 ${todayPlan.dailyTarget} 词/天，预计 ${todayPlan.estimatedDays} 天刷完`
+                        : '当前词库已全部掌握'}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* 连续打卡 14 天小圆点条 + 研词勋章墙 */}
             {(() => {
@@ -2039,7 +2107,7 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                 )}
                 <span className="text-outline-variant hidden sm:inline" aria-hidden="true">·</span>
                 <span className="text-secondary font-semibold">
-                  记忆留存率: {retentionRate}%
+                  总体掌握率: {retentionRate}%
                 </span>
               </div>
 

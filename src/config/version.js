@@ -1,4 +1,4 @@
-export const APP_VERSION = 'v2.8.0';
-export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (倒计时打卡热力墙、120 枚成就勋章与交互式头像裁剪版)';
+export const APP_VERSION = 'v2.9.0';
+export const APP_RELEASE_NAME = 'ExamCraft AI 考练工作台 (讲义速查卡精修、真艾宾浩斯排期、词库总进度条与题号对齐加固版)';
 export const APP_BUILD_DATE = '2026.12';
-export const APP_CODENAME = 'Desk Countdown, 36-Week Mosaic Wall, 120 Badges, Daily Quote & Avatar Cropper Edition';
+export const APP_CODENAME = 'Structured Lesson Cards, Real Ebbinghaus Scheduling, Vocab Progress Bar & OpenMAIC Bridge Edition';

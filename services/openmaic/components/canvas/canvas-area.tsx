@@ -26,6 +26,7 @@ import type { WhiteboardElementReference } from '@/lib/types/chat';
 import { SlideElementPickOverlay } from '@/components/canvas/slide-element-pick-overlay';
 
 interface CanvasAreaProps extends CanvasToolbarProps {
+  readonly embedded?: boolean;
   readonly revealControlsRef?: Ref<() => void>;
   readonly mobileCourseName?: string;
   readonly onMobileBack?: () => void;
@@ -47,6 +48,7 @@ interface CanvasAreaProps extends CanvasToolbarProps {
 }
 
 export function CanvasArea({
+  embedded = false,
   mobile = false,
   revealControlsRef,
   mobileCourseName,
@@ -158,6 +160,23 @@ export function CanvasArea({
       else onPlayPause();
     },
     [showControls, isLiveSession, onPlayPause, currentScene?.type, mobile, toggleMobileControls],
+  );
+
+  const mobilePlay = mobile && showControls && currentScene?.type === 'slide' && !isLiveSession && (
+    <button
+      type="button"
+      className={embedded ? 'mobile-footer-play' : 'mobile-canvas-play'}
+      aria-label={t(engineState === 'playing' ? 'mobileClassroom.pause' : 'mobileClassroom.play')}
+      onClick={() => {
+        if (engineState !== 'playing') {
+          clearTimeout(mobileHideTimer.current);
+          setMobileControls(false);
+        }
+        onPlayPause();
+      }}
+    >
+      {engineState === 'playing' ? <Pause size={24} /> : <Play size={24} />}
+    </button>
   );
 
   const whiteboardLayer = (
@@ -326,7 +345,7 @@ export function CanvasArea({
 
           {/* Play hint — breathing button when idle or paused (slides only) */}
           <AnimatePresence>
-            {showPlayHint && !mobile && (
+            {showPlayHint && !mobile && !embedded && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -382,6 +401,7 @@ export function CanvasArea({
                 <span>{mobileCourseName}</span>
               </div>
               <div className="mobile-canvas-footer">
+                {embedded && mobilePlay}
                 <button
                   type="button"
                   aria-label={t('mobileClassroom.captions')}
@@ -412,24 +432,7 @@ export function CanvasArea({
                   </svg>
                 </button>
               </div>
-              {showControls && currentScene?.type === 'slide' && !isLiveSession && (
-                <button
-                  type="button"
-                  className="mobile-canvas-play"
-                  aria-label={t(
-                    engineState === 'playing' ? 'mobileClassroom.pause' : 'mobileClassroom.play',
-                  )}
-                  onClick={() => {
-                    if (engineState !== 'playing') {
-                      clearTimeout(mobileHideTimer.current);
-                      setMobileControls(false);
-                    }
-                    onPlayPause();
-                  }}
-                >
-                  {engineState === 'playing' ? <Pause size={24} /> : <Play size={24} />}
-                </button>
-              )}
+              {!embedded && mobilePlay}
             </div>
             {currentScene?.type === 'interactive' && !mobileControls && !whiteboardOpen && (
               <button

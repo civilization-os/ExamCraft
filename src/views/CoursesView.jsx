@@ -62,7 +62,7 @@ async function requestAiCourseOutline({ subject, title, referenceTextbook, targe
   return payload;
 }
 
-async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle, videoContext = '' }) {
+async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, chapterTitle, topicTitle, videoContext = '', scope, context }) {
   const res = await authFetch('/api/model/explain-course-topic', {
     method: 'POST',
     body: {
@@ -71,7 +71,7 @@ async function requestAiExplainTopic({ subject, bookTitle, referenceTextbook, ch
       referenceTextbook,
       chapterTitle,
       topicTitle,
-      videoContext
+      videoContext, scope, context
     }
   });
   const payload = await res.json().catch(() => ({}));
@@ -265,6 +265,7 @@ export default function CoursesView({
       localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
     } catch (e) {
       console.warn('保存课程书架数据失败:', e);
+      showAppToast({type:'warning',title:'书架保存失败',message:'请检查浏览器存储空间，关闭页面前先导出笔记。'});
     }
   }, [books]);
 
@@ -303,21 +304,30 @@ export default function CoursesView({
     });
   }, [books, selectedSubject, searchQuery]);
 
+  const [shelfSort,sortShelf]=useState('最近阅读');
+  const [shelfMode,showShelf]=useState('书架');
+  const [stars,onlyStars]=useState(false);
+  const [grouped,groupShelf]=useState(true);
+  const toggleFlag=(book,key)=>setBooks(prev=>prev.map(b=>b.id===book.id?{...b,[key]:!b[key]}:b));
   const groupedShelves = useMemo(() => {
     const groups = new Map();
     const orderedSubjects = selectedSubject === '全部科目' ? allSubjects : [selectedSubject];
     orderedSubjects.forEach((sub) => {
       groups.set(sub, []);
     });
-    filteredBooks.forEach((book) => {
-      const sub = book.subject || '其他科目';
+    filteredBooks.filter(b=>!stars||b.starred).sort((a,b)=>
+      Number(!!b.pinned)-Number(!!a.pinned) ||
+      (shelfSort==='书名'?a.title.localeCompare(b.title,'zh'):shelfSort==='章节数'?b.chapters.length-a.chapters.length:
+      (b.lastRead?.updatedAt||0)-(a.lastRead?.updatedAt||0))
+    ).forEach((book) => {
+      const sub = !grouped?'全部书册':book.subject || '其他科目';
       if (!groups.has(sub)) {
         groups.set(sub, []);
       }
       groups.get(sub).push(book);
     });
     return Array.from(groups.entries()).filter(([, items]) => items.length > 0);
-  }, [filteredBooks, allSubjects, selectedSubject]);
+  }, [filteredBooks, allSubjects, selectedSubject, stars, shelfSort, grouped]);
 
   const totalChapters = useMemo(
     () => books.reduce((sum, b) => sum + (Array.isArray(b.chapters) ? b.chapters.length : 0), 0),
@@ -627,9 +637,12 @@ export default function CoursesView({
         referenceTextbook: targetBook.referenceTextbook || '',
         chapterTitle: chapter?.title || '',
         topicTitle: targetTopic.title,
-        videoContext: options?.videoContext || ''
+        videoContext: options?.videoContext || '',
+        scope: options?.scope,
+        context: options?.context
       });
       const explained = payload.data;
+      if (options?.preview) return { ok: true, data: explained };
       // 使用函数式更新合并到最新 books，避免快速切节并发请求互相覆盖
       setBooks((prevBooks) =>
         prevBooks.map((bk) => {
@@ -642,6 +655,8 @@ export default function CoursesView({
                 tp.id === targetTopicId
                   ? {
                       ...tp,
+                      ...(explained.extension !== undefined ? { extension: explained.extension } : {}),
+                      ...(explained.practice !== undefined ? { practice: explained.practice } : {}),
                       focusPoint: explained.focusPoint || tp.focusPoint,
                       commonPitfall: explained.commonPitfall || tp.commonPitfall,
                       videoStudyGuide: explained.videoStudyGuide || tp.videoStudyGuide || '',
@@ -959,6 +974,9 @@ export default function CoursesView({
       <CourseBookPageView
         book={activeBook}
         onBack={() => setActiveBookId(null)}
+        onPatchTopic={(bookId, chapterIndex, topicId, patch) => setBooks(prev=>prev.map(bk=>bk.id!==bookId ? bk : {
+          ...bk, chapters:bk.chapters.map((ch,i)=>i!==chapterIndex ? ch : {...ch,topics:ch.topics.map(t=>t.id===topicId ? {...t,...patch(t)} : t)})
+        }))}
         onUpdateBook={handleUpdateBook}
         onAiRegenerateOutline={handleAiRegenerateForActiveBook}
         onAiExplainTopic={handleAiExplainTopic}
@@ -1107,6 +1125,73 @@ export default function CoursesView({
         </div>
       </div>
 
+      {/* Unified Shelf View Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+        <div className="inline-flex items-center p-1 rounded-xl bg-amber-900/6 dark:bg-slate-800/80 border border-amber-900/10 dark:border-slate-700/70">
+          {[
+            ['书架', 'grid_view'],
+            ['紧凑', 'apps'],
+            ['列表', 'view_list']
+          ].map(([mode, icon]) => {
+            const active = mode === shelfMode;
+            return (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={active}
+                onClick={() => showShelf(mode)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  active
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                <span className="material-symbols-outlined text-[15px]" aria-hidden="true">{icon}</span>
+                <span>{mode}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={stars}
+            onClick={() => onlyStars(!stars)}
+            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+              stars
+                ? 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 font-semibold'
+                : 'bg-white/80 dark:bg-slate-800/70 border-amber-900/12 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">star</span>
+            <span>仅收藏</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={grouped}
+            onClick={() => groupShelf(!grouped)}
+            className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+              grouped
+                ? 'bg-primary/10 border-primary/35 text-primary font-semibold'
+                : 'bg-white/80 dark:bg-slate-800/70 border-amber-900/12 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">category</span>
+            <span>按学科分组</span>
+          </button>
+          <select
+            aria-label="书册排序"
+            value={shelfSort}
+            onChange={(e) => sortShelf(e.target.value)}
+            className="h-8 px-2.5 rounded-xl bg-white/80 dark:bg-slate-800/70 border border-amber-900/12 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary/35 cursor-pointer"
+          >
+            {['最近阅读', '书名', '章节数'].map((x) => (
+              <option key={x} value={x}>{x}</option>
+            ))}
+          </select>
+        </div>
+      </div>
       {/* Subject-Grouped Wooden Bookshelves */}
       {groupedShelves.length > 0 ? (
         <div className="space-y-8">
@@ -1132,10 +1217,10 @@ export default function CoursesView({
               </div>
 
               <div className="relative rounded-2xl bg-gradient-to-b from-[#f8f3e8]/85 via-[#f2ead8]/90 to-[#e8dec9]/95 dark:from-slate-900/75 dark:to-slate-900/95 border border-amber-900/12 dark:border-slate-800 px-3 sm:px-7 pt-6 sm:pt-8 pb-3.5 shadow-[inset_0_12px_28px_-18px_rgba(92,62,28,0.18)]">
-                <div className="grid grid-cols-2 justify-items-center sm:flex sm:flex-wrap sm:items-end gap-5 sm:gap-8 pb-4">
+                <div className={shelfMode==='列表'?'divide-y divide-current/10 pb-4': 'grid grid-cols-2 justify-items-center sm:flex sm:flex-wrap sm:items-end gap-5 sm:gap-8 pb-4'}>
                   <AnimatePresence>
                     {shelfBooks.map((book) => (
-                      <SubjectBookShelfCard
+                      <SubjectBookShelfCard mode={shelfMode} toggle={toggleFlag}
                         key={book.id}
                         book={book}
                         onOpen={handleOpenBookPage}
@@ -1157,7 +1242,7 @@ export default function CoursesView({
             menu_book
           </span>
           <h3 className="text-base font-semibold text-slate-800 dark:text-slate-200">
-            {books.length === 0 ? '书架暂时空空如也' : `「${selectedSubject}」书架暂无书册`}
+            {stars?'没有符合条件的收藏':books.length === 0 ? '书架暂时空空如也' : `「${selectedSubject}」书架暂无书册`}
           </h3>
           <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
             {books.length === 0

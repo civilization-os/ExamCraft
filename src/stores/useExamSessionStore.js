@@ -1,10 +1,11 @@
+import { alignAnswers } from '../utils/questionIdentity.js';
 import { create } from 'zustand';
 import {
   apiGetExamSession,
   apiSaveExamSession,
   apiDeleteExamSession,
   getToken
-} from '../utils/auth';
+} from '../utils/auth.js';
 
 const STORAGE_PREFIX_ANSWERS = 'examcraft_answers_';
 const STORAGE_PREFIX_MARKS = 'examcraft_question_marks_';
@@ -66,58 +67,9 @@ export function hydrateQuestionsWithAnswers(baseQuestions = [], savedAnswers = [
     return Array.isArray(savedAnswers) ? savedAnswers : [];
   }
 
-  const answerMap = new Map();
-  const isSameLength = Array.isArray(savedAnswers) && savedAnswers.length === baseQuestions.length;
-
-  if (Array.isArray(savedAnswers)) {
-    savedAnswers.forEach((ans, idx) => {
-      if (!ans) return;
-      if (ans.id) {
-        answerMap.set(String(ans.id), ans);
-      }
-      if (ans.num !== undefined && ans.num !== null && String(ans.num).trim() !== '') {
-        const rawNum = String(ans.num).trim();
-        const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-        answerMap.set(`num_${rawNum}`, ans);
-        if (Number.isFinite(numVal) && numVal > 0) {
-          answerMap.set(`num_${numVal}`, ans);
-          answerMap.set(`num_${String(numVal).padStart(2, '0')}`, ans);
-        }
-      }
-      if (isSameLength) {
-        answerMap.set(`idx_${idx}`, ans);
-      }
-    });
-  }
-
+  const aligned = alignAnswers(baseQuestions, savedAnswers);
   return baseQuestions.map((q, idx) => {
-    let saved = null;
-    // 1. 第一优先级：精确题号匹配 (num 绝无二义性)
-    if (q.num !== undefined && q.num !== null && String(q.num).trim() !== '') {
-      const rawNum = String(q.num).trim();
-      const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-      saved = answerMap.get(`num_${rawNum}`)
-        || (Number.isFinite(numVal) ? (answerMap.get(`num_${numVal}`) || answerMap.get(`num_${String(numVal).padStart(2, '0')}`)) : null);
-    }
-    // 2. 第二优先级：全卷等长位置索引对齐 (idx)
-    if (!saved && isSameLength && answerMap.has(`idx_${idx}`)) {
-      const candidate = answerMap.get(`idx_${idx}`);
-      const baseNumVal = Number.parseInt(String(q.num || '').replace(/\D/g, ''), 10);
-      const candNumVal = Number.parseInt(String(candidate?.num || '').replace(/\D/g, ''), 10);
-      if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-        saved = candidate;
-      }
-    }
-    // 3. 第三优先级：ID 匹配 (附带题号防碰撞校验)
-    if (!saved && q.id && answerMap.has(String(q.id))) {
-      const candidate = answerMap.get(String(q.id));
-      const baseNumVal = Number.parseInt(String(q.num || '').replace(/\D/g, ''), 10);
-      const candNumVal = Number.parseInt(String(candidate?.num || '').replace(/\D/g, ''), 10);
-      if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-        saved = candidate;
-      }
-    }
-
+    const saved = aligned[idx];
     const userAnswer = typeof saved?.userAnswer === 'string'
       ? saved.userAnswer
       : (typeof q.userAnswer === 'string' ? q.userAnswer : '');
@@ -175,74 +127,15 @@ export function mergeAnswersSmartly(baseQuestions = [], localAnswers = [], cloud
     ? baseList
     : (localList.length >= cloudList.length ? localList : cloudList);
 
-  const buildLookup = (list) => {
-    const map = new Map();
-    list.forEach((ans, idx) => {
-      if (!ans) return;
-      if (ans.id) map.set(String(ans.id), ans);
-      if (ans.num !== undefined && ans.num !== null && String(ans.num).trim() !== '') {
-        const rawNum = String(ans.num).trim();
-        const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-        map.set(`num_${rawNum}`, ans);
-        if (Number.isFinite(numVal) && numVal > 0) {
-          map.set(`num_${numVal}`, ans);
-          map.set(`num_${String(numVal).padStart(2, '0')}`, ans);
-        }
-      }
-      if (list.length === authoritativeList.length) {
-        map.set(`idx_${idx}`, ans);
-      }
-    });
-    return map;
-  };
-
-  const localMap = buildLookup(localList);
-  const cloudMap = buildLookup(cloudList);
-
+  const local = alignAnswers(authoritativeList, localList);
+  const cloud = alignAnswers(authoritativeList, cloudList);
   let localFilledCount = 0;
   let cloudFilledCount = 0;
   let hasLocalNewerEdits = false;
 
-  const findMatch = (baseQ, idx, map, list) => {
-    // 1. 第一优先级：精确题号匹配 (num 绝无二义性)
-    if (baseQ.num !== undefined && baseQ.num !== null && String(baseQ.num).trim() !== '') {
-      const rawNum = String(baseQ.num).trim();
-      const numVal = Number.parseInt(rawNum.replace(/\D/g, ''), 10);
-      const match = map.get(`num_${rawNum}`)
-        || (Number.isFinite(numVal) ? (map.get(`num_${numVal}`) || map.get(`num_${String(numVal).padStart(2, '0')}`)) : null);
-      if (match) return match;
-    }
-
-    // 2. 第二优先级：等长全卷位置索引对齐 (idx)
-    if (list.length === authoritativeList.length && map.has(`idx_${idx}`)) {
-      const candidate = map.get(`idx_${idx}`) || list[idx];
-      if (candidate) {
-        const baseNumVal = Number.parseInt(String(baseQ.num || '').replace(/\D/g, ''), 10);
-        const candNumVal = Number.parseInt(String(candidate.num || '').replace(/\D/g, ''), 10);
-        if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-          return candidate;
-        }
-      }
-    }
-
-    // 3. 第三优先级：ID 匹配 (附带题号防碰撞校验)
-    if (baseQ.id && map.has(String(baseQ.id))) {
-      const candidate = map.get(String(baseQ.id));
-      if (candidate) {
-        const baseNumVal = Number.parseInt(String(baseQ.num || '').replace(/\D/g, ''), 10);
-        const candNumVal = Number.parseInt(String(candidate.num || '').replace(/\D/g, ''), 10);
-        if (!Number.isFinite(baseNumVal) || !Number.isFinite(candNumVal) || baseNumVal === candNumVal) {
-          return candidate;
-        }
-      }
-    }
-
-    return null;
-  };
-
   const merged = authoritativeList.map((baseQ, idx) => {
-    const localQ = findMatch(baseQ, idx, localMap, localList);
-    const cloudQ = findMatch(baseQ, idx, cloudMap, cloudList);
+    const localQ = local[idx];
+    const cloudQ = cloud[idx];
 
     const localAns = (localQ?.userAnswer || '').trim();
     const cloudAns = (cloudQ?.userAnswer || '').trim();

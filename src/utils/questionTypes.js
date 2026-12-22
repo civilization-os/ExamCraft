@@ -1,3 +1,5 @@
+import { questionNumber } from './questionIdentity.js';
+
 const QUESTION_TYPE_STYLES = [
   { match: /多项选择|多选/, color: 'bg-violet-100 text-violet-800 border-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:border-violet-500/30' },
   { match: /单项选择|单选|选择题/, color: 'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-500/15 dark:text-blue-300 dark:border-blue-500/30' },
@@ -274,27 +276,21 @@ export function deduplicateQuestions(questions = [], examTitle = '') {
   for (const rawQ of questions) {
     if (!rawQ) continue;
     const q = healQuestionOptions(rawQ);
-    let num = null;
-    if (q.num !== undefined && q.num !== null && String(q.num).trim() !== '') {
-      const parsed = Number.parseInt(String(q.num).replace(/\D/g, ''), 10);
-      if (Number.isFinite(parsed) && parsed > 0) num = parsed;
-    }
-    if (num === null && q.id) {
-      const match = /(?:^|[_\-qQ题])(\d+)(?:$|[_\-])/.exec(String(q.id));
-      if (match) {
-        const parsed = Number.parseInt(match[1], 10);
-        if (Number.isFinite(parsed) && parsed > 0) num = parsed;
-      }
-    }
-    const key = num !== null ? num : (q.id || `q_${map.size + 1}`);
-    const assignedId = (q.id && !usedIds.has(String(q.id))) ? q.id : `q_${key}`;
-    usedIds.add(String(assignedId));
+    const rawId = String(q.id ?? '').trim();
+    const num = questionNumber(q.num) || questionNumber(/^(?:q[_-]?)?(\d+)$/i.exec(rawId)?.[1]);
+    const section = String(q.section ?? '').trim();
+    const prompt = String(q.prompt ?? '').trim();
+    // Repeated numbers alone don't identify duplicates across sections or passages.
+    const identity = num && prompt
+      ? ['prompt', q.passageGroupId || q.passage || '', prompt]
+      : ['id', rawId || map.size];
+    const key = JSON.stringify([section, num, ...identity]);
 
     if (!map.has(key)) {
       map.set(key, {
         ...q,
-        id: assignedId,
-        num: String(key).padStart(2, '0'),
+        id: rawId ? q.id : null,
+        num,
         type: normalizeQuestionType(q, examTitle)
       });
     } else {
@@ -347,21 +343,28 @@ export function deduplicateQuestions(questions = [], examTitle = '') {
         base.prompt = secondary.prompt || base.prompt;
       }
 
-      base.id = key;
-      base.num = String(key).padStart(2, '0');
+      base.id = existing.id ?? q.id;
+      base.num = existing.num;
       base.type = normalizeQuestionType(base, examTitle);
       map.set(key, base);
     }
   }
 
   const result = Array.from(map.values());
-  result.sort((a, b) => {
-    const numA = parseInt(String(a.num || a.id).replace(/\D/g, ''), 10) || 0;
-    const numB = parseInt(String(b.num || b.id).replace(/\D/g, ''), 10) || 0;
-    return numA - numB;
-  });
+  const reserved = new Set(result.map(q => String(q.id ?? '')));
+  for (const [i, q] of result.entries()) {
+    if (!q.num) q.num = questionNumber(i + 1);
+    if (!String(q.id ?? '').trim() || usedIds.has(String(q.id))) {
+      const stem = 'q_' + q.num.replace(/^0+(?=\d)/, '');
+      let suffix = 2;
+      q.id = stem;
+      while (reserved.has(q.id) || usedIds.has(q.id)) q.id = stem + '_' + suffix++;
+    }
+    usedIds.add(String(q.id));
+  }
+  // Preserve section order when numbering restarts.
+  if (new Set(result.map(q => q.num)).size === result.length) {
+    result.sort((a, b) => a.num.localeCompare(b.num, 'en', { numeric: true }));
+  }
   return result;
 }
-
-
-

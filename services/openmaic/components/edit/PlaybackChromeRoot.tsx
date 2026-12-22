@@ -1990,6 +1990,24 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
         return true;
       }
     })();
+    useEffect(() => {
+      if (!isEmbeddedFrame || window.parent === window) return;
+      const origin = window.location.origin;
+      if (currentSceneId && currentScene) {
+        window.parent.postMessage(
+          { type: 'examcraft:scene', id: currentSceneId, title: currentScene.title || '' },
+          origin,
+        );
+      }
+      function receive(e: MessageEvent) {
+        if (e.source !== window.parent || e.origin !== origin || e.data?.type !== 'examcraft:jump') return;
+        const id = e.data.id;
+        if (typeof id === 'string' && scenes.some((s) => s.id === id)) gatedSceneSwitch(id);
+      }
+      window.addEventListener('message', receive);
+      return () => window.removeEventListener('message', receive);
+    }, [isEmbeddedFrame, currentSceneId, currentScene, scenes, gatedSceneSwitch]);
+
     const lastPostedRotateRef = useRef(false);
     useEffect(() => {
       if (!isEmbeddedFrame) return;
@@ -2125,6 +2143,7 @@ export const PlaybackChromeRoot = forwardRef<PlaybackChromeRootHandle, PlaybackC
             }
           >
             <CanvasArea
+              embedded={isEmbeddedFrame}
               mobile={mobile}
               revealControlsRef={revealMobileControls}
               mobileCourseName={stage?.name}

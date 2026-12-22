@@ -851,6 +851,13 @@ body:has([data-classroom-stage][data-mobile='true']) {
 .mobile-canvas-header button[aria-pressed='true'] {
   color: #c4b5fd;
 }
+.mobile-canvas-footer .mobile-footer-play {
+  margin-inline-end: auto;
+  border-radius: 50%;
+  color: #7c3aed;
+  background: rgb(255 255 255 / 0.95);
+}
+.mobile-footer-play svg,
 .mobile-canvas-play svg {
   fill: currentColor;
   stroke-width: 0;

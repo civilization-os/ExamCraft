@@ -1,3 +1,4 @@
+import {quizAttemptPatch} from '../utils/lessonLearning.js';
 export const BOOK_COVER_THEMES = {
   indigo: {
     name: '深靛典藏',
@@ -187,11 +188,8 @@ export function saveBookQuizResultInStorage({ paper, submission }) {
         {
           ...q,
           lastScore: Number(submission.score) || 0,
-          lastAccuracy: Number(submission.accuracy) || 0,
-          attemptCount: (Number(q.attemptCount) || 0) + 1,
-          latestSubmissionId: submission.id || q.latestSubmissionId || '',
-          status: '已完成',
-          lastSubmittedAt: Date.now()
+          ...quizAttemptPatch(q,submission),
+          status: '已完成'
         },
         q.quizMeta
       );

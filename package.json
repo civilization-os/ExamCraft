@@ -1,11 +1,12 @@
 {
   "name": "examcraft-ai-workbench",
-  "version": "2.8.0",
+  "version": "2.9.0",
   "private": true,
   "description": "ExamCraft AI Workbench - 双入口智能组卷与在线考练工作台",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "test": "node --test tests/questions.test.js tests/lessons.test.js tests/vocab.test.js",
     "build": "vite build",
     "preview": "vite preview",
     "start": "node server.js"

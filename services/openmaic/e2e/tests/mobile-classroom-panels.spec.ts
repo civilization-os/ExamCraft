@@ -7,6 +7,36 @@ import { TINY_MP4_BASE64 } from '../fixtures/test-data/tiny-video';
 test.describe('Phone classroom materials panels', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
+  test('embedded play leaves captions and fullscreen clickable', async ({ page }) => {
+    const id = uniqueStageId('embedded-controls');
+    await page.goto('/');
+    await seedServerDocument(page, {
+      ...guide,
+      stage: { ...guide.stage, id },
+      scenes: guide.scenes.map((scene) => ({ ...scene, stageId: id })),
+    });
+    await setCurrentScene(page, id, guide.scenes[0].id);
+    await page.goto(`/classroom/${id}?embed=1`);
+    const chrome = page.locator('.mobile-canvas-chrome');
+    await expect(chrome).toBeAttached();
+    if ((await chrome.getAttribute('data-visible')) !== 'true') {
+      await page.getByTestId('classroom-canvas-region').click({ position: { x: 10, y: 100 } });
+    }
+    await expect(chrome).toHaveAttribute('data-visible', 'true');
+    const controls = chrome.locator('.mobile-canvas-footer button');
+    await expect(controls).toHaveCount(3);
+    const boxes = await controls.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { left, right, top, height } = button.getBoundingClientRect();
+        const hit = document.elementFromPoint((left + right) / 2, top + height / 2);
+        return { left, right, clickable: button.contains(hit) };
+      }),
+    );
+    expect(boxes.every((box) => box.clickable)).toBe(true);
+    expect(boxes[0].right).toBeLessThan(boxes[1].left);
+    expect(boxes[1].right).toBeLessThan(boxes[2].left);
+  });
+
   test('keeps materials closed until requested and preserves one bottom composer', async ({
     page,
   }, testInfo) => {

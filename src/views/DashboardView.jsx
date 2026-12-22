@@ -4,6 +4,7 @@ import { authFetch, getToken } from '../utils/auth';
 import { BOOK_COVER_THEMES, getThemeForSubject, LEGACY_DEMO_BOOK_IDS, normalizeCourseBook } from '../data/subjectBooks';
 import { getLeitnerBoxSummary } from '../utils/mistakeEbbinghaus';
 import { useVocabularyStore } from '../stores/useVocabularyStore';
+import { isWordDueForReview } from '../utils/vocabSchedule';
 import { loadVocabAchievements } from '../utils/vocabAchievements';
 import {
   buildMosaicWeeks,
@@ -230,7 +231,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
     const dailyTarget = vocabStudyPlan?.dailyTarget || 30;
     const todayReviewed = vocabStudyStats?.todayReviewed || 0;
     const inboxCount = (vocabWords || []).filter((w) => w.tags?.includes('inbox_temp')).length;
-    const dueCount = (vocabWords || []).filter((w) => w.tags?.includes('ebbinghaus_due') && !w.mastered).length;
+    const dueCount = (vocabWords || []).filter((w) => isWordDueForReview(w)).length;
     const percent = Math.min(100, Math.round((todayReviewed / Math.max(1, dailyTarget)) * 100));
     return { dailyTarget, todayReviewed, inboxCount, dueCount, percent };
   }, [vocabWords, vocabStudyPlan, vocabStudyStats]);
