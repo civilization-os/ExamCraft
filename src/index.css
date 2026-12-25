@@ -53,13 +53,23 @@
     --ec-background: 246 242 234;
     --ec-on-background: 24 26 32;
 
-    --ec-outline: 120 116 108;
-    --ec-outline-variant: 212 205 193;
+    --ec-outline: 100 96 88;
+    --ec-outline-variant: 205 197 184;
 
     --ec-error: 185 28 28;
     --ec-error-container: 254 226 226;
     --ec-on-error: 255 255 255;
     --ec-on-error-container: 127 29 29;
+
+    /* Material Design 3 motion & elevation tokens */
+    --md-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+    --md-easing-emphasized-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
+    --md-easing-emphasized-accelerate: cubic-bezier(0.3, 0, 0.8, 0.15);
+    --md-duration-short: 180ms;
+    --md-duration-medium: 280ms;
+    --md-elevation-1: 0 1px 2px rgb(19 27 46 / 0.06), 0 1px 3px 1px rgb(19 27 46 / 0.04);
+    --md-elevation-2: 0 2px 6px 2px rgb(19 27 46 / 0.06), 0 1px 2px rgb(19 27 46 / 0.08);
+    --md-elevation-3: 0 4px 12px 3px rgb(19 27 46 / 0.08), 0 1px 3px rgb(19 27 46 / 0.10);
   }
 
   .dark {
@@ -111,18 +121,24 @@
     --ec-background: 11 15 26;
     --ec-on-background: 235 239 250;
 
-    --ec-outline: 133 142 170;
-    --ec-outline-variant: 58 68 96;
+    --ec-outline: 148 158 188;
+    --ec-outline-variant: 62 73 103;
 
     --ec-error: 248 113 113;
     --ec-error-container: 109 22 28;
     --ec-on-error: 255 255 255;
     --ec-on-error-container: 254 202 202;
+
+    --md-elevation-1: 0 1px 3px rgb(0 0 0 / 0.28), 0 1px 2px rgb(0 0 0 / 0.24);
+    --md-elevation-2: 0 3px 8px rgb(0 0 0 / 0.34), 0 1px 3px rgb(0 0 0 / 0.26);
+    --md-elevation-3: 0 8px 20px rgb(0 0 0 / 0.42), 0 2px 6px rgb(0 0 0 / 0.28);
   }
 
   html {
     -webkit-text-size-adjust: 100%;
     text-size-adjust: 100%;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(var(--ec-outline-variant)) transparent;
   }
 
   body {
@@ -130,14 +146,68 @@
     overflow-x: clip;
   }
 
-  button:focus-visible,
-  a:focus-visible,
-  [role='button']:focus-visible {
-    @apply outline-none ring-2 ring-primary ring-offset-2 ring-offset-background;
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+
+  button, a, [role='button'], summary {
+    touch-action: manipulation;
+  }
+
+  /* Consistent accessible focus indicator across all keyboard-focusable controls */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid rgb(var(--ec-primary));
+    outline-offset: 2px;
+  }
+
+  /* Skip link: hidden until focused via keyboard */
+  .skip-link:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
+
+  .skip-link:focus {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    z-index: 200;
+    padding: 10px 16px;
+    border-radius: 9999px;
+    background: rgb(var(--ec-primary));
+    color: rgb(var(--ec-on-primary));
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: var(--md-elevation-3);
+  }
+
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
   }
 
   button:disabled {
     @apply cursor-not-allowed;
+  }
+
+  @media (forced-colors: active) {
+    :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
   }
 
   .material-symbols-outlined {
@@ -354,6 +424,42 @@ math-field::part(menu-toggle) {
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+  .m3-surface-1 {
+    box-shadow: var(--md-elevation-1);
+  }
+  .m3-surface-2 {
+    box-shadow: var(--md-elevation-2);
+  }
+  .m3-surface-3 {
+    box-shadow: var(--md-elevation-3);
+  }
+  .m3-state-layer {
+    position: relative;
+    overflow: hidden;
+  }
+  .m3-state-layer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: currentColor;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--md-duration-short) var(--md-easing-standard);
+  }
+  .m3-state-layer:hover::after {
+    opacity: 0.06;
+  }
+  .m3-state-layer:active::after {
+    opacity: 0.12;
+  }
+}
+
+/* Prefer comfortable touch targets on coarse-pointer (mobile/tablet) devices */
+@media (pointer: coarse) {
+  :where(header button, nav button, nav a) {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
 }
 
 @keyframes examcraft-enter {
@@ -368,10 +474,14 @@ math-field::part(menu-toggle) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+  }
   .animate-in,
   .animate-fade-in,
   .animate-scale-up,
   .animate-shake,
+  .ec-dwell-underline,
   .exam-submit-progress-sweep {
     animation: none !important;
     transition: none !important;

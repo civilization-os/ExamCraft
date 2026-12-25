@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -23,17 +23,28 @@ export default function MobileBottomSheet({
   hideHeader = false,
   children
 }) {
+  const panelRef = useRef(null);
+  const previousFocusRef = useRef(null);
+
   useEffect(() => {
     if (!open) return undefined;
+    previousFocusRef.current = document.activeElement;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => {
+      panelRef.current?.focus({ preventScroll: true });
+    }, 30);
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose?.();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
+      window.clearTimeout(focusTimer);
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      if (previousFocusRef.current && typeof previousFocusRef.current.focus === 'function') {
+        previousFocusRef.current.focus({ preventScroll: true });
+      }
     };
   }, [open, onClose]);
 
@@ -60,12 +71,13 @@ export default function MobileBottomSheet({
 
           {/* Sheet / Modal panel */}
           <motion.div
+            ref={panelRef}
+            tabIndex={-1}
             initial={{ opacity: 0, y: 40 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 36 }}
-            transition={{ type: 'spring', damping: 32, stiffness: 360 }}
+            animate={{ opacity: 1, y: 0, transition: { duration: 0.28, ease: [0.05, 0.7, 0.1, 1] } }}
+            exit={{ opacity: 0, y: 32, transition: { duration: 0.18, ease: [0.3, 0, 0.8, 0.15] } }}
             onClick={(e) => e.stopPropagation()}
-            className={`relative w-full ${maxWidthClass} ${maxHeightClass} flex flex-col bg-surface-container-lowest text-on-surface rounded-t-[24px] sm:rounded-2xl border border-outline-variant/40 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0`}
+            className={`relative w-full ${maxWidthClass} ${maxHeightClass} flex flex-col bg-surface-container-lowest text-on-surface rounded-t-[28px] sm:rounded-3xl border border-outline-variant/40 m3-surface-3 overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0 focus:outline-none`}
           >
             {/* Mobile drag handle visual indicator */}
             <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0" aria-hidden="true">
@@ -99,7 +111,7 @@ export default function MobileBottomSheet({
                     type="button"
                     onClick={onClose}
                     aria-label={closeLabel}
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer"
+                    className="w-10 h-10 rounded-full flex items-center justify-center text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.07] active:scale-95 transition-all cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
                   </button>

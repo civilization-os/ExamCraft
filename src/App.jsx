@@ -834,7 +834,7 @@ export default function App() {
       <div className="min-h-dvh bg-background text-on-surface flex flex-col font-sans selection:bg-primary-fixed selection:text-primary">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[130] focus:rounded-lg focus:bg-primary focus:px-3 focus:py-2 focus:text-xs focus:font-semibold focus:text-on-primary focus:shadow-lg"
+        className="skip-link"
       >
         跳到主内容
       </a>
@@ -909,7 +909,7 @@ export default function App() {
                   <span className="hidden sm:inline text-outline-variant">/</span>
                   <span className="hidden sm:inline font-mono text-[11px]">{activeRoom.subtitle}</span>
                 </div>
-                <div className="flex items-center gap-1.5 bg-surface-container-low p-1 rounded-xl border border-outline-variant/25">
+                <nav aria-label={`${activeRoom.label}子导航`} className="flex items-center gap-1 bg-surface-container-low p-1 rounded-full border border-outline-variant/25">
                   {activeRoom.subItems.map((sub) => {
                     const isSubActive = currentPath === sub.path;
                     return (
@@ -917,24 +917,25 @@ export default function App() {
                         key={sub.path}
                         type="button"
                         onClick={() => setCurrentPath(sub.path)}
-                        className={`relative px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                          isSubActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'
+                        aria-current={isSubActive ? 'page' : undefined}
+                        className={`relative px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          isSubActive ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.05]'
                         }`}
                         title={sub.desc}
                       >
                         {isSubActive && (
                           <motion.div
                             layoutId={`activeSubRoomTab-${activeRoom.key}`}
-                            className="absolute inset-0 bg-surface-container-lowest rounded-lg shadow-xs border border-primary/20"
-                            transition={{ type: 'spring', bounce: 0.16, duration: 0.32 }}
+                            className="absolute inset-0 bg-surface-container-lowest rounded-full shadow-xs border border-primary/20"
+                            transition={{ type: 'spring', bounce: 0.14, duration: 0.28 }}
                           />
                         )}
-                        <span className="relative z-10 material-symbols-outlined text-[15px]" aria-hidden="true">{sub.icon}</span>
+                        <span className={`relative z-10 material-symbols-outlined text-[16px] ${isSubActive ? 'material-symbols-fill' : ''}`} aria-hidden="true">{sub.icon}</span>
                         <span className="relative z-10">{sub.label}</span>
                       </button>
                     );
                   })}
-                </div>
+                </nav>
               </div>
             </div>
           );
@@ -1087,7 +1088,7 @@ export default function App() {
       )}
 
       {!isFullScreenMode && (
-        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-outline-variant/30 bg-surface-container-lowest/95 px-1 pt-1 pb-[env(safe-area-inset-bottom)] shadow-[0_-4px_16px_rgba(25,25,45,0.06)] backdrop-blur-md lg:hidden" aria-label="移动端主导航">
+        <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-outline-variant/35 bg-surface-container-lowest/96 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] m3-surface-2 backdrop-blur-md lg:hidden" aria-label="移动端主导航">
           {[
             { path: 'dashboard', activePaths: ['dashboard'], label: '书桌', icon: 'desk' },
             { path: 'courses', activePaths: ['courses', 'vocabulary', 'question-bank'], label: '自习室', icon: 'menu_book' },
@@ -1102,10 +1103,20 @@ export default function App() {
                 type="button"
                 onClick={() => (item.isExam ? handleStartExam(activePaper || papers[0]) : setCurrentPath(item.path))}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-lg text-[10px] font-medium transition-colors ${active ? 'text-primary font-semibold' : 'text-on-surface-variant hover:bg-surface-container-low'}`}
+                className={`group flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-medium transition-colors cursor-pointer ${active ? 'text-primary font-semibold' : 'text-on-surface-variant hover:text-on-surface'}`}
               >
-                <span className={`material-symbols-outlined text-[20px] ${active ? 'material-symbols-fill' : ''}`} aria-hidden="true">{item.icon}</span>
-                <span>{item.label}</span>
+                <span className={`relative flex h-7 w-12 items-center justify-center rounded-full transition-colors ${active ? '' : 'group-hover:bg-on-surface/[0.06]'}`}>
+                  {active && (
+                    <motion.span
+                      layoutId="activeMobileNavPill"
+                      className="absolute inset-0 rounded-full bg-primary/[0.14]"
+                      transition={{ type: 'spring', bounce: 0.14, duration: 0.28 }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className={`relative z-10 material-symbols-outlined text-[20px] ${active ? 'material-symbols-fill' : ''}`} aria-hidden="true">{item.icon}</span>
+                </span>
+                <span className="leading-none">{item.label}</span>
               </button>
             );
           })}

@@ -1021,36 +1021,45 @@ export default function VocabularyFlashcardsView({ onNavigate }) {
                     </button>
                   </div>
 
-                  {/* 近 14 天打卡圆点（今日置左，防止窄屏与描边裁切） */}
+                  {/* 近 14 天打卡圆点（今日置左，防止窄屏与描边裁切，支持键盘与读屏） */}
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] text-outline px-1">
+                    <div className="flex items-center justify-between text-[11px] text-outline px-1">
                       <span>近 14 天记录（今日 → 前 13 天）</span>
                       <span className="font-mono">
                         {strip14[strip14.length - 1]?.label} ~ {strip14[0]?.label}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-1.5 overflow-x-auto scrollbar-none px-1.5 py-1.5">
-                      {[...strip14].reverse().map((day, idx) => (
-                        <div
-                          key={day.key}
-                          className="flex flex-col items-center gap-1 shrink-0 min-w-[22px]"
-                          title={`${day.label}${day.goalMet ? ' · 已达成' : day.active ? ' · 已背词' : ' · 未打卡'}`}
-                        >
-                          <div
-                            className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border transition-all ${
-                              day.goalMet
-                                ? 'bg-emerald-500 border-emerald-600 shadow-2xs'
-                                : day.active
-                                  ? 'bg-amber-400 border-amber-500'
-                                  : 'bg-surface-container border-outline-variant/30'
-                            } ${day.isToday ? 'ring-2 ring-primary/50 ring-offset-2 ring-offset-surface-container-lowest' : ''}`}
-                          />
-                          <span className={`text-[9px] font-mono leading-none ${day.isToday ? 'text-primary font-bold' : 'text-outline'}`}>
-                            {day.isToday ? '今' : idx === 1 ? '昨' : day.label.split('/')[1]}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    <ul
+                      aria-label="近 14 天背词打卡记录"
+                      className="flex items-center justify-between gap-1.5 overflow-x-auto scrollbar-none px-1.5 py-1.5"
+                    >
+                      {[...strip14].reverse().map((day, idx) => {
+                        const statusText = day.goalMet ? '已达成' : day.active ? '已背词' : '未打卡';
+                        return (
+                          <li
+                            key={day.key}
+                            tabIndex={0}
+                            aria-label={`${day.isToday ? '今天' : day.label}，${statusText}`}
+                            className="flex flex-col items-center gap-1 shrink-0 min-w-[24px] rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            title={`${day.label} · ${statusText}`}
+                          >
+                            <div
+                              aria-hidden="true"
+                              className={`w-4 h-4 sm:w-5 sm:h-5 rounded-full border transition-all ${
+                                day.goalMet
+                                  ? 'bg-emerald-500 border-emerald-600 shadow-2xs'
+                                  : day.active
+                                    ? 'bg-amber-400 border-amber-500'
+                                    : 'bg-surface-container border-outline-variant/40'
+                              } ${day.isToday ? 'ring-2 ring-primary/50 ring-offset-2 ring-offset-surface-container-lowest' : ''}`}
+                            />
+                            <span className={`text-[10.5px] font-mono leading-none ${day.isToday ? 'text-primary font-bold' : 'text-outline'}`}>
+                              {day.isToday ? '今' : idx === 1 ? '昨' : day.label.split('/')[1]}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
 
                   {/* 勋章墙（点击展开） */}

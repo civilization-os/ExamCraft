@@ -160,30 +160,32 @@ export default function Header({
           </button>
 
           {/* Desktop Nav: 4 Physical Study Spaces */}
-          <nav className="hidden lg:flex items-center gap-1 relative min-w-0">
+          <nav aria-label="主导航" className="hidden lg:flex items-center gap-1 relative min-w-0">
             {ROOM_NAV_ITEMS.map((room) => {
               const isActive = activeRoom?.key === room.key;
               return (
                 <motion.button
                   key={room.key}
+                  type="button"
                   onClick={() => handleRoomClick(room)}
+                  aria-current={isActive ? 'page' : undefined}
                   whileHover={{ y: -0.5 }}
                   whileTap={{ scale: 0.97 }}
-                  className={`relative px-3 py-1.5 rounded-lg font-label-md text-[13.5px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                  className={`relative h-9 px-3.5 rounded-full font-label-md text-[13.5px] transition-colors cursor-pointer flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                     isActive
                       ? 'text-primary font-semibold'
-                      : 'text-on-surface-variant hover:text-on-surface'
-                  } focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary`}
+                      : 'text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.05]'
+                  }`}
                   title={room.subtitle ? `${room.label} · ${room.subtitle}` : room.label}
                 >
                   {isActive && (
                     <motion.div
                       layoutId="activeNavIndicator"
-                      className="absolute inset-0 bg-primary/[0.08] rounded-lg border border-primary/15"
-                      transition={{ type: 'spring', bounce: 0.16, duration: 0.35 }}
+                      className="absolute inset-0 bg-primary/[0.11] rounded-full"
+                      transition={{ type: 'spring', bounce: 0.14, duration: 0.3 }}
                     />
                   )}
-                  <span className="relative z-10 material-symbols-outlined text-[16px] opacity-85 shrink-0" aria-hidden="true">{room.icon}</span>
+                  <span className={`relative z-10 material-symbols-outlined text-[18px] shrink-0 ${isActive ? 'material-symbols-fill' : 'opacity-85'}`} aria-hidden="true">{room.icon}</span>
                   <span className="relative z-10 whitespace-nowrap">{room.label}</span>
                 </motion.button>
               );
@@ -238,9 +240,9 @@ export default function Header({
             onClick={handleToggleTheme}
             aria-label={effectiveTheme === 'dark' ? '切换为浅色模式' : '切换为深色模式'}
             title={effectiveTheme === 'dark' ? '当前为深色模式，点击切换浅色' : '当前为浅色模式，点击切换深色'}
-            className="inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-full text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.07] active:scale-95 transition-all cursor-pointer shrink-0"
           >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">
               {effectiveTheme === 'dark' ? 'light_mode' : 'dark_mode'}
             </span>
           </button>
@@ -250,14 +252,15 @@ export default function Header({
             type="button"
             onClick={() => setCurrentPath('settings')}
             aria-label="偏好设置"
+            aria-current={currentPath === 'settings' ? 'page' : undefined}
             title="偏好设置"
-            className={`inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
+            className={`inline-flex items-center justify-center w-9 h-9 rounded-full active:scale-95 transition-all cursor-pointer shrink-0 ${
               currentPath === 'settings'
-                ? 'bg-surface-container text-primary'
-                : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                ? 'bg-primary/[0.11] text-primary'
+                : 'text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.07]'
             }`}
           >
-            <span className="material-symbols-outlined text-[19px]" aria-hidden="true">tune</span>
+            <span className={`material-symbols-outlined text-[20px] ${currentPath === 'settings' ? 'material-symbols-fill' : ''}`} aria-hidden="true">tune</span>
           </button>
 
           {isAdmin && (
@@ -265,26 +268,27 @@ export default function Header({
               type="button"
               onClick={() => setCurrentPath('admin')}
               aria-label="管理后台"
+              aria-current={currentPath === 'admin' ? 'page' : undefined}
               title="管理后台"
-              className={`hidden sm:inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg transition-colors cursor-pointer shrink-0 ${
+              className={`hidden sm:inline-flex items-center justify-center w-9 h-9 rounded-full active:scale-95 transition-all cursor-pointer shrink-0 ${
                 currentPath === 'admin'
-                  ? 'bg-surface-container text-primary'
-                  : 'text-on-surface-variant hover:text-on-surface hover:bg-surface-container'
+                  ? 'bg-primary/[0.11] text-primary'
+                  : 'text-on-surface-variant hover:text-on-surface hover:bg-on-surface/[0.07]'
               }`}
             >
-              <span className="material-symbols-outlined text-[19px]" aria-hidden="true">admin_panel_settings</span>
+              <span className={`material-symbols-outlined text-[20px] ${currentPath === 'admin' ? 'material-symbols-fill' : ''}`} aria-hidden="true">admin_panel_settings</span>
             </button>
           )}
 
           <button
             type="button"
             onClick={() => setIsMobileNavOpen((open) => !open)}
-            className="lg:hidden inline-flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9 rounded-lg text-on-surface-variant hover:bg-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer"
+            className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-full text-on-surface-variant hover:bg-on-surface/[0.07] active:scale-95 transition-all shrink-0 cursor-pointer"
             aria-label={isMobileNavOpen ? '关闭导航菜单' : '打开导航菜单'}
             aria-expanded={isMobileNavOpen}
             aria-controls="mobile-primary-navigation"
           >
-            <span className="material-symbols-outlined" aria-hidden="true">{isMobileNavOpen ? 'close' : 'menu'}</span>
+            <span className="material-symbols-outlined text-[20px]" aria-hidden="true">{isMobileNavOpen ? 'close' : 'menu'}</span>
           </button>
 
           {/* User Authentication & Profile Menu */}
@@ -308,7 +312,7 @@ export default function Header({
                   <div className="hidden sm:flex lg:hidden xl:flex flex-col text-left">
                     <span className="text-xs font-semibold text-on-surface leading-tight flex items-center gap-1">
                       {currentUser.nickname || currentUser.username}
-                      <span className="px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9.5px] rounded font-mono font-bold">
+                      <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-800 dark:text-amber-300 text-[10.5px] rounded-full font-mono font-bold">
                         Lv.{userLevelInfo.level}
                       </span>
                       {currentUser.role === 'admin' && (

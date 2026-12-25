@@ -559,7 +559,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
             >
               <div className="w-full min-w-[560px] flex gap-2">
                 {/* Weekday Axis */}
-                <div className="flex flex-col shrink-0 pt-[18px] justify-between text-[9.5px] text-outline/80 font-mono leading-none select-none w-4">
+                <div className="flex flex-col shrink-0 pt-[18px] justify-between text-[10.5px] text-outline font-mono leading-none select-none w-4">
                   <span>一</span>
                   <span>三</span>
                   <span>五</span>
@@ -570,7 +570,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
                 <div className="flex-1 min-w-0 grid gap-[3px] sm:gap-[4px]" style={{ gridTemplateColumns: `repeat(${mosaic.weeks.length}, minmax(0, 1fr))` }}>
                   {mosaic.weeks.map((week, wi) => (
                     <div key={`wk-${wi}`} className="flex flex-col gap-[3px] sm:gap-[4px] min-w-0">
-                      <span className="h-[14px] text-[9.5px] leading-[14px] font-mono text-outline/85 whitespace-nowrap overflow-visible">
+                      <span className="h-[14px] text-[10.5px] leading-[14px] font-mono text-outline whitespace-nowrap overflow-visible">
                         {week.monthLabel}
                       </span>
                       {week.days.map((cell, di) => {
@@ -1052,7 +1052,7 @@ export default function DashboardView({ onNavigate, papers = [], onStartExam, cu
                           {book.title}
                         </div>
                       </div>
-                      <div className="pl-1 flex items-center justify-between gap-1 text-[9.5px] font-mono text-amber-200/95">
+                      <div className="pl-1 flex items-center justify-between gap-1 text-[10.5px] font-mono text-amber-200/95">
                         <span className="truncate">
                           {marker ? marker.label : `${prog.percent}%`}
                         </span>

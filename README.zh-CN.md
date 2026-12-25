@@ -1,7 +1,7 @@
 # ExamCraft AI Workbench (多模态智能组卷与在线考练工作台)
 
 <p align="center">
-  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.9.0"><img src="https://img.shields.io/badge/Release-v2.9.0-blue.svg?logo=github" alt="Release v2.9.0"></a>
+  <a href="https://github.com/civilization-os/ExamCraft/releases/tag/v2.9.1"><img src="https://img.shields.io/badge/Release-v2.9.1-blue.svg?logo=github" alt="Release v2.9.1"></a>
   <a href="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml"><img src="https://github.com/civilization-os/ExamCraft/actions/workflows/docker-publish.yml/badge.svg" alt="Docker 发布状态"></a>
   <a href="https://github.com/users/civilization-os/packages?repo_name=ExamCraft"><img src="https://img.shields.io/badge/GHCR-Docker%20Package-2496ED?logo=docker&logoColor=white" alt="GitHub 容器镜像"></a>
   <a href="https://github.com/civilization-os/ExamCraft/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="开源协议: MIT"></a>
@@ -24,7 +24,12 @@
 
 ## 🌟 核心功能特色
 
-### 0.0027 讲义速查卡视觉精修、真艾宾浩斯排期、词库总进度条与题号加固 (v2.9.0) 🆕
+### 0.0028 Material Design 3 规范精修、无障碍聚焦与胶囊导航升级 (v2.9.1) 🆕
+- **M3 视觉令牌、对比度与动效曲线（`src/index.css`）**：补齐 Material Design 3 层级表面（`.m3-surface-1/2/3`）、交互态层（`.m3-state-layer`）与标准/强调缓动令牌；强化浅/深色 `--ec-outline` 边界对比度，补充 `@media (forced-colors: active)` 高对比度回退、全局 `:focus-visible` 焦点环、`.skip-link` 跳过导航、`text-wrap: balance`、`touch-action: manipulation`、标准滚动条样式、`@media (pointer: coarse)` 触控热区保护以及完整的 `prefers-reduced-motion: reduce` 支持；移除 `.scrollbar-none` 的 `scroll-snap-type: x proximity`，修复移动端 36 周打卡热力墙自动滚动定位到今日的问题。
+- **M3 胶囊导航与语义地标（`Header.jsx` / `App.jsx`）**：桌面主导航、子分区导航与移动端底部导航栏全面升级为 M3 胶囊指示器（移动端含 `48×28px` 椭圆选中胶囊 `layoutId="activeMobileNavPill"`、激活态实心图标、`aria-current="page"` 与 `aria-label` 地标），移除重复 `type="button"` 属性并将移动端底栏文字提升至 `11px`。
+- **焦点管理、最小字号与键盘可达性（`GlobalToastHost.jsx` / `MobileBottomSheet.jsx` / `DashboardView.jsx` / `VocabularyFlashcardsView.jsx`）**：通知条采用「入慢出快」M3 曲线并支持 `Esc` 关闭；底部抽屉 `MobileBottomSheet` 补齐打开移入与关闭还原焦点逻辑；抬高热力墙坐标/封面微标/顶栏等级徽标最小字号至 `10.5px–11px`；近 14 天背词打卡条升级为语义化可聚焦列表（`<ul>` + `tabIndex={0}` + `aria-label`）。
+
+### 0.0027 讲义速查卡视觉精修、真艾宾浩斯排期、词库总进度条与题号加固 (v2.9.0)
 - **讲义视觉层级升级与书架/工具栏精修（`CourseBookPageView.jsx` / `ConceptInteractiveLab.jsx` / `LessonTools.jsx` / `SubjectBookShelfCard.jsx` / `CoursesView.jsx` / `api-router.js`）**：将大段「正式定义」拆为高亮主公式卡 + 对称双栏 **`KEY THEOREMS` 速查卡**（自动标注 **`高频必背`** / **`易错红线`**）；`01` 导入改为轻量左细线引语；「推导脉络」升级垂直时间轴并支持 `展开全部`；「高频题型」强化 `看到信号 / 破题` 层级；升级 AI 讲义 Prompt 治干巴。统一书架 `书架 / 紧凑 / 列表` 与讲义工具栏 Tailwind 样式（去掉 `window.alert/prompt` 与 `zoom: 0.82`），修复 `options?.` 空指针与定时器清理，移除未上线书桌原型并让首页体积回落。
 - **真艾宾浩斯背词排期与词库总进度条（`vocabSchedule.js` / `useVocabularyStore.js` / `VocabularyFlashcardsView.jsx` / `DashboardView.jsx` / `tests/vocab.test.js`）**：统一本地日期修复东八区凌晨 `00:00–08:00` 跨天错乱；`rateWord()` 写入真实 `nextReviewAt`（`1/3/7/14` 天）；修复 6,547 个未学核心新词全被误判为「到期复习词」的问题；总掌握率与词单统计排除未整理的临时生词箱；新增 **`词库总进度`** 三段式进度条（已掌握 / 巩固中 / 未学新词）并将「记忆留存率」改为「总体掌握率」。
 - **题号防串题加固、单测门禁与 OpenMAIC 桥接（`questionIdentity.js` / `useExamSessionStore.js` / `user-storage.js` / `Dockerfile` / `services/openmaic/` / `scripts/start-local.mjs`）**：统一前后端题号对齐逻辑并接入 **24 条单元测试**（Docker 构建自动运行）；修复内嵌移动端 OpenMAIC 播放按钮遮挡并打通切幕/测验成绩 `postMessage` 回传；修复本地一键启动器缺少根目录 `.env.local` 退出问题。
